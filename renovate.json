@@ -18,7 +18,7 @@
       "automerge": false
     },
     {
-      "description": "Orleans prereleases are never auto-merged (AGENTS.md: no alpha or preview Orleans packages). ignoreUnstable keeps them from being proposed while we're on a stable version; this rule holds any that are proposed anyway.",
+      "description": "Orleans prereleases are never auto-merged (docs/agents/orleans.md: no alpha or preview Orleans packages). ignoreUnstable keeps them from being proposed while we're on a stable version; this rule holds any that are proposed anyway.",
       "matchDatasources": ["nuget"],
       "matchPackageNames": ["Microsoft.Orleans.*"],
       "matchNewValue": "/-/",

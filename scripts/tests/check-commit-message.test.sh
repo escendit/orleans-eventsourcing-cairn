@@ -462,6 +462,37 @@ given_list_option_when_running_then_prints_only_types() {
   expect_no_output "scope"
 }
 
+# --- Drift guard -------------------------------------------------------------
+
+readonly GUIDE="docs/agents/git.md"
+readonly GUIDE_SECTION="## Commit messages"
+
+# Prints the first-column backticked values of the Markdown table whose header
+# row starts with "| $1 |" inside $GUIDE -> $GUIDE_SECTION. Tables may be
+# indented under a list item.
+guide_table_values() {
+  local column="$1"
+  awk -v header="| $column |" -v section="$GUIDE_SECTION" '
+    /^## / { in_section = ($0 == section) }
+    !in_section { next }
+    { line = $0; sub(/^[ \t]+/, "", line) }
+    index(line, header) == 1 { in_table = 1; next }
+    in_table && line !~ /^\|/ { in_table = 0 }
+    in_table && match(line, /^\| `[^`]+`/) { print substr(line, 4, RLENGTH - 4) }
+  ' "$REPO_ROOT/$GUIDE"
+}
+
+given_git_guide_when_listing_types_then_matches_the_checker() {
+  local documented checked
+  documented="$(guide_table_values Type)"
+  run_check --list
+  expect_status 0
+  checked="$(sed -n 's/^type //p' <<< "$OUT")"
+  [[ -n "$documented" ]] || fail "no type table found in $GUIDE -> $GUIDE_SECTION"
+  [[ "$documented" == "$checked" ]] \
+    || fail "$GUIDE types [${documented//$'\n'/ }] differ from the checker [${checked//$'\n'/ }]"
+}
+
 tests=(
   given_type_and_summary_when_checking_then_succeeds
   given_type_scope_and_summary_when_checking_then_succeeds
@@ -511,6 +542,7 @@ tests=(
   given_title_without_value_when_running_then_prints_usage
   given_missing_message_file_when_running_then_fails_with_usage_error
   given_list_option_when_running_then_prints_only_types
+  given_git_guide_when_listing_types_then_matches_the_checker
 )
 
 for t in "${tests[@]}"; do

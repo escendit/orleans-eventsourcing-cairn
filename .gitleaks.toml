@@ -1,4 +1,4 @@
-# Betterleaks configuration, used by CI and the pre-commit hook (see AGENTS.md).
+# Betterleaks configuration, used by CI and the pre-commit hook (see docs/agents/security.md -> Secrets).
 #
 # Betterleaks does not load this file automatically: always pass `--config .gitleaks.toml`.
 # Start from the built-in rule set. Add exceptions here only with a reviewed justification;
