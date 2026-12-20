@@ -1,4 +1,29 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>escendit/.github:renovate-config"]
+  "description": "Per-repository override of the organization config: the package version is the Orleans version ($(OrleansVersion) in Directory.Packages.props), so an Orleans update is a release of this package and must move in one PR, with a human deciding on majors and prereleases.",
+  "extends": ["local>escendit/.github:renovate-config"],
+  "packageRules": [
+    {
+      "description": "Move $(OrleansVersion) and every Microsoft.Orleans.* package in one PR. They all share the property, so the built-in nuget manager updates the property itself and keeps the $(OrleansVersion) references the CI guard requires. Replaces the organization's 'NuGet: Orleans update' and 'NuGet: Orleans next' groups for this repository.",
+      "matchDatasources": ["nuget"],
+      "matchPackageNames": ["Microsoft.Orleans.*"],
+      "groupName": "orleans",
+      "ignoreUnstable": true
+    },
+    {
+      "description": "Orleans majors are never auto-merged: they change the package's major version and can change the Orleans log-consistency contract. Must stay after the organization's automerge rule (repository rules are applied after it).",
+      "matchDatasources": ["nuget"],
+      "matchPackageNames": ["Microsoft.Orleans.*"],
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "Orleans prereleases are never auto-merged (AGENTS.md: no alpha or preview Orleans packages). ignoreUnstable keeps them from being proposed while we're on a stable version; this rule holds any that are proposed anyway.",
+      "matchDatasources": ["nuget"],
+      "matchPackageNames": ["Microsoft.Orleans.*"],
+      "matchNewValue": "/-/",
+      "automerge": false,
+      "addLabels": ["prerelease"]
+    }
+  ]
 }

@@ -1,0 +1,59 @@
+<Project>
+  <!--
+    Versioning: the package version follows the Orleans version (see Directory.Build.props).
+    Keep this the first PropertyGroup: Renovate's nuget manager reads properties from the first
+    PropertyGroup only, and that's how it resolves $(OrleansVersion) and bumps it (see renovate.json).
+    Renovate bumps it by replacing the old version string anywhere in this file, so don't repeat the
+    Orleans version here: the package revision and the Orleans version it's for live in Directory.Build.props.
+  -->
+  <PropertyGroup>
+    <OrleansVersion>10.4.2</OrleansVersion>
+  </PropertyGroup>
+  <!--
+    Central package management. Exact versions only: no floating versions and no ranges.
+    The lock files (packages.lock.json) pin the full transitive graph.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <!-- Orleans: every Microsoft.Orleans.* entry uses $(OrleansVersion). -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Orleans.EventSourcing" Version="$(OrleansVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
+  </ItemGroup>
+  <!-- PostgreSQL -->
+  <ItemGroup>
+    <PackageVersion Include="Npgsql" Version="11.0.0" />
+  </ItemGroup>
+  <!-- Migrations -->
+  <ItemGroup>
+    <PackageVersion Include="FluentMigrator" Version="8.0.1" />
+  </ItemGroup>
+  <!-- Build tooling -->
+  <ItemGroup>
+    <PackageVersion Include="Escendit.Tools.Branding" Version="2.0.0" />
+    <PackageVersion Include="Escendit.Tools.CodeAnalysis.NetAnalyzers" Version="0.6.0" />
+    <PackageVersion Include="Escendit.Tools.CodeAnalysis.StyleCopAnalyzers" Version="0.6.0" />
+    <PackageVersion Include="Escendit.Tools.CodeAnalysis.xUnitAnalyzers" Version="0.1.0" />
+    <!-- Public API tracking (PublicAPI.Shipped.txt / PublicAPI.Unshipped.txt) for the packages. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+  </ItemGroup>
+  <!-- Testing -->
+  <ItemGroup>
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <!-- Code coverage on Microsoft.Testing.Platform (MIT). -->
+    <PackageVersion Include="coverlet.MTP" Version="10.1.1" />
+    <!-- PostgreSQL in Docker for the integration tests and benchmarks (MIT). -->
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+  </ItemGroup>
+  <!-- Benchmarks -->
+  <ItemGroup>
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <!--
+      Transitive pin. BenchmarkDotNet asks for exactly the Roslyn version it was built with (4.14.0), and the Orleans
+      code generator needs 5.0.0 or later. Raise it with Orleans; drop it once BenchmarkDotNet asks for 5.0.0 or later.
+    -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+  </ItemGroup>
+</Project>

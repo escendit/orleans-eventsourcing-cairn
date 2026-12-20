@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>Event journal for Orleans journaled grains: the grain base class, the upcaster pipeline, and the Orleans wiring.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.EventSourcing" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Escendit.Orleans.EventSourcing.Cairn.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The package README: short and nuget.org-safe. The repository README holds the full documentation. -->
+    <None Update="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+</Project>

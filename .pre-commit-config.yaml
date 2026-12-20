@@ -1,0 +1,19 @@
+# `pre-commit install` installs both hook types below (see AGENTS.md).
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  - repo: https://github.com/betterleaks/betterleaks
+    rev: bc75d2b1c15aa90276023ec7fd4c61ef5853af76 # frozen: v2.0.3
+    hooks:
+      - id: betterleaks
+        args: ["--config", ".gitleaks.toml"]
+        stages: [pre-commit]
+  - repo: local
+    hooks:
+      # Checks the commit message header (AGENTS.md -> Commit messages). Not
+      # --strict, so fixup! commits work locally; CI is the gate.
+      - id: conventional-commit
+        name: Conventional Commits
+        entry: scripts/check-commit-message.sh
+        language: script
+        stages: [commit-msg]
