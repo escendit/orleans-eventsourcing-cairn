@@ -29,7 +29,8 @@ How to review a PR, diff, or patch here. A review reports findings; it changes n
 
 **Tests** ([Testing](testing.md))
 
-- New behaviour has a test, and a fix has a regression test. Test names follow `Given_…_When_…_Then_…`.
+- New behaviour has a test, and a fix has a regression test. Test names follow `Given…When…Then…` in PascalCase,
+  with no underscores.
 - No skipped, deleted, or weakened tests, and every changed expectation is explained.
 - No wall clock, `Task.Delay`, `Guid.NewGuid`, or `Random` in tests or the code they cover.
 - No event fixture is edited, renamed, or deleted. A new event version adds a fixture.

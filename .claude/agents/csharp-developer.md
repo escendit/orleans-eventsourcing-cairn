@@ -61,7 +61,7 @@ The upstream agent says things that don't hold here. These rules win over it and
 | Database defaults for IDs and times | IDs and `occurred_at`/`raised_at` come from injected services. Only `recorded_at` and `position` come from the database. |
 | Create missing tables on startup | Never. No DDL at runtime. |
 | xUnit with FluentAssertions, NSubstitute, or Moq | xUnit v3 on MTP with xUnit's `Assert`. Fakes first, NSubstitute with its analyzers only when proposed, no FluentAssertions or Moq. |
-| PascalCase sentence test names | `Given_<Context>_When_<Action>_Then_<ExpectedResult>`. |
+| Free-form or underscored test names | `Given<Context>When<Action>Then<ExpectedResult>`, in PascalCase with no underscores. |
 | `Bogus` for test data | Not added. Fixed, neutral values keep tests deterministic. |
 | `Parallel.ForEachAsync` / `Task.Run` for concurrency | Never in code that runs on the Orleans scheduler. |
 | `Configure<TOptions>()` alone | Add validation, and validate at startup. Options never hold credentials. |

@@ -87,7 +87,7 @@ See [Testing](../../docs/agents/testing.md).
   unit tests, with committed event fixtures that are never edited.
 - Grain behaviour gets integration tests on `Microsoft.Orleans.TestingHost` with PostgreSQL: activation,
   deactivation, replay, and a command that loses a conflict and is accepted or rejected on the current state.
-- Test methods are named `Given_<Context>_When_<Action>_Then_<ExpectedResult>`.
+- Test methods are named `Given<Context>When<Action>Then<ExpectedResult>`, in PascalCase with no underscores.
 - No `Thread.Sleep`, `Task.Delay` to wait, or wall clock in tests.
 
 ## Workflow

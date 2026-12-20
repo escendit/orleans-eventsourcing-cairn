@@ -17,7 +17,7 @@ public class SmokeTests(PostgreSqlContainerFixture postgres)
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task Given_PostgreSqlContainer_When_QueryingTheServerVersion_Then_ReturnsThePinnedMajor()
+    public async Task GivenPostgreSqlContainerWhenQueryingTheServerVersionThenReturnsThePinnedMajor()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var dataSource = postgres.CreateDataSource();
@@ -34,7 +34,7 @@ public class SmokeTests(PostgreSqlContainerFixture postgres)
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task Given_CustomStorageProvider_When_DeployingATestCluster_Then_OneSiloStarts()
+    public async Task GivenCustomStorageProviderWhenDeployingATestClusterThenOneSiloStarts()
     {
         var builder = new InProcessTestClusterBuilder(1);
         builder.ConfigureSilo((_, silo) => silo.AddCustomStorageBasedLogConsistencyProviderAsDefault());

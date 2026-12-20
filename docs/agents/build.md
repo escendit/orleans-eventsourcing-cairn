@@ -15,7 +15,7 @@ are in [Commands](commands.md).
 - `Directory.Packages.props`: central package management, exact versions only. See [Dependencies](dependencies.md).
 - `.globalconfig`: analyzer severities. Every CA2xxx, CA3xxx, and CA5xxx rule is an error, except CA2007
   (`ConfigureAwait`), which is off because Cairn's code runs on the Orleans scheduler (see [Orleans](orleans.md)).
-- `.editorconfig`: formatting, and CA1707 off under `tests/` only, for the test names in [Testing](testing.md).
+- `.editorconfig`: formatting and code style.
 - `nuget.config`: nuget.org only, with package source mapping.
 - Public API: each package tracks its API in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`
   (`Microsoft.CodeAnalysis.PublicApiAnalyzers`). A new or changed public API adds its lines to
@@ -43,13 +43,12 @@ The three packages share one version: the Orleans version they're built against.
 
 ## CI
 
-CI follows `escendit/orleans-streaming-nats`. The workflows that aren't in `.github/workflows/` yet are planned; what
+CI follows `escendit/orleans-streaming-nats`. None of these workflows exists yet: they're planned (issue #6), and what
 blocks a merge today is in [Security → Gate status](security.md#gate-status).
 
 | Workflow | Jobs |
 | --- | --- |
-| `lint.yml` | **Lint**: `scripts/check-agents-md-size.sh` and its tests. |
-| `ci.yml` (planned) | The Orleans version guard, the version and release-check script tests, a locked restore, a Release build, unit then integration tests, pack, and a Betterleaks scan of the full history. |
+| `ci.yml` (planned) | The Orleans version guard, the version, release-check, and `AGENTS.md` size script tests, `scripts/check-agents-md-size.sh`, a locked restore, a Release build, unit then integration tests, pack, and a Betterleaks scan of the full history. |
 | `codeql.yml` (planned) | CodeQL for C#, failing on high or critical alerts. |
 | `dependency-review.yml` (planned) | A dependency snapshot, and a review against the licence allow-list. |
 | `conventional-commits.yml` (planned) | The PR title and every commit, with `scripts/check-commit-message.sh --strict`. |

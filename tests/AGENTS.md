@@ -5,8 +5,8 @@ Rules for everything under `tests/`, on top of the root [`AGENTS.md`](../AGENTS.
 
 - **Test first.** A failing test before the code, and a regression test before a fix. Confirm it fails for the
   expected reason.
-- **Names:** test classes are `<TypeUnderTest>Tests`, and test methods `Given_<Context>_When_<Action>_Then_<ExpectedResult>`.
-  Both have an XML `<summary>`. CA1707 is off under `tests/` for these names only.
+- **Names:** test classes are `<TypeUnderTest>Tests`, and test methods `Given<Context>When<Action>Then<ExpectedResult>`, in
+  PascalCase with no underscores (CA1707 is an error here too). Both have an XML `<summary>`.
 - **Where:** unit tests in `Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests`, with no I/O. Tests that need
   PostgreSQL or a silo go in `Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests`, on the assembly's
   PostgreSQL fixture and `Microsoft.Orleans.TestingHost`. Each test uses its own database, schema, organization, or

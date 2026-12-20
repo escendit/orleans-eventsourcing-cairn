@@ -55,8 +55,3 @@ indent_size = 2
 [nuget.config]
 tab_width = 2
 indent_size = 2
-; Test methods are named Given_<Context>_When_<Action>_Then_<ExpectedResult>
-; (docs/agents/testing.md), so CA1707 (no underscores in identifiers) is off for
-; tests only. It stays on for every other project.
-[tests/**.cs]
-dotnet_diagnostic.CA1707.severity = none

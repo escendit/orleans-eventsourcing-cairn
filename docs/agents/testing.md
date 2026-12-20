@@ -31,15 +31,15 @@ the PR.
   mirror the source folders.
 - **Namespaces** match the project under test with a `.Tests` (or `.IntegrationTests`) suffix, plus the folder.
 - **Classes** are named `<TypeUnderTest>Tests`, and have an XML `<summary>`.
-- **Methods** are named `Given_<Context>_When_<Action>_Then_<ExpectedResult>`, each part in PascalCase, and have an
-  XML `<summary>`:
+- **Methods** are named `Given<Context>When<Action>Then<ExpectedResult>`, in PascalCase with no underscores, and have an XML
+  `<summary>`:
 
   ```csharp
   [Fact]
-  public void Given_V1Fixture_When_Upcasting_Then_ReturnsV2WithDefaultCurrency()
+  public void GivenV1FixtureWhenUpcastingThenReturnsV2WithDefaultCurrency()
   ```
 
-  `.editorconfig` turns CA1707 off under `tests/` for these names; it stays on everywhere else. Shell tests use the
+  CA1707 (no underscores in identifiers) is an error in test projects too; don't turn it off. Shell tests use the
   same shape in snake case (see [Build → Shell scripts](build.md#shell-scripts)).
 - One behaviour per test, with an Arrange / Act / Assert body.
 - `[Theory]` with `[InlineData]`, `[MemberData]`, or `TheoryData<…>` for variations, instead of copied tests.

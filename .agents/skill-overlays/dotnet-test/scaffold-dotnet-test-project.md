@@ -46,8 +46,8 @@ discovery is broken.
   tests run on their own.
 - The root namespace and assembly name are `<Project>.Tests` (or `.IntegrationTests`). Folders
   mirror the source folders, and test classes are `<TypeUnderTest>Tests`.
-- Test methods are named `Given_<Context>_When_<Action>_Then_<ExpectedResult>`. `.editorconfig`
-  turns CA1707 off under `tests/` for that; don't turn it off anywhere else.
+- Test methods are named `Given<Context>When<Action>Then<ExpectedResult>`, in PascalCase with
+  no underscores. CA1707 is an error in test projects too; don't turn it off.
 - Reference the project under test with a relative `ProjectReference`, like the existing test
   projects. A new package under `src/` adds the test project to its `InternalsVisibleTo`.
 - Add the project to `Solution.slnx`, so `dotnet test` from the root discovers it.

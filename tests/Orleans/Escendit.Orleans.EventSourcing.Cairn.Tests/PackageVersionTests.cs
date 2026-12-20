@@ -29,7 +29,7 @@ public partial class PackageVersionTests
     /// <param name="assemblyName">The assembly name of the package.</param>
     [Theory]
     [MemberData(nameof(Packages))]
-    public void Given_Package_When_ReadingItsVersion_Then_IsOrleansVersionOrARevisionOfIt(string assemblyName)
+    public void GivenPackageWhenReadingItsVersionThenIsOrleansVersionOrARevisionOfIt(string assemblyName)
     {
         var orleansVersion = InformationalVersion(typeof(global::Orleans.EventSourcing.JournaledGrain<,>).Assembly);
         var packageVersion = InformationalVersion(Assembly.Load(new AssemblyName(assemblyName)));
