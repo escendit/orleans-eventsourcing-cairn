@@ -1,0 +1,38 @@
+# Architecture decisions
+
+One record per decision that shaped Cairn. When and how to write one is in
+[`docs/agents/architecture-decisions.md`](../agents/architecture-decisions.md).
+
+## Records
+
+| Number | Title | Status |
+| --- | --- | --- |
+| — | No records yet. | — |
+
+## Template
+
+Copy this into `NNNN-<kebab-case-title>.md`:
+
+```markdown
+# NNNN. <Title>
+
+- Status: Proposed | Accepted | Rejected | Superseded by NNNN
+- Date: <yyyy-MM-dd>
+- Issue: #<number>
+
+## Context
+
+What forces the decision: the problem, the constraints, and what we know.
+
+## Decision
+
+What we decided, in a few sentences.
+
+## Alternatives
+
+Each option considered, and why it lost.
+
+## Consequences
+
+What gets easier, what gets harder, and what has to change because of this decision.
+```

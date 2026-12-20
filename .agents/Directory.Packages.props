@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Central Package Management for vendored file-based apps under .agents/.
+
+    This file deliberately doesn't import the repository's root Directory.Packages.props.
+    A vendored script pins its packages in a `#:package Name@Version` directive, and under
+    Central Package Management that version fails the restore with NU1008. The script
+    can't be edited, so CPM is off here. The version stays pinned by the directive and by
+    the committed lock file in .agents/locks/. See docs/agents/dependencies.md,
+    "Vendored agent skills".
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

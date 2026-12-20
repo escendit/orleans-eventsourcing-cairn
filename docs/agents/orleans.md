@@ -1,0 +1,116 @@
+# Orleans
+
+The rules for code that touches Orleans: the `JournaledAggregate` base class, the log-consistency provider wiring,
+events and upcasters, startup validation, `Microsoft.Orleans.*` packages, and tests on
+`Microsoft.Orleans.TestingHost`.
+
+## Who does the work
+
+- **Claude Code:** delegate to the `orleans-specialist` subagent (`.claude/agents/orleans-specialist.md`), or use the
+  `orleans` skill.
+- **Other agents (Codex, Copilot, Cursor, …):** read `.agents/skills/orleans/SKILL.md`, then only the reference file
+  under `.agents/skills/orleans/references/` that you need, and apply the repository overrides in
+  `.claude/agents/orleans-specialist.md`.
+- Orleans **design** (the base class's shape, the provider contract, conflict handling, the upcaster pipeline, the
+  stored event format) belongs to `orleans-specialist`. `csharp-developer` may implement inside an existing design.
+- The vendored skill is generic. Where it suggests something these rules forbid (grain storage providers, streams,
+  other databases, preview packages), these rules win.
+
+## One provider name, two providers
+
+A grain written on Cairn is a `JournaledGrain` under one log-consistency provider name (`"Journal"` in the examples).
+The application decides what's registered under that name:
+
+- **`CustomStorage`** (`AddCustomStorageBasedLogConsistencyProvider("Journal")`): Orleans calls
+  `ICustomStorageInterface<TState, TDelta>` on the grain. `JournaledAggregate` implements it once: read, upcast,
+  deserialize, and fold with `Apply`; append through the journal store. This is what Cairn is for.
+- **`LogStorage`**: Orleans keeps the whole log in grain storage and never calls the interface. The same grain code
+  must still run. Upcasters don't run, the database checks at startup are skipped, and a long log gets slow; the
+  README says so for grain authors.
+
+So:
+
+- Never make a grain depend on which provider is registered. No type checks on the provider, and no code path that
+  works only under one of them.
+- Grain code never calls the journal store directly. It raises events; the provider persists them.
+- Tests that cover grain behaviour run under both providers (see [Testing](testing.md#kinds-of-tests)).
+
+## Conditional raises
+
+- Commands raise with `RaiseConditionalEvents`, never `RaiseEvent` or `RaiseEvents`. An unconditional raise can
+  overwrite a concurrent write's decision.
+- When a conditional raise returns `false` (another activation or writer appended first), the command calls
+  `RefreshNow()` and runs again on the current state, so its rules are checked against what's really stored. Retries
+  are bounded by a configurable limit, and running out is an error the caller sees.
+- The command's decision is a pure function of the state: no I/O, no clock, no ID generation inside it. The metadata
+  is created once when the event is raised and reused on every retry.
+- The journal store reports a conflict as `false` (a unique-key violation on `(organization, aggregate_id,
+  version)`), never as an exception. Every other database error throws.
+
+## Events and upcasting
+
+- An event's stored identity is its CloudEvent `type` (`com.example.sales.order.placed.v2`), not its CLR type name.
+  `[Aggregate("sales.order")]` names the stored aggregate type, so renaming a class never changes stored data.
+- The trailing `v<N>` of the type is the **major** version. A new **minor** version (a new optional property) needs no
+  upcaster: older minors deserialize into the current type. A breaking change to the shape is a new major.
+- **Upcasters** are pure: the stored event in, the next major out. No I/O, no clock, no injected services, no
+  randomness, and no exceptions for valid input.
+- Each upcaster is one step, from `v<N>` to `v<N+1>`. They chain to the current major, and run after the read and
+  before `Apply`. Never write an upcaster that skips a version, and never change an existing one: a stored event must
+  always upcast the same way.
+- **Stored events are never rewritten.** No migration, tool, or test changes a stored row to a newer shape. Upcasting
+  happens on every read.
+- `Apply` is pure and total: it folds an event into the state, and never throws for an event that was accepted.
+- The checks at startup (every event type registered, a path from every older major to the current one, no `type`
+  mapped to two CLR types, no aggregate type used by two grains) stop the silo on failure. Don't turn one into a
+  warning.
+
+## Event data
+
+Cairn stores `data` exactly as given and never interprets it.
+
+- `data` is the System.Text.Json output of the event's source-generated `JsonTypeInfo`, stored in a `json` column
+  (not `jsonb`), and read back as the same bytes.
+- The journal store never parses, normalizes, reorders, filters, or indexes `data`, and no SQL reads inside it.
+- Only the grain's registry deserializes `data`, after reading it and before upcasting.
+- The other CloudEvent attributes (`id`, `source`, `type`, `datacontenttype`, `dataschema`, the trace context, and
+  the actor as `authtype` and `authid`) are columns of their own, stored as written.
+
+## Time and IDs
+
+- Inject `TimeProvider` and the ID generator. Never call `DateTime.UtcNow`, `DateTimeOffset.UtcNow`, `Guid.NewGuid`,
+  `Guid.CreateVersion7()` without a time, or `Random` in the packages.
+- An event's `id` is a UUIDv7 from the injected generator, created once when the event is raised, and reused on every
+  retry. Never a database default.
+- `occurred_at` and `raised_at` come from the injected `TimeProvider`, truncated to microseconds when the event is
+  raised, so they round-trip through `timestamptz`. `recorded_at` comes from the database, at commit.
+
+## Organization
+
+- A grain key is `<organization>/<aggregate-id>`. The organization comes from the key, and a key without one is
+  rejected.
+- An event for another organization is rejected. Every journal query filters by organization.
+- Examples and tests use neutral organizations, such as `org-01`.
+
+## Scheduler
+
+Cairn's code runs on the Orleans scheduler, inside grain turns.
+
+- No `ConfigureAwait(false)`, `Task.Run`, `Task.Factory.StartNew`, `Parallel.*`, or blocking calls (`.Result`,
+  `.Wait()`, `GetAwaiter().GetResult()`).
+- No static mutable state, and no state shared across activations outside what Orleans provides.
+
+## Packages
+
+- Every `Microsoft.Orleans.*` package uses `$(OrleansVersion)` (see [Build → Versioning](build.md#versioning)).
+- No alpha, preview, or experimental Orleans packages, such as `Microsoft.Orleans.Journaling*` or
+  `Microsoft.Orleans.DurableJobs*`.
+
+## Testing with TestingHost
+
+- Grain behaviour is tested on `Microsoft.Orleans.TestingHost` (`InProcessTestClusterBuilder`), in the integration
+  test project, with PostgreSQL from the assembly fixture.
+- Cover activation, deactivation, and reactivation (replay from the journal), not only the happy path.
+- Cover a command that loses a conflict: it reloads, runs again, and is accepted or rejected on the current state.
+- Give each test its own organization or aggregate id, so tests run in parallel.
+- See [Testing](testing.md) for naming, fixtures, and test doubles.

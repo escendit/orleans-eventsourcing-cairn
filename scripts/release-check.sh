@@ -4,7 +4,7 @@
 #
 # The package version is $(OrleansVersion)[.$(PackageRevision)] from the committed
 # files, plus a prerelease suffix rc.N that comes from the release tag (see
-# "Releasing" in AGENTS.md). The checks never touch the network: the workflows
+# "Releasing" in docs/agents/build.md). The checks never touch the network: the workflows
 # fetch the nuget.org index and the GitHub releases, and pass them in.
 #
 # Usage:

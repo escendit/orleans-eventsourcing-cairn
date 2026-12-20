@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Stops the repository's root Directory.Build.targets from reaching vendored file-based
+    apps under .agents/. MSBuild looks up Directory.Build.targets separately from
+    Directory.Build.props, so .agents/Directory.Build.props alone doesn't shadow it.
+
+    This file deliberately doesn't import the root Directory.Build.targets, and adds
+    nothing: the supply-chain gates live in .agents/Directory.Build.props. See
+    docs/agents/dependencies.md, "Vendored agent skills".
+  -->
+</Project>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks a commit message or PR title against the Conventional Commits rules in
-# AGENTS.md -> Commit messages.
+# docs/agents/git.md -> Commit messages.
 #
 # Only the header (the first non-comment, non-empty line) is checked. The body
 # and footers are free-form.
@@ -14,7 +14,7 @@
 # Requires: bash.
 set -euo pipefail
 
-# Keep this list in sync with the Type table in AGENTS.md -> Commit messages.
+# Keep this list in sync with the Type table in docs/agents/git.md -> Commit messages.
 # scripts/tests/check-commit-message.test.sh fails if they drift.
 TYPES=(feat fix refactor perf style test docs build ci chore revert)
 # One lower-case kebab-case scope: ASCII letters, digits, single hyphens;
@@ -32,7 +32,7 @@ Usage: scripts/check-commit-message.sh [--strict] [--no-length-limit]
        scripts/check-commit-message.sh --list
 
 Checks the header of a commit message (or a PR title) against the
-Conventional Commits rules in AGENTS.md -> Commit messages:
+Conventional Commits rules in docs/agents/git.md -> Commit messages:
 
   <type>(<scope>)!: <summary>
 
@@ -46,7 +46,7 @@ Options:
   --no-length-limit
                   Skip the 72-character header limit; every other rule still
                   applies. CI passes it only for PRs opened by Renovate
-                  (see AGENTS.md -> Commit messages).
+                  (see docs/agents/git.md -> Commit messages).
   --list          Print the allowed types, one per line.
   -h, --help      Show this help.
 
@@ -66,7 +66,7 @@ usage_error() {
 invalid() {
   echo "invalid commit header: $1" >&2
   printf '  header: %s\n' "$HEADER" >&2
-  echo "  expected: <type>(<scope>)!: <summary>, see AGENTS.md -> Commit messages" >&2
+  echo "  expected: <type>(<scope>)!: <summary>, see docs/agents/git.md -> Commit messages" >&2
   exit 1
 }
 

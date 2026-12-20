@@ -1,4 +1,4 @@
-# `pre-commit install` installs both hook types below (see AGENTS.md).
+# `pre-commit install` installs both hook types below (see docs/agents/commands.md).
 default_install_hook_types: [pre-commit, commit-msg]
 
 repos:
@@ -10,7 +10,7 @@ repos:
         stages: [pre-commit]
   - repo: local
     hooks:
-      # Checks the commit message header (AGENTS.md -> Commit messages). Not
+      # Checks the commit message header (docs/agents/git.md -> Commit messages). Not
       # --strict, so fixup! commits work locally; CI is the gate.
       - id: conventional-commit
         name: Conventional Commits
