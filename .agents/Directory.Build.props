@@ -1,0 +1,29 @@
+<Project>
+  <!--
+    Build settings for vendored file-based apps under .agents/, such as the Roslyn engine
+    of the find-untested-sources skill.
+
+    This file deliberately doesn't import the repository's root Directory.Build.props.
+    Vendored code is never edited, so it can't follow the product baseline's analyzers,
+    code style, or documentation rules. It keeps the supply-chain gates instead:
+    NuGet audit with moderate-or-higher advisories as errors, and a committed lock file
+    that CI restores in locked mode. See docs/agents/dependencies.md,
+    "Vendored agent skills".
+  -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>moderate</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!--
+    A lock file next to a vendored script would change a vendored directory, so the lock
+    files live in .agents/locks/, named after the virtual project (<script>.cs).
+  -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>$(MSBuildThisFileDirectory)locks/$(MSBuildProjectName).packages.lock.json</NuGetLockFilePath>
+    <RestoreLockedMode Condition="'$(CI)' == 'true' or '$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+</Project>
