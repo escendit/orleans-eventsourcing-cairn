@@ -1,0 +1,16 @@
+{
+  "tools": [
+    {
+      "name": "licence-list",
+      "repository": "escendit/keystone",
+      "ref": "main",
+      "sha": "b74aa5d2fc083e9091c7e56e2d04bd6a64fee801",
+      "license": "Apache-2.0",
+      "files": [
+        "licenses/allow-list.txt",
+        "licenses/spdx-ids.txt",
+        "scripts/check-license-list.sh"
+      ]
+    }
+  ]
+}

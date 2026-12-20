@@ -1,0 +1,11 @@
+# Betterleaks configuration, used by CI and the pre-commit hook (see AGENTS.md).
+#
+# Betterleaks does not load this file automatically: always pass `--config .gitleaks.toml`.
+# Start from the built-in rule set. Add exceptions here only with a reviewed justification;
+# prefer a narrow `filter` (or a `betterleaks:allow` marker on the line) over disabling a rule.
+
+title = "Escendit.Orleans.EventSourcing.Cairn"
+minVersion = "2.0.3"
+
+[extend]
+useDefault = true
