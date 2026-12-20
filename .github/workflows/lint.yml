@@ -1,0 +1,35 @@
+name: Lint
+
+# Fast checks that need no build. No `paths` filter on purpose: a required
+# check that a path filter skips stays pending forever.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # AGENTS.md plus the nested AGENTS.md files on the way to any directory
+      # fit in 32,768 bytes (docs/agents/build.md -> CI).
+      - name: AGENTS.md size tests
+        run: scripts/tests/check-agents-md-size.test.sh
+
+      - name: AGENTS.md size
+        run: scripts/check-agents-md-size.sh
