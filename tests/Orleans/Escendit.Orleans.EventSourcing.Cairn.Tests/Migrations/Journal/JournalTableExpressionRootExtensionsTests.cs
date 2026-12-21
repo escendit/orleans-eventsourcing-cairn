@@ -57,13 +57,15 @@ public class JournalTableExpressionRootExtensionsTests
     }
 
     /// <summary>
-    /// A role that can't be an identifier is rejected before anything is added to the migration.
+    /// A role that can't be an identifier is rejected before anything is added to the migration, and so is
+    /// <c>public</c>: PostgreSQL reads it, even quoted, as <c>PUBLIC</c>, which would grant to every role.
     /// </summary>
     /// <param name="role">The role.</param>
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
     [InlineData("journal\0writer")]
+    [InlineData("public")]
     public void GivenInvalidRoleWhenCreatingAJournalTableThenThrowsAndAddsNothing(string role)
     {
         var context = CreateContext();

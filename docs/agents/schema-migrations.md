@@ -95,7 +95,8 @@ Rolling Cairn's migrations back to before `M20261221120000CreateJournal` fails w
   every name derived from it, up to `<table>_version_check`, fits PostgreSQL's 63-byte identifier limit and is never
   truncated. `aggregates` and `position`, the shared catalog and sequence, are rejected.
 - **Grants are parameters.** The caller names the role that gets `SELECT` and `INSERT`. No role name is built in, and
-  with no role given, nothing is granted.
+  with no role given, nothing is granted. `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every
+  role.
 - Examples use neutral aggregate types, such as `sales.order`.
 
 ## Changing every journal table

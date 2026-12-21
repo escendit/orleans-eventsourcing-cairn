@@ -57,13 +57,13 @@ public static class JournalTableExpressionRootExtensions
     /// <param name="role">The role the silo runs as, or <see langword="null"/> to grant nothing.</param>
     /// <exception cref="ArgumentException">
     /// The table name derived from <paramref name="aggregateType"/> breaks the rules, or <paramref name="role"/> is
-    /// empty, holds a NUL, or is longer than 63 bytes.
+    /// empty, holds a NUL, is longer than 63 bytes, or is <c>public</c>.
     /// </exception>
     public static void JournalTable(this ICreateExpressionRoot root, string aggregateType, string? role = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         var tableName = JournalTableName.FromAggregateType(aggregateType);
-        var grantee = role is null ? null : PostgreSqlIdentifier.Quote(role, nameof(role));
+        var grantee = role is null ? null : QuoteRole(role);
         var context = GetContext(root);
 
         CreateTable(root, tableName);
@@ -150,6 +150,15 @@ public static class JournalTableExpressionRootExtensions
             ? accessor.GetMigrationContext()
             : throw new InvalidOperationException(
                 "The journal table helpers need FluentMigrator's own Create and Delete expression roots.");
+
+    // PostgreSQL reads "public", even quoted, as PUBLIC: every role, present and future. A journal table is only
+    // ever granted to the role the silo runs as.
+    private static string QuoteRole(string role) =>
+        string.Equals(role, "public", StringComparison.Ordinal)
+            ? throw new ArgumentException(
+                "The role must not be 'public', which PostgreSQL reads as PUBLIC and would grant to every role.",
+                nameof(role))
+            : PostgreSqlIdentifier.Quote(role, nameof(role));
 
     private static ExecuteSqlStatementExpression Sql(string sql) => new() { SqlStatement = sql };
 
