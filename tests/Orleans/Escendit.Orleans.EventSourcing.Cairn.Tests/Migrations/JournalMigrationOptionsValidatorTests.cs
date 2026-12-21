@@ -76,6 +76,20 @@ public class JournalMigrationOptionsValidatorTests
     }
 
     /// <summary>
+    /// The version table can't live in the <c>journal</c> schema, which Cairn's first migration creates and drops.
+    /// </summary>
+    [Fact]
+    public void GivenJournalSchemaWhenValidatingThenFails()
+    {
+        var options = new JournalMigrationOptions { VersionTableSchemaName = "journal" };
+
+        var result = new JournalMigrationOptionsValidator().Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(JournalMigrationOptions.VersionTableSchemaName), result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A table name that isn't a simple identifier is rejected.
     /// </summary>
     /// <param name="tableName">The table name.</param>

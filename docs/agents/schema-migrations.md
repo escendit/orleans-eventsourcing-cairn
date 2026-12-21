@@ -25,7 +25,7 @@ FluentMigrator migrations on the same database without the two histories mixing.
 application's table, or the other way round.
 
 - The table is `public.cairn_version_info` by default. `JournalMigrationOptions` changes the schema and the table name
-  at setup; both must match `^[a-z][a-z0-9_]*$`, and the table name leaves room for its unique index,
+  at setup; both must match `^[a-z][a-z0-9_]*$`, the schema can't be `journal`, and the table name leaves room for its unique index,
   `<table>_version_key`, within 63 bytes. The schema must already exist: FluentMigrator doesn't own it, so Cairn's first
   migration can create and drop the `journal` schema itself.
 - A FluentMigrator runner keeps one version table, so Cairn's migrations run in a runner of their own,
