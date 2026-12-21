@@ -123,6 +123,12 @@ public class M20261221120000CreateJournalTests(PostgreSqlContainerFixture postgr
             SELECT column_default FROM information_schema.columns
             WHERE table_schema = 'journal' AND table_name = 'aggregates' AND column_name = 'created_at'
             """;
+        const string catalogConstraints =
+            """
+            SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), ' | ' ORDER BY contype, conname)
+            FROM pg_constraint
+            WHERE conrelid = 'journal.aggregates'::regclass AND contype <> 'n'
+            """;
         const string sequenceType =
             """
             SELECT data_type FROM information_schema.sequences
@@ -135,7 +141,10 @@ public class M20261221120000CreateJournalTests(PostgreSqlContainerFixture postgr
         Assert.Equal(
             "aggregate_type:text:NO,table_name:text:NO,created_at:timestamp with time zone:NO",
             await database.ScalarAsync<string>(catalogColumns, cancellationToken));
-        Assert.Equal("now()", await database.ScalarAsync<string>(createdAtDefault, cancellationToken));
+        Assert.Equal(
+            "aggregates_pkey PRIMARY KEY (aggregate_type) | aggregates_table_name_key UNIQUE (table_name)",
+            await database.ScalarAsync<string>(catalogConstraints, cancellationToken));
+        Assert.Equal("CURRENT_TIMESTAMP", await database.ScalarAsync<string>(createdAtDefault, cancellationToken));
         Assert.Equal("bigint", await database.ScalarAsync<string>(sequenceType, cancellationToken));
     }
 }

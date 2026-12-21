@@ -37,15 +37,20 @@ public class JournalTableExpressionRootExtensionsTests
     }
 
     /// <summary>
-    /// An aggregate type whose table name breaks the rules is rejected by <c>Delete.JournalTable</c> too.
+    /// An aggregate type whose table name breaks the rules is rejected by <c>Delete.JournalTable</c> too, including
+    /// the names of the shared catalog and sequence, so it can never drop them.
     /// </summary>
-    [Fact]
-    public void GivenInvalidAggregateTypeWhenDeletingAJournalTableThenThrowsAndAddsNothing()
+    /// <param name="aggregateType">The aggregate type.</param>
+    [Theory]
+    [InlineData("Sales.Order")]
+    [InlineData("aggregates")]
+    [InlineData("position")]
+    public void GivenInvalidAggregateTypeWhenDeletingAJournalTableThenThrowsAndAddsNothing(string aggregateType)
     {
         var context = CreateContext();
 
         var exception = Assert.Throws<ArgumentException>(
-            () => new DeleteExpressionRoot(context).JournalTable("Sales.Order"));
+            () => new DeleteExpressionRoot(context).JournalTable(aggregateType));
 
         Assert.Equal("aggregateType", exception.ParamName);
         Assert.Empty(context.Expressions);
@@ -122,6 +127,109 @@ public class JournalTableExpressionRootExtensionsTests
         Assert.Equal(
             [new("aggregate_type", "sales.order"), new("table_name", "sales_order")],
             row);
+    }
+
+    /// <summary>
+    /// <c>Create.JournalTable</c> creates the table, its named constraints, and its catalog row, in that order, and
+    /// then grants.
+    /// </summary>
+    [Fact]
+    public void GivenRoleWhenCreatingAJournalTableThenAddsTheExpressionsInOrder()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order", "journal_writer");
+
+        Assert.Collection(
+            context.Expressions,
+            expression => Assert.IsType<CreateTableExpression>(expression),
+            expression => Assert.IsType<CreateConstraintExpression>(expression),
+            expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
+            expression => Assert.IsType<InsertDataExpression>(expression),
+            expression => Assert.IsType<ExecuteSqlStatementExpression>(expression));
+    }
+
+    /// <summary>
+    /// The table is created in the <c>journal</c> schema with every column, in order, and the named primary key.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenCreatingAJournalTableThenCreatesEveryColumnWithTheNamedPrimaryKey()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        var table = Assert.Single(context.Expressions.OfType<CreateTableExpression>());
+        Assert.Equal("journal", table.SchemaName);
+        Assert.Equal("sales_order", table.TableName);
+        Assert.Equal(
+            [
+                "organization", "aggregate_id", "version", "position", "id", "source", "type", "datacontenttype",
+                "dataschema", "partitionkey", "data", "dataref", "correlationid", "causationid", "traceparent",
+                "tracestate", "authtype", "authid", "occurred_at", "raised_at", "recorded_at",
+            ],
+            table.Columns.Select(column => column.Name));
+        Assert.Equal(
+            ["organization", "aggregate_id", "version"],
+            table.Columns.Where(column => column.IsPrimaryKey).Select(column => column.Name));
+        Assert.All(
+            table.Columns.Where(column => column.IsPrimaryKey),
+            column => Assert.Equal("sales_order_pkey", column.PrimaryKeyName));
+        Assert.Equal("json", Assert.Single(table.Columns, column => column.Name == "data").CustomType);
+    }
+
+    /// <summary>
+    /// <c>id</c> is unique, and <c>version</c> is checked, under names of their own.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenCreatingAJournalTableThenNamesTheUniqueAndCheckConstraints()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        var unique = Assert.Single(context.Expressions.OfType<CreateConstraintExpression>());
+        Assert.Equal("sales_order_id_key", unique.Constraint.ConstraintName);
+        Assert.Equal("journal", unique.Constraint.SchemaName);
+        Assert.Equal("sales_order", unique.Constraint.TableName);
+        Assert.Equal(["id"], unique.Constraint.Columns);
+        Assert.Equal(
+            """
+            ALTER TABLE journal."sales_order"
+                ADD CONSTRAINT "sales_order_version_check" CHECK (version > 0);
+            """,
+            Assert.Single(Sql(context)));
+    }
+
+    /// <summary>
+    /// <c>Delete.JournalTable</c> first checks the catalog and the table at migration time, then deletes the catalog
+    /// row of that aggregate type and table, then drops the table.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenDeletingAJournalTableThenChecksThenDeletesTheRowThenDropsTheTable()
+    {
+        var context = CreateContext();
+
+        new DeleteExpressionRoot(context).JournalTable("sales.order");
+
+        Assert.Collection(
+            context.Expressions,
+            expression => Assert.NotNull(Assert.IsType<PerformDBOperationExpression>(expression).Operation),
+            expression =>
+            {
+                var delete = Assert.IsType<DeleteDataExpression>(expression);
+                Assert.Equal("journal", delete.SchemaName);
+                Assert.Equal("aggregates", delete.TableName);
+                Assert.Equal(
+                    [new("aggregate_type", "sales.order"), new("table_name", "sales_order")],
+                    Assert.Single(delete.Rows));
+            },
+            expression =>
+            {
+                var drop = Assert.IsType<DeleteTableExpression>(expression);
+                Assert.Equal("journal", drop.SchemaName);
+                Assert.Equal("sales_order", drop.TableName);
+            });
     }
 
     private static MigrationContext CreateContext() =>

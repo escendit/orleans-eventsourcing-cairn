@@ -111,6 +111,14 @@ public sealed class JournalDatabase : IAsyncDisposable
         RunApplication(migrationsNamespace, runner => runner.MigrateUp());
 
     /// <summary>
+    /// Runs an application's migrations, in one namespace of this assembly, up to a version.
+    /// </summary>
+    /// <param name="migrationsNamespace">The namespace of the application's migrations.</param>
+    /// <param name="version">The version to migrate up to.</param>
+    public void MigrateApplicationUp(string migrationsNamespace, long version) =>
+        RunApplication(migrationsNamespace, runner => runner.MigrateUp(version));
+
+    /// <summary>
     /// Rolls an application's migrations, in one namespace of this assembly, back to a version.
     /// </summary>
     /// <param name="migrationsNamespace">The namespace of the application's migrations.</param>

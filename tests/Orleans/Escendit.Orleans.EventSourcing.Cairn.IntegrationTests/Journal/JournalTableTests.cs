@@ -76,7 +76,8 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
-    /// The journal table has the primary key, the version check, and the unique index on <c>id</c>.
+    /// The journal table has the primary key, the version check, and the unique constraint on <c>id</c>, under
+    /// PostgreSQL's conventional names.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
@@ -84,7 +85,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     {
         const string constraints =
             """
-            SELECT string_agg(pg_get_constraintdef(oid), ' | ' ORDER BY contype, conname)
+            SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), ' | ' ORDER BY contype, conname)
             FROM pg_constraint
             WHERE conrelid = 'journal.sales_order'::regclass AND contype <> 'n'
             """;
@@ -94,7 +95,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         var actual = await database.ScalarAsync<string>(constraints, cancellationToken);
 
         Assert.Equal(
-            "CHECK ((version > 0)) | PRIMARY KEY (organization, aggregate_id, version) | UNIQUE (id)",
+            "sales_order_version_check CHECK ((version > 0)) | "
+            + "sales_order_pkey PRIMARY KEY (organization, aggregate_id, version) | "
+            + "sales_order_id_key UNIQUE (id)",
             actual);
     }
 
@@ -348,6 +351,81 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.True(await database.ExistsAsync(
             "SELECT 1 FROM public.cairn_version_info WHERE version = 20261221120000",
             cancellationToken));
+    }
+
+    /// <summary>
+    /// Deleting an aggregate type that isn't in the catalog fails, even when its table name is another aggregate
+    /// type's, and leaves that table and its catalog row alone.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAliasedAggregateTypeWhenDeletingItsJournalTableThenFailsAndKeepsTheOtherTable()
+    {
+        var aliased = typeof(Applications.Aliased.M1CreateSalesOrderJournal).Namespace!;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, "journal_table_aliased", cancellationToken);
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(aliased, 1);
+        await InsertAsync(database, "sales_order", 1, Uuid(1), cancellationToken);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(aliased));
+
+        Assert.Contains("'sales_order'", FindCatalogError(exception).Message, StringComparison.Ordinal);
+        Assert.Equal(1L, await database.ScalarAsync<long>("SELECT count(*) FROM journal.sales_order", cancellationToken));
+        Assert.True(await database.ExistsAsync(
+            "SELECT 1 FROM journal.aggregates WHERE aggregate_type = 'sales.order' AND table_name = 'sales_order'",
+            cancellationToken));
+    }
+
+    /// <summary>
+    /// Deleting a journal table fails, and changes nothing, when its catalog row is missing, names another table, or
+    /// the table itself is missing.
+    /// </summary>
+    /// <param name="breakTheJournal">The statement that breaks the journal before the application goes down.</param>
+    /// <param name="databaseName">The test's database.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData("DELETE FROM journal.aggregates WHERE aggregate_type = 'sales.invoice'", "journal_table_no_row")]
+    [InlineData(
+        "UPDATE journal.aggregates SET table_name = 'sales_bill' WHERE aggregate_type = 'sales.invoice'",
+        "journal_table_other_row")]
+    [InlineData("DROP TABLE journal.sales_invoice", "journal_table_no_table")]
+    public async Task GivenBrokenCatalogWhenDeletingAJournalTableThenFailsAndChangesNothing(
+        string breakTheJournal,
+        string databaseName)
+    {
+        const string journal =
+            """
+            SELECT (SELECT string_agg(aggregate_type || '=' || table_name, ',' ORDER BY aggregate_type)
+                    FROM journal.aggregates)
+                || ';' || (SELECT string_agg(table_name, ',' ORDER BY table_name)
+                    FROM information_schema.tables WHERE table_schema = 'journal')
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(databaseName, cancellationToken);
+        await database.ScalarAsync<object>(breakTheJournal, cancellationToken);
+        var before = await database.ScalarAsync<string>(journal, cancellationToken);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationDown(Applications, 0));
+
+        Assert.Contains("sales", FindCatalogError(exception).Message, StringComparison.Ordinal);
+        Assert.Equal(before, await database.ScalarAsync<string>(journal, cancellationToken));
+        Assert.True(await database.ExistsAsync(
+            "SELECT 1 FROM public.\"VersionInfo\" WHERE \"Version\" = 2",
+            cancellationToken));
+    }
+
+    private static InvalidOperationException FindCatalogError(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is InvalidOperationException found)
+            {
+                return found;
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException($"No InvalidOperationException in: {exception}");
     }
 
     private static Guid Uuid(int value) => new($"00000000-0000-7000-8000-{value:D12}");
