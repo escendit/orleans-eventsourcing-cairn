@@ -1,0 +1,123 @@
+name: Agent skills
+
+# Checks the vendored agent skills, agents, and plugins against
+# .agents/vendor.lock.json, and the repository overlays against the vendored
+# skills (docs/agents/dependencies.md -> Vendored agent skills). Ported from
+# escendit/orleans-streaming-nats (.github/workflows/agent-skills.yml @ 79a853a).
+#
+# No `paths` filter on purpose: a required check that is skipped by a path
+# filter stays pending forever. The job always runs and reports success, and
+# only does the real work when a relevant file changed.
+#
+# The `Vendored agent skills` job runs even when `Detect changes` fails, and
+# fails itself in that case: GitHub reports a skipped job as successful, so a
+# required check that is skipped after a failed dependency would pass without
+# checking anything.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skills: ${{ steps.changes.outputs.skills }}
+    steps:
+      - name: Check which files changed
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR_NUMBER" ]; then
+            # push, merge_group and other non-PR events: always run everything.
+            echo "skills=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fetch first so an API failure fails the step (bash -e) instead of
+          # being read as "no match". Include previous_filename so renames
+          # away from a watched path still trigger the checks.
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')"
+          # .claude/agents/ holds the agent copies generated from vendored plugins.
+          # The root build files can break the vendored find-untested-sources engine,
+          # so the baseline changes run its regression test too.
+          if grep -qE -e '^\.agents/' -e '^\.claude/skills$' -e '^\.claude/agents/' \
+            -e '^scripts/sync-agent-skills\.sh$' -e '^scripts/check-skill-overlays\.sh$' \
+            -e '^scripts/tests/' -e '^\.github/workflows/agent-skills\.yml$' \
+            -e '^Directory\.(Build|Packages)\.(props|targets)$' -e '^Directory\.Build\.rsp$' \
+            -e '^[Nn][Uu][Gg][Ee][Tt]\.[Cc][Oo][Nn][Ff][Ii][Gg]$' -e '^global\.json$' \
+            -e '^\.editorconfig$' -e '^\.globalconfig$' <<< "$files"; then
+            echo "skills=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skills=false" >> "$GITHUB_OUTPUT"
+            echo "No vendored skill files changed; skipping the skill checks." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  agent-skills:
+    name: Vendored agent skills
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fail if change detection didn't succeed
+        if: needs.changes.result != 'success'
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          echo "::error::Detect changes finished with '$CHANGES_RESULT', so the skill checks can't be skipped safely."
+          exit 1
+
+      - name: Checkout
+        if: needs.changes.outputs.skills == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test sync script
+        if: needs.changes.outputs.skills == 'true'
+        run: scripts/tests/sync-agent-skills.test.sh
+
+      - name: Check vendored skills match vendor.lock.json
+        if: needs.changes.outputs.skills == 'true'
+        run: scripts/sync-agent-skills.sh --check
+
+      - name: Test overlay checker
+        if: needs.changes.outputs.skills == 'true'
+        run: scripts/tests/check-skill-overlays.test.sh
+
+      - name: Check skill overlays bind the vendored skills
+        if: needs.changes.outputs.skills == 'true'
+        run: scripts/check-skill-overlays.sh
+
+      - name: Setup .NET
+        if: needs.changes.outputs.skills == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # Restores from the NuGet sources with an empty package cache, and checks the
+      # committed lock file in .agents/locks/ in locked mode.
+      - name: Test find-untested-sources restore
+        if: needs.changes.outputs.skills == 'true'
+        run: scripts/tests/find-untested-sources.test.sh

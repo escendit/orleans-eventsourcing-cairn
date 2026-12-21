@@ -18,8 +18,8 @@ Not every check blocks a merge. Each gate has one of these states:
 | --- | --- | --- |
 | Pull request required for `main`; no force-push, deletion, or merge commits; squash through the merge queue (`main` ruleset) | Enforced | — |
 | Signed commits on `main` (`main` ruleset, see [Git → Signed commits](git.md#signed-commits)) | Enforced | — |
-| Analyzers, `TreatWarningsAsErrors`, NuGet audit, locked restore (the build) | Runs locally | `ci.yml` exists and its job is a required check |
-| `ci.yml` (including the `AGENTS.md` size check), `codeql.yml`, `dependency-review.yml`, `conventional-commits.yml`, `agent-skills.yml`, `sonar.yml` (see [Build → CI](build.md#ci)) | Planned | The workflows exist (issue #6) and their jobs are required checks |
+| Analyzers, `TreatWarningsAsErrors`, NuGet audit, locked restore (the build) | Runs | The `ci.yml` job is a required check |
+| `ci.yml` (including the `AGENTS.md` size check), `codeql.yml`, `dependency-review.yml`, `conventional-commits.yml`, `agent-skills.yml`, `sonar.yml` (see [Build → CI](build.md#ci)) | Runs | Their jobs are required checks in the `main` ruleset (issue #6) |
 | A deny-list check that keeps deployment details out of the repository | Planned | It exists (issue #7) and is a required check |
 | Betterleaks and the commit message checker as local hooks (`.pre-commit-config.yaml`) | Runs locally | Never: local hooks are opt-in. CI is the gate |
 

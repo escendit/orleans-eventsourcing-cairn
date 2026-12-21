@@ -43,18 +43,19 @@ The three packages share one version: the Orleans version they're built against.
 
 ## CI
 
-CI follows `escendit/orleans-streaming-nats`. None of these workflows exists yet: they're planned (issue #6), and what
-blocks a merge today is in [Security → Gate status](security.md#gate-status).
+CI follows `escendit/orleans-streaming-nats`. The workflows run on every pull request and push to `main`, and the
+required ones in the merge queue too. Which of them block a merge is in
+[Security → Gate status](security.md#gate-status).
 
 | Workflow | Jobs |
 | --- | --- |
-| `ci.yml` (planned) | The Orleans version guard, the version, release-check, and `AGENTS.md` size script tests, `scripts/check-agents-md-size.sh`, a locked restore, a Release build, unit then integration tests, pack, and a Betterleaks scan of the full history. |
-| `codeql.yml` (planned) | CodeQL for C#, failing on high or critical alerts. |
-| `dependency-review.yml` (planned) | A dependency snapshot, and a review against the licence allow-list. |
-| `conventional-commits.yml` (planned) | The PR title and every commit, with `scripts/check-commit-message.sh --strict`. |
-| `agent-skills.yml` (planned) | `scripts/sync-agent-skills.sh --check`, `scripts/check-skill-overlays.sh`, and their tests. |
-| `sonar.yml` (planned) | Secretless SonarQube Cloud analysis with coverage. |
-| `release-drafter.yml`, `release.yml` (planned) | See [Releasing](#releasing). |
+| `ci.yml` | The Orleans version guard, the version, release-check, and `AGENTS.md` size script tests, `scripts/check-agents-md-size.sh`, a locked restore, a Release build, unit then integration tests, pack, and a Betterleaks scan of the full history. |
+| `codeql.yml` | CodeQL for C#, failing on high or critical alerts. |
+| `dependency-review.yml` | `scripts/sync-keystone.sh --check` and its tests, a dependency snapshot, and a review against the licence allow-list, read from `.keystone/`. |
+| `conventional-commits.yml` | The PR title and every commit, with `scripts/check-commit-message.sh --strict`. |
+| `agent-skills.yml` | `scripts/sync-agent-skills.sh --check`, `scripts/check-skill-overlays.sh`, and their tests, when a vendored or build file changed. |
+| `sonar.yml` | Secretless SonarQube Cloud analysis with coverage. Not in the merge queue, and skipped for pull requests from forks. |
+| `release-drafter.yml`, `release.yml` | See [Releasing](#releasing). |
 
 Rules for every workflow are in [Security → Workflows](security.md#workflows).
 
