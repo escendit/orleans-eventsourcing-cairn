@@ -6,4 +6,4 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 /// <summary>
 /// An event of the <c>catalog.widget</c> aggregate, which the checks tests register incompletely.
 /// </summary>
-public abstract record WidgetEvent;
+public abstract record WidgetEvent : IJournalEvent;

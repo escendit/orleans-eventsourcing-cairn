@@ -42,7 +42,7 @@ public sealed class JournalAggregateBuilder
     /// <summary>
     /// Registers the current shape of one event.
     /// </summary>
-    /// <typeparam name="TEvent">The event's CLR type.</typeparam>
+    /// <typeparam name="TEvent">The event's CLR type, which derives from the grain's event base type.</typeparam>
     /// <param name="typeInfo">The event's source-generated System.Text.Json metadata.</param>
     /// <param name="type">
     /// The CloudEvent <c>type</c> it's stored as, ending in its major: <c>com.example.sales.order.placed.v2</c>.
@@ -58,6 +58,7 @@ public sealed class JournalAggregateBuilder
     /// URI.
     /// </exception>
     public JournalAggregateBuilder Event<TEvent>(JsonTypeInfo<TEvent> typeInfo, string type, string dataschema)
+        where TEvent : IJournalEvent
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         CheckType(type);
@@ -87,12 +88,17 @@ public sealed class JournalAggregateBuilder
     /// way.
     /// </para>
     /// </remarks>
-    /// <typeparam name="TFrom">The older major's CLR type.</typeparam>
+    /// <typeparam name="TFrom">
+    /// The older major's CLR type: a standalone type that implements <see cref="IJournalEvent"/>, not one that derives
+    /// from the grain's event base type.
+    /// </typeparam>
     /// <typeparam name="TTo">The next major's CLR type.</typeparam>
     /// <param name="typeInfo">The older major's source-generated System.Text.Json metadata.</param>
     /// <param name="upcast">Turns an event of the older major into the next one.</param>
     /// <returns>The same builder, for chaining.</returns>
     public JournalAggregateBuilder Upcast<TFrom, TTo>(JsonTypeInfo<TFrom> typeInfo, Func<TFrom, TTo> upcast)
+        where TFrom : IJournalEvent
+        where TTo : IJournalEvent
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(upcast);

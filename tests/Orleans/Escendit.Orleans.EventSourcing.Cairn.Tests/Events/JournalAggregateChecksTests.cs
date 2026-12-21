@@ -80,7 +80,8 @@ public class JournalAggregateChecksTests
     }
 
     /// <summary>
-    /// A grain whose events are <see cref="object"/> has no event base type to check.
+    /// A grain whose events are <see cref="object"/> has no event base type of its own, so none that implements
+    /// <see cref="IJournalEvent"/>.
     /// </summary>
     [Fact]
     public void GivenAGrainWithObjectEventsWhenCheckingThenReportsIt()
@@ -90,7 +91,50 @@ public class JournalAggregateChecksTests
 
         var problems = JournalAggregateChecks.Check([registration]);
 
-        AssertSingleProblem(problems, "'catalog.untyped'", "its event type is System.Object");
+        AssertSingleProblem(
+            problems,
+            "'catalog.untyped'",
+            $"its event type {typeof(object)} doesn't implement {typeof(IJournalEvent)}");
+    }
+
+    /// <summary>
+    /// A grain's event base type must implement <see cref="IJournalEvent"/>.
+    /// </summary>
+    [Fact]
+    public void GivenAnEventBaseWithoutTheMarkerWhenCheckingThenReportsIt()
+    {
+        var registration = SalesOrderRegistrations.Build<UnmarkedEventGrain>(_ => { });
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        AssertSingleProblem(
+            problems,
+            "'catalog.unmarked'",
+            $"its event type {typeof(UnmarkedEvent)} doesn't implement {typeof(IJournalEvent)}");
+    }
+
+    /// <summary>
+    /// An old major is only read and upcast, never raised, so it must not derive from the grain's event base type;
+    /// it's reported as that, not as an unregistered event.
+    /// </summary>
+    [Fact]
+    public void GivenAnUpcasterSourceDerivedFromTheEventBaseWhenCheckingThenReportsIt()
+    {
+        var registration = SalesOrderRegistrations.Build<GadgetGrain>(aggregate => aggregate
+            .Event(
+                GadgetJson.Default.GadgetCreated,
+                "com.example.catalog.gadget.created.v2",
+                "https://example.com/schemas/catalog/gadget/created/v2.0.json")
+            .Upcast<GadgetCreatedV1, GadgetCreated>(
+                GadgetJson.Default.GadgetCreatedV1,
+                v1 => new GadgetCreated(v1.Name, "grey")));
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        AssertSingleProblem(
+            problems,
+            "'catalog.gadget'",
+            $"the upcaster source {typeof(GadgetCreatedV1)} derives from {typeof(GadgetEvent)}");
     }
 
     /// <summary>

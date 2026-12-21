@@ -8,4 +8,4 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 /// to <see cref="OrderPlaced"/>, never raised.
 /// </summary>
 /// <param name="Amount">The order's total.</param>
-public sealed record OrderPlacedV1(decimal Amount);
+public sealed record OrderPlacedV1(decimal Amount) : IJournalEvent;

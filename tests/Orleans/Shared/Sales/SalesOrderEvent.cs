@@ -10,8 +10,8 @@ using global::Orleans;
 /// </summary>
 /// <remarks>
 /// Older majors, such as <see cref="OrderPlacedV1"/>, don't derive from it: they're never raised, only read and
-/// upcast.
+/// upcast, so they implement <see cref="IJournalEvent"/> on their own.
 /// </remarks>
 [GenerateSerializer]
 [Alias("cairn.testing.sales.order-event")]
-public abstract record SalesOrderEvent;
+public abstract record SalesOrderEvent : IJournalEvent;

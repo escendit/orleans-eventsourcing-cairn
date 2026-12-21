@@ -12,9 +12,10 @@ using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 /// </summary>
 /// <remarks>
 /// <list type="number">
-/// <item>Each grain has <see cref="AggregateAttribute"/>, and is a <c>JournaledGrain&lt;TState, TEvent&gt;</c>.</item>
-/// <item>Every concrete <c>TEvent</c> in <c>TEvent</c>'s assembly is registered, and every registered event is a
-/// <c>TEvent</c>.</item>
+/// <item>Each grain has <see cref="AggregateAttribute"/>, and is a <c>JournaledGrain&lt;TState, TEvent&gt;</c> whose
+/// <c>TEvent</c> implements <see cref="IJournalEvent"/>.</item>
+/// <item>Every concrete <c>TEvent</c> in <c>TEvent</c>'s assembly is registered, every registered event is a
+/// <c>TEvent</c>, and no upcaster's source is one.</item>
 /// <item>Every older major of every event has a path of upcasters to its current shape.</item>
 /// <item>No <c>type</c> is mapped to two CLR types, in any aggregate of the silo.</item>
 /// <item>No aggregate type is used by two grains, and no grain is registered twice.</item>
@@ -105,14 +106,15 @@ internal static class JournalAggregateChecks
         {
             yield return "isn't a JournaledGrain<TState, TEvent>";
         }
-        else if (eventBase == typeof(object))
+        else if (!typeof(IJournalEvent).IsAssignableFrom(eventBase))
         {
-            yield return $"its event type is {typeof(object)}: derive from JournaledGrain<TState, TEvent> with an "
-                + "event base type of your own";
+            yield return $"its event type {eventBase} doesn't implement {typeof(IJournalEvent)}: derive from "
+                + "JournaledGrain<TState, TEvent> with an event base type of your own that does";
         }
     }
 
-    // Check 2: every event of the grain's event base type is registered, and every registered event is one.
+    // Check 2: every event of the grain's event base type is registered, every registered event is one, and no
+    // upcaster's source is one, since an older major is never raised.
     private static IEnumerable<string> CheckEvents(JournalAggregateRegistration registration)
     {
         HashSet<Type> registered = [];
@@ -125,7 +127,7 @@ internal static class JournalAggregateChecks
         }
 
         var eventBase = FindEventBase(registration.GrainType);
-        if (eventBase is null || eventBase == typeof(object))
+        if (eventBase is null || !typeof(IJournalEvent).IsAssignableFrom(eventBase))
         {
             yield break;
         }
@@ -136,7 +138,16 @@ internal static class JournalAggregateChecks
             yield return $"the event {clrType} isn't a {eventBase}";
         }
 
-        foreach (var clrType in ConcreteTypes(eventBase).Where(clrType => !registered.Contains(clrType)))
+        var sources = registration.Upcasters.Select(upcaster => upcaster.From).ToHashSet();
+        foreach (var clrType in sources.Where(eventBase.IsAssignableFrom).OrderBy(Name, StringComparer.Ordinal))
+        {
+            yield return $"the upcaster source {clrType} derives from {eventBase}: an older major is only read and "
+                + "upcast, never raised, so it implements IJournalEvent on its own";
+        }
+
+        var unregistered = ConcreteTypes(eventBase)
+            .Where(clrType => !registered.Contains(clrType) && !sources.Contains(clrType));
+        foreach (var clrType in unregistered)
         {
             yield return $"the event type {clrType} isn't registered";
         }
