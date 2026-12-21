@@ -11,6 +11,9 @@
     <SonarQubeTestProject>true</SonarQubeTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.Orleans.EventSourcing" />
   </ItemGroup>
 </Project>

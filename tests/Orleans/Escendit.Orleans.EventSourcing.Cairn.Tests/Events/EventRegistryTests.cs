@@ -1,0 +1,184 @@
+﻿// Licensed to the Escendit GmbH under one or more agreements.
+// The Escendit GmbH licenses this file to you under the Apache License 2.0.
+
+namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events;
+
+using System.Text;
+using System.Text.Json;
+using Escendit.Orleans.EventSourcing.Cairn.Events;
+using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
+using Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
+using Xunit;
+
+/// <summary>
+/// Tests <see cref="EventRegistry"/>: writing an event as it's stored, and reading a stored one back in its current
+/// shape. The committed fixtures are read in <c>SalesOrderUpcastersTests</c> and <c>SalesOrderStateTests</c>.
+/// </summary>
+public class EventRegistryTests
+{
+    /// <summary>
+    /// An event is stored with its registered type and dataschema, and the bytes of its source-generated metadata.
+    /// </summary>
+    [Fact]
+    public void GivenARegisteredEventWhenSerializingThenUsesItsTypeSchemaAndJsonTypeInfo()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+        var placed = new OrderPlaced(10.5m, "CHF", "po-0001");
+
+        var serialized = registry.Serialize(placed);
+
+        Assert.Equal(SalesOrderRegistration.PlacedType, serialized.Type);
+        Assert.Equal(SalesOrderRegistration.PlacedSchema, serialized.DataSchema);
+        Assert.Equal(
+            JsonSerializer.SerializeToUtf8Bytes(placed, SalesOrderJson.Default.OrderPlaced),
+            serialized.Data.ToArray());
+    }
+
+    /// <summary>
+    /// A serialized current event reads back equal.
+    /// </summary>
+    [Fact]
+    public void GivenASerializedEventWhenDeserializingThenReturnsAnEqualEvent()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+        var line = new OrderLineAdded("sku-002", 4);
+        var serialized = registry.Serialize(line);
+
+        var read = registry.Deserialize(serialized.Type, serialized.Data);
+
+        Assert.Equal(line, read);
+    }
+
+    /// <summary>
+    /// A stored older major reads as its upcast current shape.
+    /// </summary>
+    [Fact]
+    public void GivenAnOlderMajorWhenDeserializingThenReturnsTheUpcastEvent()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var read = registry.Deserialize("com.example.sales.order.placed.v1", Utf8("""{"amount":5.25}"""));
+
+        Assert.Equal(new OrderPlaced(5.25m, SalesOrderUpcasters.DefaultCurrency), read);
+    }
+
+    /// <summary>
+    /// An event whose CLR type isn't registered as a current shape can't be written, even if it's an older major.
+    /// </summary>
+    [Fact]
+    public void GivenAnOlderMajorEventWhenSerializingThenThrowsInvalidOperationException()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => registry.Serialize(new OrderPlacedV1(1m)));
+
+        Assert.Contains(typeof(OrderPlacedV1).FullName!, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A stored type that isn't registered can't be read; the error names it and the aggregate type.
+    /// </summary>
+    [Fact]
+    public void GivenAnUnknownTypeWhenDeserializingThenThrowsNamingTheTypeAndAggregate()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize("com.example.sales.order.cancelled.v1", Utf8("{}")));
+
+        Assert.Contains("'com.example.sales.order.cancelled.v1'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'sales.order'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A stored major newer than the current one, written by a newer build, can't be read.
+    /// </summary>
+    [Fact]
+    public void GivenANewerMajorWhenDeserializingThenThrowsNamingTheCurrentMajor()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize("com.example.sales.order.placed.v3", Utf8("{}")));
+
+        Assert.Contains("newer than the current v2", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A registered event always has data, so a stored event without it can't be read.
+    /// </summary>
+    [Fact]
+    public void GivenNoDataWhenDeserializingThenThrowsInvalidOperationException()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize(SalesOrderRegistration.PlacedType, null));
+
+        Assert.Contains("no data", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Data that's the JSON <c>null</c> isn't an event.
+    /// </summary>
+    [Fact]
+    public void GivenJsonNullWhenDeserializingThenThrowsInvalidOperationException()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize(SalesOrderRegistration.PlacedType, Utf8("null")));
+
+        Assert.Contains("null", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Data that isn't valid JSON for the type fails with the JSON error inside.
+    /// </summary>
+    [Fact]
+    public void GivenMalformedDataWhenDeserializingThenThrowsWithTheJsonException()
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize(SalesOrderRegistration.PlacedType, Utf8("{\"amount\":")));
+
+        Assert.IsAssignableFrom<JsonException>(exception.InnerException);
+    }
+
+    /// <summary>
+    /// An upcaster that throws is reported with the stored type, and its exception inside.
+    /// </summary>
+    [Fact]
+    public void GivenAnUpcasterThatThrowsWhenDeserializingThenThrowsWithItsException()
+    {
+        var failure = new FormatException("The amount is out of range.");
+        var registry = SalesOrderRegistrations.Registry(aggregate => aggregate
+            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
+            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, _ => throw failure));
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize("com.example.sales.order.placed.v1", Utf8("""{"amount":1}""")));
+
+        Assert.Same(failure, exception.InnerException);
+        Assert.Contains("'com.example.sales.order.placed.v1'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An upcaster that returns <see langword="null"/> produced no event.
+    /// </summary>
+    [Fact]
+    public void GivenAnUpcasterThatReturnsNullWhenDeserializingThenThrowsInvalidOperationException()
+    {
+        var registry = SalesOrderRegistrations.Registry(aggregate => aggregate
+            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
+            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, _ => null!));
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize("com.example.sales.order.placed.v1", Utf8("""{"amount":1}""")));
+
+        Assert.Contains("null", exception.Message, StringComparison.Ordinal);
+    }
+
+    private static ReadOnlyMemory<byte> Utf8(string json) => Encoding.UTF8.GetBytes(json);
+}
