@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 
+using System.Text.Json.Serialization;
 using global::Orleans;
 
 /// <summary>
@@ -15,6 +16,6 @@ using global::Orleans;
 [GenerateSerializer]
 [Alias("cairn.testing.sales.order-placed")]
 public sealed record OrderPlaced(
-    [property: Id(0)] decimal Amount,
-    [property: Id(1)] string Currency,
-    [property: Id(2)] string? Reference = null) : SalesOrderEvent;
+    [property: Id(0), JsonPropertyName("amount")] decimal Amount,
+    [property: Id(1), JsonPropertyName("currency")] string Currency,
+    [property: Id(2), JsonPropertyName("reference")] string? Reference = null) : SalesOrderEvent;

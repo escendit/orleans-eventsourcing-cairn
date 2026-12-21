@@ -36,6 +36,24 @@ public class EventRegistryTests
     }
 
     /// <summary>
+    /// The sample writes the exact stored text: each property under its explicit name, and a <see langword="null"/>
+    /// optional property left out, as an older minor would store it.
+    /// </summary>
+    /// <param name="reference">The optional reference.</param>
+    /// <param name="expected">The stored text.</param>
+    [Theory]
+    [InlineData(null, """{"amount":10.5,"currency":"CHF"}""")]
+    [InlineData("po-0001", """{"amount":10.5,"currency":"CHF","reference":"po-0001"}""")]
+    public void GivenTheSampleEventWhenSerializingThenWritesItsExplicitNamesWithoutNulls(string? reference, string expected)
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var serialized = registry.Serialize(new OrderPlaced(10.5m, "CHF", reference));
+
+        Assert.Equal(expected, Encoding.UTF8.GetString(serialized.Data.Span));
+    }
+
+    /// <summary>
     /// A serialized current event reads back equal.
     /// </summary>
     [Fact]

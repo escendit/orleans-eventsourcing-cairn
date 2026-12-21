@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 
+using System.Text.Json.Serialization;
 using global::Orleans;
 
 /// <summary>
@@ -12,4 +13,6 @@ using global::Orleans;
 /// <param name="Quantity">How many.</param>
 [GenerateSerializer]
 [Alias("cairn.testing.sales.order-line-added")]
-public sealed record OrderLineAdded([property: Id(0)] string Sku, [property: Id(1)] int Quantity) : SalesOrderEvent;
+public sealed record OrderLineAdded(
+    [property: Id(0), JsonPropertyName("sku")] string Sku,
+    [property: Id(1), JsonPropertyName("quantity")] int Quantity) : SalesOrderEvent;

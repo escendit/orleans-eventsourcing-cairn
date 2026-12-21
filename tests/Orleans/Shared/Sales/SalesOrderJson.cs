@@ -9,11 +9,18 @@ using System.Text.Json.Serialization;
 /// The source-generated System.Text.Json metadata of every <c>sales.order</c> event shape, current and old.
 /// </summary>
 /// <remarks>
+/// <para>
 /// It respects required constructor parameters and nullable annotations, so a stored event that misses a required
 /// value fails to read instead of reading with defaults. An optional parameter, added in a minor, may be missing.
+/// </para>
+/// <para>
+/// There's no naming policy: every event property names its stored name with <c>JsonPropertyName</c>, so renaming a
+/// property never changes stored data. A <see langword="null"/> is left out, and an enum is written as its name.
+/// </para>
 /// </remarks>
 [JsonSourceGenerationOptions(
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    UseStringEnumConverter = true,
     RespectRequiredConstructorParameters = true,
     RespectNullableAnnotations = true)]
 [JsonSerializable(typeof(OrderPlacedV1))]
