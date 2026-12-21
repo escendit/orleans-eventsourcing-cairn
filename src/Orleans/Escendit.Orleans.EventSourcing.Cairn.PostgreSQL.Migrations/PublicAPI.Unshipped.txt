@@ -1,1 +1,7 @@
 #nullable enable
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.JournalMigrationOptions() -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableName.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableName.set -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableSchemaName.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableSchemaName.set -> void
