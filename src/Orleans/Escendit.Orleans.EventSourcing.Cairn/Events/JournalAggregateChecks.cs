@@ -106,6 +106,11 @@ internal static class JournalAggregateChecks
         {
             yield return "isn't a JournaledGrain<TState, TEvent>";
         }
+        else if (eventBase == typeof(IJournalEvent))
+        {
+            yield return $"its event type is {typeof(IJournalEvent)} itself: derive from JournaledGrain<TState, TEvent> "
+                + "with an event base type of your own that implements it";
+        }
         else if (!typeof(IJournalEvent).IsAssignableFrom(eventBase))
         {
             yield return $"its event type {eventBase} doesn't implement {typeof(IJournalEvent)}: derive from "
@@ -127,7 +132,7 @@ internal static class JournalAggregateChecks
         }
 
         var eventBase = FindEventBase(registration.GrainType);
-        if (eventBase is null || !typeof(IJournalEvent).IsAssignableFrom(eventBase))
+        if (eventBase is null || eventBase == typeof(IJournalEvent) || !typeof(IJournalEvent).IsAssignableFrom(eventBase))
         {
             yield break;
         }

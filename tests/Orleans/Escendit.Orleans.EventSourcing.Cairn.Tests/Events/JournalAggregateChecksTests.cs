@@ -114,6 +114,24 @@ public class JournalAggregateChecksTests
     }
 
     /// <summary>
+    /// <see cref="IJournalEvent"/> itself isn't an event base type of the grain's own: every marked type would count
+    /// as one of its events, and none would have to be registered.
+    /// </summary>
+    [Fact]
+    public void GivenTheMarkerAsTheEventBaseWhenCheckingThenReportsIt()
+    {
+        var registration = SalesOrderRegistrations.Build<MarkerEventGrain>(aggregate => aggregate
+            .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.marker.created.v1", Schema("created")));
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        AssertSingleProblem(
+            problems,
+            "'catalog.marker'",
+            $"its event type is {typeof(IJournalEvent)} itself");
+    }
+
+    /// <summary>
     /// An old major is only read and upcast, never raised, so it must not derive from the grain's event base type;
     /// it's reported as that, not as an unregistered event.
     /// </summary>
