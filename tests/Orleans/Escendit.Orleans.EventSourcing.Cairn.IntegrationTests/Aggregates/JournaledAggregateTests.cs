@@ -228,6 +228,57 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
         Assert.Equal(0, (await order.GetSnapshot(cancellationToken)).Version);
     }
 
+    /// <summary>
+    /// A command whose event the journal store would reject, here for an actor type set straight in the
+    /// <c>RequestContext</c> with white space, fails the command instead of leaving the grain retrying its append, under
+    /// either provider. The grain then takes the next command.
+    /// </summary>
+    /// <param name="provider">The provider.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [MemberData(nameof(Providers))]
+    public async Task GivenAnUnstorableActorWhenRunningACommandThenItFailsAndTheGrainTakesTheNext(JournalProvider provider)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var silo = await AggregateSilo.StartAsync(postgres, provider, Database("unstorable", provider), cancellationToken);
+        var order = silo.Order("org-01/order-unstorable");
+        RequestContext.Set(JournalRequestContext.AuthType, "app user");
+        RequestContext.Set(JournalRequestContext.AuthId, "user-01");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => order.Place(80.00m, "CHF", cancellationToken));
+
+        Assert.Contains("AuthType", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(0, (await order.GetSnapshot(cancellationToken)).Version);
+        JournalRequestContext.SetActor("app_user", "user-01");
+        await order.Place(80.00m, "CHF", cancellationToken);
+        Assert.Equal(1, (await order.GetSnapshot(cancellationToken)).Version);
+    }
+
+    /// <summary>
+    /// The trace context in the call's <c>RequestContext</c> is stored with the event.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenATraceContextWhenACommandIsStoredThenTheRowHoldsIt()
+    {
+        const string traceParent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var silo = await AggregateSilo.StartAsync(
+            postgres,
+            JournalProvider.CustomStorage,
+            "aggregate_trace",
+            cancellationToken);
+        JournalRequestContext.SetActor("app_user", "user-01");
+        RequestContext.Set(JournalRequestContext.TraceParent, traceParent);
+        RequestContext.Set(JournalRequestContext.TraceState, "vendor=value");
+
+        await silo.Order("org-01/order-trace").Place(120.50m, "EUR", cancellationToken);
+
+        var @event = Assert.Single(await silo.ReadAsync("order-trace", cancellationToken)).Event;
+        Assert.Equal((traceParent, "vendor=value"), (@event.TraceParent, @event.TraceState));
+    }
+
     private static string Database(string test, JournalProvider provider) =>
         $"aggregate_{test}_{(provider == JournalProvider.CustomStorage ? "custom" : "log")}";
 

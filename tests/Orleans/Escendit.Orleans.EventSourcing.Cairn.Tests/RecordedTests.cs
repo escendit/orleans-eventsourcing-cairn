@@ -62,6 +62,22 @@ public class RecordedTests
         AssertSameValues(Sample, copy);
     }
 
+    /// <summary>
+    /// The conflict exception reaches a caller on another silo or client with its attempts and message.
+    /// </summary>
+    [Fact]
+    public void GivenAConflictExceptionWhenRoundTrippingThroughTheOrleansSerializerThenItsAttemptsAreKept()
+    {
+        using var services = new ServiceCollection().AddSerializer().BuildServiceProvider();
+        var serializer = services.GetRequiredService<Serializer>();
+        var exception = new AggregateConflictException(3);
+
+        var copy = serializer.Deserialize<Exception>(serializer.SerializeToArray<Exception>(exception));
+
+        var conflict = Assert.IsType<AggregateConflictException>(copy);
+        Assert.Equal((3, exception.Message), (conflict.Attempts, conflict.Message));
+    }
+
     private static void AssertSameValues(Recorded<SalesOrderEvent> recorded, Recorded<SalesOrderEvent>? copy)
     {
         Assert.NotNull(copy);
