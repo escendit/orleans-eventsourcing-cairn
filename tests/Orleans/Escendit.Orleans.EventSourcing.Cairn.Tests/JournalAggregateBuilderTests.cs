@@ -44,7 +44,23 @@ public class JournalAggregateBuilderTests
         "https://example.com/schemas/sales/order/placed v2.1.json",
         "https://example.com/schemas/sales/order/placed/v2.1.json\0",
         "https://example.com/schemas/sales/order/placed/v2.1\uDC00.json",
+        "https://example.com/schemas/sales/order/placed/v2.1.json\uD800",
     ];
+
+    /// <summary>
+    /// A <c>type</c> may hold any script, including characters outside the Basic Multilingual Plane, written as a
+    /// surrogate pair: only a lone surrogate has no UTF-8 form.
+    /// </summary>
+    [Fact]
+    public void GivenATypeWithASurrogatePairWhenRegisteringAnEventThenRecordsIt()
+    {
+        const string Type = "com.example.sales.\uD83D\uDCE6order.placed.v2";
+        var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
+
+        builder.Event(SalesOrderJson.Default.OrderPlaced, Type, PlacedSchema);
+
+        Assert.Equal(Type, Assert.Single(builder.Build().Events).EventType);
+    }
 
     /// <summary>
     /// The builder records the grain it was created for.

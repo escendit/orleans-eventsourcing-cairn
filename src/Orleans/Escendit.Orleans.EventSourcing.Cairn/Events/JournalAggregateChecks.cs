@@ -122,14 +122,16 @@ internal static class JournalAggregateChecks
     // upcaster's source is one, since an older major is never raised.
     private static IEnumerable<string> CheckEvents(JournalAggregateRegistration registration)
     {
-        HashSet<Type> registered = [];
-        foreach (var @event in registration.Events)
+        var repeated = registration.Events
+            .GroupBy(@event => @event.ClrType)
+            .Where(clrType => clrType.Count() > 1)
+            .Select(clrType => clrType.Key);
+        foreach (var clrType in repeated)
         {
-            if (!registered.Add(@event.ClrType))
-            {
-                yield return $"the event {@event.ClrType} is registered more than once";
-            }
+            yield return $"the event {clrType} is registered more than once";
         }
+
+        var registered = registration.Events.Select(@event => @event.ClrType).ToHashSet();
 
         var eventBase = FindEventBase(registration.GrainType);
         if (eventBase is null || eventBase == typeof(IJournalEvent) || !typeof(IJournalEvent).IsAssignableFrom(eventBase))
@@ -161,39 +163,39 @@ internal static class JournalAggregateChecks
     // Check 3: every upcaster leads to a current shape, and every older major of every event has one that does.
     private static IEnumerable<string> CheckUpcasters(
         JournalAggregateRegistration registration,
-        IReadOnlyList<UpcasterPath> paths)
+        IReadOnlyList<UpcasterPath> paths) =>
+        CheckUpcasterSources(registration)
+            .Concat(paths.Select(path => path.Problem).OfType<string>())
+            .Concat(CheckOlderMajors(registration, paths));
+
+    // Each upcaster's source has one upcaster, and isn't also registered as an event.
+    private static IEnumerable<string> CheckUpcasterSources(JournalAggregateRegistration registration)
     {
         var events = registration.Events.Select(@event => @event.ClrType).ToHashSet();
         HashSet<Type> sources = [];
-        foreach (var upcaster in registration.Upcasters)
+        foreach (var source in registration.Upcasters.Select(upcaster => upcaster.From))
         {
-            if (!sources.Add(upcaster.From))
+            if (!sources.Add(source))
             {
-                yield return $"{upcaster.From} has more than one upcaster";
+                yield return $"{source} has more than one upcaster";
             }
 
-            if (events.Contains(upcaster.From))
+            if (events.Contains(source))
             {
-                yield return $"{upcaster.From} is registered both as an event and as an upcaster's source";
+                yield return $"{source} is registered both as an event and as an upcaster's source";
             }
         }
+    }
 
-        foreach (var path in paths)
-        {
-            if (path.Problem is { } problem)
-            {
-                yield return problem;
-            }
-        }
-
+    // Every older major of every event, from v1, has a path of upcasters to that event.
+    private static IEnumerable<string> CheckOlderMajors(
+        JournalAggregateRegistration registration,
+        IReadOnlyList<UpcasterPath> paths)
+    {
         foreach (var @event in registration.Events.DistinctBy(@event => @event.ClrType))
         {
-            if (!EventTypeName.TryParse(@event.EventType, out var current))
-            {
-                continue;
-            }
-
-            for (var older = current.Value.Previous; older is { } major; older = major.Previous)
+            var current = EventTypeName.TryParse(@event.EventType, out var parsed) ? parsed : null;
+            for (var older = current?.Previous; older is { } major; older = major.Previous)
             {
                 if (!paths.Any(path => path.StoredType == major && path.Target == @event))
                 {

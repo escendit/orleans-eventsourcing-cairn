@@ -3,7 +3,9 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn;
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
@@ -61,6 +63,8 @@ public sealed class JournalAggregateBuilder
         where TEvent : IJournalEvent
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentException.ThrowIfNullOrWhiteSpace(type);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataschema);
         CheckType(type);
         CheckDataSchema(dataschema);
         _events.Add(new EventRegistration(
@@ -141,27 +145,24 @@ public sealed class JournalAggregateBuilder
         }
     }
 
-    // A type and a dataschema are stored in text columns and never hold white space (see JournalEventGuard).
+    // A type and a dataschema are stored in text columns and never hold white space (see JournalEventGuard). Each is
+    // read as Unicode scalar values, so a surrogate pair is one character, and a lone surrogate fails to decode.
     private static void CheckText(string value, string? name)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, name);
-        for (var i = 0; i < value.Length; i++)
+        var rest = value.AsSpan();
+        while (!rest.IsEmpty)
         {
-            var c = value[i];
-            if (char.IsWhiteSpace(c) || c == '\0')
+            if (Rune.DecodeFromUtf16(rest, out var rune, out var consumed) != OperationStatus.Done)
+            {
+                throw new ArgumentException("The value must hold no lone surrogate, which has no UTF-8 form.", name);
+            }
+
+            if (Rune.IsWhiteSpace(rune) || rune.Value == 0)
             {
                 throw new ArgumentException("The value must hold no white space and no NUL.", name);
             }
 
-            if (char.IsSurrogate(c))
-            {
-                if (!char.IsHighSurrogate(c) || i + 1 == value.Length || !char.IsLowSurrogate(value[i + 1]))
-                {
-                    throw new ArgumentException("The value must hold no lone surrogate, which has no UTF-8 form.", name);
-                }
-
-                i++;
-            }
+            rest = rest[consumed..];
         }
     }
 }
