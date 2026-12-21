@@ -1,0 +1,22 @@
+{
+  "organization": "org-01",
+  "aggregate_id": "order-0001",
+  "version": 1,
+  "id": "0194a3b2-6c00-7000-8000-000000000001",
+  "source": "urn:example:sales",
+  "type": "com.example.sales.order.placed.v1",
+  "datacontenttype": "application/json; charset=utf-8",
+  "dataschema": "https://example.com/schemas/sales/order/placed/v1.0.json",
+  "partitionkey": null,
+  "data": "{\"amount\":120.50}",
+  "dataref": null,
+  "correlationid": "0194a3b2-6c00-7000-8000-0000000000c1",
+  "causationid": null,
+  "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+  "tracestate": null,
+  "authtype": "app_user",
+  "authid": "user-01",
+  "occurred_at": "2025-01-15T09:30:00.123456+00:00",
+  "raised_at": "2025-01-15T09:30:00.234567+00:00",
+  "recorded_at": "2025-01-15T09:30:00.345678+00:00"
+}

@@ -1,0 +1,22 @@
+{
+  "organization": "org-01",
+  "aggregate_id": "order-0003",
+  "version": 1,
+  "id": "0194a3b2-6c00-7000-8000-000000000004",
+  "source": "urn:example:sales",
+  "type": "com.example.sales.order.placed.v2",
+  "datacontenttype": "application/json; charset=utf-8",
+  "dataschema": "https://example.com/schemas/sales/order/placed/v2.1.json",
+  "partitionkey": "org-01",
+  "data": "{\"amount\":42.10,\"currency\":\"USD\",\"reference\":\"po-0007\"}",
+  "dataref": null,
+  "correlationid": "0194a3b2-6c00-7000-8000-0000000000c4",
+  "causationid": "0194a3b2-6c00-7000-8000-0000000000c4",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "tracestate": "vendor=t61rcWkgMzE",
+  "authtype": "app_user",
+  "authid": "user-02",
+  "occurred_at": "2025-06-20T08:15:30.500000+00:00",
+  "raised_at": "2025-06-20T08:15:30.600000+00:00",
+  "recorded_at": "2025-06-20T08:15:30.700000+00:00"
+}
