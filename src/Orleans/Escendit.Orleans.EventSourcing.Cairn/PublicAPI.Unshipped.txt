@@ -99,3 +99,25 @@ Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.MaxExecuteAttempts.get 
 Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.MaxExecuteAttempts.set -> void
 Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.Source.get -> string!
 Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.Source.set -> void
+const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.AuthId = "cairn.authid" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.AuthType = "cairn.authtype" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.CausationId = "cairn.causationid" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.CorrelationId = "cairn.correlationid" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.TraceParent = "traceparent" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.TraceState = "tracestate" -> string!
+Escendit.Orleans.EventSourcing.Cairn.IJournalEventIdGenerator
+Escendit.Orleans.EventSourcing.Cairn.IJournalEventIdGenerator.NewId(System.DateTimeOffset raisedAt) -> System.Guid
+Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.AuthId.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.AuthType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.CausationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.CorrelationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.Event.get -> TEvent!
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.Id.get -> System.Guid
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.OccurredAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.Organization.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.RaisedAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.TraceParent.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.TraceState.get -> string?
+static Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.SetActor(string! authType, string! authId) -> void
