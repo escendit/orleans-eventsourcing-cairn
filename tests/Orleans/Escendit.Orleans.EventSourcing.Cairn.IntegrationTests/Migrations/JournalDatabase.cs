@@ -63,6 +63,31 @@ public sealed class JournalDatabase : IAsyncDisposable
     }
 
     /// <summary>
+    /// Creates a role, unless it exists. Roles belong to the server, not the database, so tests share them.
+    /// </summary>
+    /// <param name="role">The role name. A simple identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the role exists.</returns>
+    public async Task EnsureRoleAsync(string role, CancellationToken cancellationToken)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(role, @"^[a-z][a-z0-9_]{0,62}\z"))
+        {
+            throw new ArgumentException("A test role name must be a simple identifier.", nameof(role));
+        }
+
+        await using var command = DataSource.CreateCommand($"CREATE ROLE \"{role}\" NOLOGIN");
+        try
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState is PostgresErrorCodes.DuplicateObject or PostgresErrorCodes.UniqueViolation)
+        {
+            // Another test created it first.
+        }
+    }
+
+    /// <summary>
     /// Runs Cairn's migrations up to the latest version.
     /// </summary>
     /// <param name="configure">Configures the options, or <see langword="null"/> for the defaults.</param>
