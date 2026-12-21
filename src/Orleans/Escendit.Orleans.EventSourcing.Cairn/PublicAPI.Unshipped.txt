@@ -121,3 +121,5 @@ Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.RaisedAt.get -> System.Dat
 Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.TraceParent.get -> string?
 Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.TraceState.get -> string?
 static Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.SetActor(string! authType, string! authId) -> void
+Escendit.Orleans.EventSourcing.Cairn.EventJournalSiloBuilderExtensions
+static Escendit.Orleans.EventSourcing.Cairn.EventJournalSiloBuilderExtensions.AddEventJournal(this Orleans.Hosting.ISiloBuilder! silo, System.Action<Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions!>! configure) -> Orleans.Hosting.ISiloBuilder!
