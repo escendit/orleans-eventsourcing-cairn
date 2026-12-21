@@ -57,7 +57,7 @@ public class WriteConflictTests(PostgreSqlContainerFixture postgres)
         Assert.False(writerB.Report.FirstConditionalRaiseResult);
         Assert.Equal(new WithdrawalResult(WithdrawalOutcome.Rejected, 2), writerB.Result);
         Assert.Equal(2, writerB.Report.CommandExecutions);
-        Assert.Collection(writerB.Report.StorageCalls, call => AssertStorageCall(5, "b-1", false, call));
+        AssertStorageCall(5, "b-1", false, Assert.Single(writerB.Report.StorageCalls));
         Assert.Equal((6, 20), (writerB.Report.Version, writerB.Report.Balance));
         Assert.Equal(6, outcome.Stored.Count);
         Assert.Equal(new Withdrawn(80, "a-1"), outcome.Stored[5]);
@@ -69,7 +69,7 @@ public class WriteConflictTests(PostgreSqlContainerFixture postgres)
         var writerA = outcome.WriterA;
         Assert.Equal((5, 100), (writerA.Loaded.Version, writerA.Loaded.Balance));
         Assert.Equal(WithdrawalOutcome.Accepted, writerA.Result.Outcome);
-        Assert.Collection(writerA.Report.StorageCalls, call => AssertStorageCall(5, "a-1", true, call));
+        AssertStorageCall(5, "a-1", true, Assert.Single(writerA.Report.StorageCalls));
         Assert.Equal((6, 20), (writerA.Report.Version, writerA.Report.Balance));
     }
 
