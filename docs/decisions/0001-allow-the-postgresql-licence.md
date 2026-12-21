@@ -1,6 +1,6 @@
 # 0001. Allow the PostgreSQL licence
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-21
 - Issue: #6
 
