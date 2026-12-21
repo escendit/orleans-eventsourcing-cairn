@@ -71,6 +71,30 @@ public class JournalEventGuardTests
             row => new[] { "user\0", "x\uD800y", "x\uDC00" }.Select(value => (row.Data, value)))];
 
     /// <summary>
+    /// Gets each attribute whose real values never hold white space, with values that hold some: a space, a tab, a
+    /// line break, and a no-break space, inside or at either end.
+    /// </summary>
+    /// <value>The attribute names and values.</value>
+    public static TheoryData<string, string> WhiteSpaceInTokenAttributes { get; } =
+        [.. new[]
+        {
+            nameof(JournalEvent.Source),
+            nameof(JournalEvent.Type),
+            nameof(JournalEvent.DataSchema),
+            nameof(JournalEvent.DataRef),
+            nameof(JournalEvent.TraceParent),
+            nameof(JournalEvent.AuthType),
+        }.SelectMany(attribute => new[] { "a b", "a\tb", " a", "a\n", "a b" }.Select(value => (attribute, value)))];
+
+    /// <summary>
+    /// Gets the actor id and the partition key, each with values that are empty or only white space.
+    /// </summary>
+    /// <value>The attribute names and values.</value>
+    public static TheoryData<string, string> BlankAuthIdsAndPartitionKeys { get; } =
+        [.. new[] { nameof(JournalEvent.AuthId), nameof(JournalEvent.PartitionKey) }
+            .SelectMany(attribute => new[] { string.Empty, " ", "\t\n", " " }.Select(value => (attribute, value)))];
+
+    /// <summary>
     /// Gets times that wouldn't round-trip through <c>timestamptz</c> unchanged: a non-zero offset, or a fraction of
     /// a microsecond.
     /// </summary>
@@ -392,18 +416,70 @@ public class JournalEventGuardTests
     }
 
     /// <summary>
-    /// Text attributes in any script, and with white space, are accepted: only what can't be stored is rejected.
+    /// Text attributes in any script are accepted: they're UTF-8, not ASCII only.
     /// </summary>
     /// <param name="attribute">The attribute.</param>
     [Theory]
     [MemberData(nameof(TextAttributes))]
     public void GivenUtf8TextAttributeWhenCheckingThenAccepts(string attribute)
     {
-        JournalEvent[] events = [WithText(CreateEvent(), attribute, "zoë 😀 東京; charset=utf-8")];
+        JournalEvent[] events = [WithText(CreateEvent(), attribute, "zoë😀東京/2026")];
 
         var exception = Record.Exception(() => JournalEventGuard.CheckAppend(Stream, 0, events));
 
         Assert.Null(exception);
+    }
+
+    /// <summary>
+    /// White space inside the attributes whose real values hold it (<c>application/json; charset=utf-8</c>, a
+    /// <c>tracestate</c> list) or may hold it (an actor id, a partition key) is accepted.
+    /// </summary>
+    /// <param name="attribute">The attribute.</param>
+    [Theory]
+    [InlineData(nameof(JournalEvent.DataContentType))]
+    [InlineData(nameof(JournalEvent.TraceState))]
+    [InlineData(nameof(JournalEvent.AuthId))]
+    [InlineData(nameof(JournalEvent.PartitionKey))]
+    public void GivenInnerWhiteSpaceWhereAllowedWhenCheckingThenAccepts(string attribute)
+    {
+        JournalEvent[] events = [WithText(CreateEvent(), attribute, "a b,\tc; d=e")];
+
+        var exception = Record.Exception(() => JournalEventGuard.CheckAppend(Stream, 0, events));
+
+        Assert.Null(exception);
+    }
+
+    /// <summary>
+    /// White space anywhere in an attribute whose real values never hold it (a type, an actor type, a URI, a
+    /// <c>traceparent</c>) is rejected, naming the attribute: it's a bug in the code that built the value.
+    /// </summary>
+    /// <param name="attribute">The attribute.</param>
+    /// <param name="value">The value.</param>
+    [Theory]
+    [MemberData(nameof(WhiteSpaceInTokenAttributes))]
+    public void GivenWhiteSpaceInTokenAttributeWhenCheckingThenThrowsArgumentException(string attribute, string value)
+    {
+        JournalEvent[] events = [WithText(CreateEvent(), attribute, value)];
+
+        var exception = Assert.Throws<ArgumentException>("events", () => JournalEventGuard.CheckAppend(Stream, 0, events));
+
+        Assert.Contains(attribute, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An actor id or a partition key that's empty or only white space is rejected, naming the attribute.
+    /// </summary>
+    /// <param name="attribute">The attribute.</param>
+    /// <param name="value">The value.</param>
+    [Theory]
+    [MemberData(nameof(BlankAuthIdsAndPartitionKeys))]
+    public void GivenBlankAuthIdOrPartitionKeyWhenCheckingThenThrowsArgumentException(string attribute, string value)
+    {
+        JournalEvent[] events = [WithText(CreateEvent(), attribute, value)];
+
+        var exception = Assert.Throws<ArgumentException>("events", () => JournalEventGuard.CheckAppend(Stream, 0, events));
+
+        Assert.Contains(attribute, exception.Message, StringComparison.Ordinal);
     }
 
     private static JournalEvent WithText(JournalEvent @event, string attribute, string value) =>

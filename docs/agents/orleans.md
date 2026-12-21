@@ -77,8 +77,10 @@ Cairn stores `data` exactly as given and never interprets it.
 - Only the grain's registry deserializes `data`, after reading it and before upcasting.
 - The other CloudEvent attributes (`id`, `source`, `type`, `datacontenttype`, `dataschema`, the trace context, and
   the actor as `authtype` and `authid`) are columns of their own, stored as written. They're UTF-8 in any script,
-  but hold no NUL or lone surrogate, which `text` can't store; the journal store rejects those with an
-  `ArgumentException`.
+  but hold no NUL or lone surrogate, which `text` can't store. `source`, `type`, `dataschema`, `dataref`,
+  `traceparent`, and `authtype` hold no white space, and `authid` and `partitionkey`, when set, aren't empty or only
+  white space. `datacontenttype` (`application/json; charset=utf-8`) and `tracestate` may hold white space. The
+  journal store rejects anything else with an `ArgumentException`.
 
 ## Time and IDs
 

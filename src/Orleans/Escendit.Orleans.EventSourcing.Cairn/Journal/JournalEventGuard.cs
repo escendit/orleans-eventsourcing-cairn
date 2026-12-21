@@ -17,6 +17,19 @@ internal static class JournalEventGuard
     /// </summary>
     public const int MaxKeyPartBytes = 256;
 
+    // What a text attribute may hold, beyond being storable.
+    private enum TextRule
+    {
+        // Anything storable.
+        Any,
+
+        // No white space anywhere.
+        NoWhiteSpace,
+
+        // Not empty or only white space.
+        NotBlank,
+    }
+
     /// <summary>
     /// Checks a stream: the aggregate type is set, and the organization and aggregate id are valid key parts (see
     /// <see cref="CheckOrganization"/>; an aggregate id may hold <c>/</c>).
@@ -104,26 +117,28 @@ internal static class JournalEventGuard
             _ => null,
         };
 
-    // Every text attribute, required or optional, must be storable in its text column. No length limit: none of
-    // them is indexed.
+    // Every text attribute that's set must be storable in its text column; no length limit, as none of them is
+    // indexed. On top of that, an attribute whose real values never hold white space (a type, an actor type, a URI,
+    // a traceparent) holds none, and an actor id or a partition key isn't blank. The others (a media type with
+    // parameters, a tracestate list) may hold white space.
     private static string? FindTextAttributeProblem(JournalEvent @event)
     {
-        (string Name, string? Value)[] attributes =
+        (string Name, string? Value, TextRule Rule)[] attributes =
         [
-            (nameof(JournalEvent.Source), @event.Source),
-            (nameof(JournalEvent.Type), @event.Type),
-            (nameof(JournalEvent.DataContentType), @event.DataContentType),
-            (nameof(JournalEvent.DataSchema), @event.DataSchema),
-            (nameof(JournalEvent.PartitionKey), @event.PartitionKey),
-            (nameof(JournalEvent.DataRef), @event.DataRef),
-            (nameof(JournalEvent.TraceParent), @event.TraceParent),
-            (nameof(JournalEvent.TraceState), @event.TraceState),
-            (nameof(JournalEvent.AuthType), @event.AuthType),
-            (nameof(JournalEvent.AuthId), @event.AuthId),
+            (nameof(JournalEvent.Source), @event.Source, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.Type), @event.Type, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.DataContentType), @event.DataContentType, TextRule.Any),
+            (nameof(JournalEvent.DataSchema), @event.DataSchema, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.PartitionKey), @event.PartitionKey, TextRule.NotBlank),
+            (nameof(JournalEvent.DataRef), @event.DataRef, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.TraceParent), @event.TraceParent, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.TraceState), @event.TraceState, TextRule.Any),
+            (nameof(JournalEvent.AuthType), @event.AuthType, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.AuthId), @event.AuthId, TextRule.NotBlank),
         ];
-        foreach (var (name, value) in attributes)
+        foreach (var (name, value, rule) in attributes)
         {
-            if (value is not null && FindTextProblem(value, allowSlash: true, maxBytes: long.MaxValue) is { } problem)
+            if (value is not null && FindTextAttributeProblem(value, rule) is { } problem)
             {
                 return $"has a {name} that {problem}";
             }
@@ -131,6 +146,15 @@ internal static class JournalEventGuard
 
         return null;
     }
+
+    private static string? FindTextAttributeProblem(string value, TextRule rule) =>
+        FindTextProblem(value, allowSlash: true, maxBytes: long.MaxValue) switch
+        {
+            { } problem => problem,
+            null when rule == TextRule.NoWhiteSpace && value.Any(char.IsWhiteSpace) => "holds white space",
+            null when rule == TextRule.NotBlank && string.IsNullOrWhiteSpace(value) => "is empty or only white space",
+            _ => null,
+        };
 
     private static string? FindKeyPartProblem(string value, bool allowSlash) =>
         FindTextProblem(value, allowSlash, MaxKeyPartBytes);
