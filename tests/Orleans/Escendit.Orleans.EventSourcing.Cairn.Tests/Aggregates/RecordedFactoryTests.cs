@@ -212,6 +212,22 @@ public class RecordedFactoryTests
     }
 
     /// <summary>
+    /// A W3C trace state list, with its commas, equals signs, and the optional white space around its members, is kept
+    /// as it is.
+    /// </summary>
+    [Fact]
+    public void GivenATraceStateListWithSpacesWhenCreatingThenItIsKept()
+    {
+        const string traceState = "rojo=00f067aa0ba902b7, congo=t61rcWkgMzE,\tvendor@tenant=a b";
+
+        var recorded = Assert.Single(Create(
+            [Placed],
+            Context((JournalRequestContext.TraceParent, TraceParent), (JournalRequestContext.TraceState, traceState))));
+
+        Assert.Equal(traceState, recorded.TraceState);
+    }
+
+    /// <summary>
     /// A null event is a programming error in the command.
     /// </summary>
     [Fact]
