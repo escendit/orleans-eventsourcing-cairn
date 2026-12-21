@@ -1,0 +1,5 @@
+# A fixture deny-list for scripts/tests/check-deny-list.test.sh.
+# The terms are made up; the real list is the DENY_LIST Actions secret.
+
+db.forbidden.invalid
+Org-Forbidden
