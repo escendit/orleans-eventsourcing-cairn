@@ -10,7 +10,7 @@ Rules for everything under `tests/`, on top of the root [`AGENTS.md`](../AGENTS.
 - **Where:** unit tests in `Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests`, with no I/O. Tests that need
   PostgreSQL or a silo go in `Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests`, on the assembly's
   PostgreSQL fixture and `Microsoft.Orleans.TestingHost`. Each test uses its own database, schema, organization, or
-  aggregate id.
+  aggregate id. Code both projects share goes in the `Orleans/Shared` library, which has no xUnit and no tests.
 - **Event fixtures** in `Fixtures/Events/` are never edited, renamed, or deleted once merged. A new event version adds
   a new fixture. If the code can't read an old fixture, fix the code.
 - **Doubles:** hand-written fakes first. NSubstitute only when proposed in the PR. No Moq, FakeItEasy, or assertion
