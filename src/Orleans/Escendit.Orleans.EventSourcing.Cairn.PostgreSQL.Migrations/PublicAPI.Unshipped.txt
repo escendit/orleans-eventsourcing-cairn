@@ -5,3 +5,5 @@ Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptio
 Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableName.set -> void
 Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableSchemaName.get -> string!
 Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableSchemaName.set -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationRunnerBuilderExtensions
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationRunnerBuilderExtensions.AddCairnJournal(this FluentMigrator.Runner.IMigrationRunnerBuilder! builder, System.Action<Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions!>? configure = null) -> FluentMigrator.Runner.IMigrationRunnerBuilder!

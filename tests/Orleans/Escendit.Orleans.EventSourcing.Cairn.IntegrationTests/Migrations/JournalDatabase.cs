@@ -1,0 +1,169 @@
+﻿// Licensed to the Escendit GmbH under one or more agreements.
+// The Escendit GmbH licenses this file to you under the Apache License 2.0.
+
+namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
+
+using System.Reflection;
+using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations;
+using FluentMigrator.Runner;
+using FluentMigrator.Runner.Initialization;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+/// <summary>
+/// A database of its own for one test, on the assembly's PostgreSQL server, with runners for Cairn's migrations and
+/// for an application's.
+/// </summary>
+public sealed class JournalDatabase : IAsyncDisposable
+{
+    private JournalDatabase(string connectionString)
+    {
+        ConnectionString = connectionString;
+        DataSource = NpgsqlDataSource.Create(connectionString);
+    }
+
+    /// <summary>
+    /// Gets the connection string of the test's database.
+    /// </summary>
+    /// <value>The connection string.</value>
+    public string ConnectionString { get; }
+
+    /// <summary>
+    /// Gets a data source for the test's database.
+    /// </summary>
+    /// <value>The data source.</value>
+    public NpgsqlDataSource DataSource { get; }
+
+    /// <summary>
+    /// Creates an empty database for one test.
+    /// </summary>
+    /// <param name="postgres">The PostgreSQL server.</param>
+    /// <param name="name">The database name, unique to the test. A simple identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The database.</returns>
+    public static async Task<JournalDatabase> CreateAsync(
+        PostgreSqlContainerFixture postgres,
+        string name,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(postgres);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[a-z][a-z0-9_]{0,62}\z"))
+        {
+            throw new ArgumentException("A test database name must be a simple identifier.", nameof(name));
+        }
+
+        await using (var server = postgres.CreateDataSource())
+        await using (var command = server.CreateCommand($"CREATE DATABASE \"{name}\""))
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var connectionString = new NpgsqlConnectionStringBuilder(postgres.ConnectionString) { Database = name };
+        return new JournalDatabase(connectionString.ConnectionString);
+    }
+
+    /// <summary>
+    /// Runs Cairn's migrations up to the latest version.
+    /// </summary>
+    /// <param name="configure">Configures the options, or <see langword="null"/> for the defaults.</param>
+    public void MigrateCairnUp(Action<JournalMigrationOptions>? configure = null) =>
+        RunCairn(configure, runner => runner.MigrateUp());
+
+    /// <summary>
+    /// Rolls Cairn's migrations back to a version.
+    /// </summary>
+    /// <param name="version">The version to roll back to; 0 for none.</param>
+    /// <param name="configure">Configures the options, or <see langword="null"/> for the defaults.</param>
+    public void MigrateCairnDown(long version, Action<JournalMigrationOptions>? configure = null) =>
+        RunCairn(configure, runner => runner.MigrateDown(version));
+
+    /// <summary>
+    /// Runs an application's migrations, in one namespace of this assembly, up to the latest version. They keep
+    /// FluentMigrator's default version table.
+    /// </summary>
+    /// <param name="migrationsNamespace">The namespace of the application's migrations.</param>
+    public void MigrateApplicationUp(string migrationsNamespace) =>
+        RunApplication(migrationsNamespace, runner => runner.MigrateUp());
+
+    /// <summary>
+    /// Rolls an application's migrations, in one namespace of this assembly, back to a version.
+    /// </summary>
+    /// <param name="migrationsNamespace">The namespace of the application's migrations.</param>
+    /// <param name="version">The version to roll back to; 0 for none.</param>
+    public void MigrateApplicationDown(string migrationsNamespace, long version) =>
+        RunApplication(migrationsNamespace, runner => runner.MigrateDown(version));
+
+    /// <summary>
+    /// Runs a query that returns one value.
+    /// </summary>
+    /// <typeparam name="T">The value's type.</typeparam>
+    /// <param name="sql">The query, with positional parameters.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="parameters">The parameter values.</param>
+    /// <returns>The value.</returns>
+    public async Task<T?> ScalarAsync<T>(string sql, CancellationToken cancellationToken, params object[] parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        await using var command = DataSource.CreateCommand(sql);
+        foreach (var parameter in parameters)
+        {
+            command.Parameters.Add(new NpgsqlParameter { Value = parameter });
+        }
+
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        return value is null or DBNull ? default : (T)value;
+    }
+
+    /// <summary>
+    /// Returns whether a query returns a row.
+    /// </summary>
+    /// <param name="sql">The query, with positional parameters.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="parameters">The parameter values.</param>
+    /// <returns><see langword="true"/> if it returns a row.</returns>
+    public async Task<bool> ExistsAsync(string sql, CancellationToken cancellationToken, params object[] parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        await using var command = DataSource.CreateCommand(sql);
+        foreach (var parameter in parameters)
+        {
+            command.Parameters.Add(new NpgsqlParameter { Value = parameter });
+        }
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => DataSource.DisposeAsync();
+
+    private static void Run(IServiceCollection services, Action<IMigrationRunner> run)
+    {
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        run(scope.ServiceProvider.GetRequiredService<IMigrationRunner>());
+    }
+
+    private void RunCairn(Action<JournalMigrationOptions>? configure, Action<IMigrationRunner> run)
+    {
+        var services = new ServiceCollection()
+            .AddFluentMigratorCore()
+            .ConfigureRunner(runner => runner
+                .AddPostgres()
+                .WithGlobalConnectionString(ConnectionString)
+                .AddCairnJournal(configure));
+        Run(services, run);
+    }
+
+    private void RunApplication(string migrationsNamespace, Action<IMigrationRunner> run)
+    {
+        var services = new ServiceCollection()
+            .AddFluentMigratorCore()
+            .ConfigureRunner(runner => runner
+                .AddPostgres()
+                .WithGlobalConnectionString(ConnectionString)
+                .WithMigrationsIn(Assembly.GetExecutingAssembly()))
+            .Configure<TypeFilterOptions>(options => options.Namespace = migrationsNamespace);
+        Run(services, run);
+    }
+}
