@@ -7,7 +7,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 
 /// <summary>
 /// What one grain's <c>AddJournalAggregate</c> configured, as given: checked at startup, then built into its
-/// event registry.
+/// <see cref="EventRegistry"/>.
 /// </summary>
 /// <param name="GrainType">The grain's CLR type.</param>
 /// <param name="Events">The current shapes of its events, in the order they were registered.</param>
