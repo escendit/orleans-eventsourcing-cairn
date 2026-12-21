@@ -132,8 +132,8 @@ public class JournalTableExpressionRootExtensionsTests
     }
 
     /// <summary>
-    /// <c>Create.JournalTable</c> creates the table, its named constraints, and its catalog row, in that order, and
-    /// then grants.
+    /// <c>Create.JournalTable</c> first checks at migration time that its names are free, then creates the table, its
+    /// named constraints, and its catalog row, in that order, and then grants.
     /// </summary>
     [Fact]
     public void GivenRoleWhenCreatingAJournalTableThenAddsTheExpressionsInOrder()
@@ -144,6 +144,7 @@ public class JournalTableExpressionRootExtensionsTests
 
         Assert.Collection(
             context.Expressions,
+            expression => Assert.NotNull(Assert.IsType<PerformDBOperationExpression>(expression).Operation),
             expression => Assert.IsType<CreateTableExpression>(expression),
             expression => Assert.IsType<CreateConstraintExpression>(expression),
             expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),

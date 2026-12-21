@@ -384,6 +384,50 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
+    /// Creating a journal table whose table or constraint name is already taken in the <c>journal</c> schema fails
+    /// with a clear error naming it, whichever is created first, and changes nothing.
+    /// </summary>
+    /// <param name="firstMigration">The application's first migration; the second, in its namespace, collides.</param>
+    /// <param name="second">The aggregate type created second, which collides with the first.</param>
+    /// <param name="databaseName">The test's database.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData(
+        typeof(Applications.Colliding.TableFirst.M1CreateSalesOrderJournal),
+        "sales.order.pkey",
+        "journal_table_collide_table")]
+    [InlineData(
+        typeof(Applications.Colliding.KeyFirst.M1CreateSalesOrderPkeyJournal),
+        "sales.order",
+        "journal_table_collide_key")]
+    public async Task GivenTakenNameWhenCreatingAJournalTableThenFailsNamingItAndChangesNothing(
+        Type firstMigration,
+        string second,
+        string databaseName)
+    {
+        const string journal =
+            """
+            SELECT (SELECT string_agg(aggregate_type, ',' ORDER BY aggregate_type) FROM journal.aggregates)
+                || ';' || (SELECT string_agg(relname, ',' ORDER BY relname) FROM pg_class
+                    WHERE relnamespace = 'journal'::regnamespace)
+            """;
+        ArgumentNullException.ThrowIfNull(firstMigration);
+        var colliding = firstMigration.Namespace!;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, databaseName, cancellationToken);
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(colliding, 1);
+        var before = await database.ScalarAsync<string>(journal, cancellationToken);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(colliding));
+
+        var message = FindCatalogError(exception).Message;
+        Assert.Contains($"'{second}'", message, StringComparison.Ordinal);
+        Assert.Contains("sales_order_pkey", message, StringComparison.Ordinal);
+        Assert.Equal(before, await database.ScalarAsync<string>(journal, cancellationToken));
+    }
+
+    /// <summary>
     /// Deleting an aggregate type that isn't in the catalog fails, even when its table name is another aggregate
     /// type's, and leaves that table and its catalog row alone.
     /// </summary>

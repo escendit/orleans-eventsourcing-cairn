@@ -21,6 +21,22 @@ using FluentMigrator.Model;
 /// </remarks>
 public static class JournalTableExpressionRootExtensions
 {
+    // Lists what already takes a name Create.JournalTable would use: a table, index, or sequence in the journal
+    // schema (they share one namespace there), or a catalog row for the aggregate type or the table name. Constant,
+    // with the names as parameters.
+    private const string TakenNamesQuery =
+        $"""
+        SELECT 'the relation ' || relation.relname
+        FROM pg_catalog.pg_class AS relation
+        JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+        WHERE namespace.nspname = '{JournalSchema.Name}'
+          AND relation.relname IN (@table_name, @primary_key, @id_unique_key)
+        UNION ALL
+        SELECT 'the catalog row ' || catalog.aggregate_type || ' -> ' || catalog.table_name
+        FROM {JournalSchema.Name}.{JournalSchema.Catalog} AS catalog
+        WHERE catalog.aggregate_type = @aggregate_type OR catalog.table_name = @table_name
+        """;
+
     // Reads the aggregate type's catalog row, and whether its table exists, and locks the row until the migration's
     // transaction ends. Constant, with the aggregate type as a parameter.
     private const string CatalogQuery =
@@ -47,6 +63,14 @@ public static class JournalTableExpressionRootExtensions
     /// PostgreSQL's 63-byte limit, and not be <c>aggregates</c> or <c>position</c>.
     /// </para>
     /// <para>
+    /// When the migration runs, it first checks that nothing in the <c>journal</c> schema already takes a name it
+    /// would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>), and that the catalog has no row
+    /// for the aggregate type or the table name. If something does, it throws an
+    /// <see cref="InvalidOperationException"/> that names it, and the migration's transaction rolls back with nothing
+    /// created. So <c>sales.order.pkey</c>, whose table would be <c>sales_order_pkey</c>, can't be created next to
+    /// <c>sales.order</c>, whose primary key has that name.
+    /// </para>
+    /// <para>
     /// With a <paramref name="role"/>, that role gets <c>SELECT</c> and <c>INSERT</c> on the table, and what it needs
     /// to use it: <c>USAGE</c> on the <c>journal</c> schema and the <c>journal.position</c> sequence, and
     /// <c>SELECT</c> on the catalog. With none, nothing is granted.
@@ -66,6 +90,12 @@ public static class JournalTableExpressionRootExtensions
         var grantee = role is null ? null : QuoteRole(role);
         var context = GetContext(root);
 
+        context.Expressions.Add(new PerformDBOperationExpression
+        {
+            Description = $"Check that the names of the journal table of '{aggregateType}' are free",
+            Operation = (connection, transaction) =>
+                EnsureNamesAreFree(connection, transaction, aggregateType, tableName),
+        });
         CreateTable(root, tableName);
         root.UniqueConstraint(JournalTableName.IdUniqueKey(tableName))
             .OnTable(tableName)
@@ -209,19 +239,44 @@ public static class JournalTableExpressionRootExtensions
         GRANT SELECT ON TABLE {JournalSchema.Name}.{JournalSchema.Catalog} TO {grantee};
         """;
 
+    private static void EnsureNamesAreFree(
+        IDbConnection connection,
+        IDbTransaction transaction,
+        string aggregateType,
+        string tableName)
+    {
+        using var command = CreateCommand(connection, transaction, TakenNamesQuery);
+        AddParameter(command, "aggregate_type", aggregateType);
+        AddParameter(command, "table_name", tableName);
+        AddParameter(command, "primary_key", JournalTableName.PrimaryKey(tableName));
+        AddParameter(command, "id_unique_key", JournalTableName.IdUniqueKey(tableName));
+
+        List<string> taken = [];
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                taken.Add(reader.GetString(0));
+            }
+        }
+
+        if (taken.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The journal table of the aggregate type '{aggregateType}' can't be created, because a name it "
+                + $"needs is already taken in the {JournalSchema.Name} schema: {string.Join("; ", taken)}. "
+                + "Nothing was created.");
+        }
+    }
+
     private static void EnsureJournalTable(
         IDbConnection connection,
         IDbTransaction transaction,
         string aggregateType,
         string tableName)
     {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = CatalogQuery;
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = "aggregate_type";
-        parameter.Value = aggregateType;
-        command.Parameters.Add(parameter);
+        using var command = CreateCommand(connection, transaction, CatalogQuery);
+        AddParameter(command, "aggregate_type", aggregateType);
 
         using var reader = command.ExecuteReader();
         if (!reader.Read())
@@ -245,5 +300,21 @@ public static class JournalTableExpressionRootExtensions
                 $"The journal table {JournalSchema.Name}.{tableName} of the aggregate type '{aggregateType}' is in "
                 + $"{JournalSchema.Name}.{JournalSchema.Catalog} but doesn't exist. Nothing was deleted.");
         }
+    }
+
+    private static IDbCommand CreateCommand(IDbConnection connection, IDbTransaction transaction, string sql)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command;
+    }
+
+    private static void AddParameter(IDbCommand command, string name, string value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
     }
 }

@@ -74,6 +74,12 @@ older one stops the silo.
 - `data` as `json`, never `jsonb` (see [Orleans → Event data](orleans.md#event-data));
 - its row in `journal.aggregates`.
 
+Before it creates anything, `Create.JournalTable` checks at migration time that every name it would use is free: no
+table, index, or sequence in `journal` is named `<table>`, `<table>_pkey`, or `<table>_id_key`, and the catalog has
+no row for the aggregate type or the table name. A rule on names can't prevent every collision (`sales.order.pkey`
+gets the table `sales_order_pkey`, the name of `sales.order`'s primary key), so the check names what's taken, throws,
+and the migration's transaction rolls back with nothing created.
+
 `Delete.JournalTable("sales.order")` reverses it. When the migration runs, it first checks that `journal.aggregates`
 has a row for the aggregate type that names the derived table, and that the table exists. Only then does it delete the
 catalog row and drop the table with its event data. If a check fails, it throws and the migration's transaction rolls
@@ -158,6 +164,8 @@ internal sealed class M20270115093000AddExampleColumn : Migration
   from the previous version.
 - `Create.JournalTable` and `Delete.JournalTable` are tested the same way, with the catalog row checked too.
 - Table name validation is unit-tested, including the 49-byte limit and names that must be rejected.
+- `Create.JournalTable` is tested against names already taken, in both orders (`sales.order` and
+  `sales.order.pkey`): the second fails, names the taken name, and changes nothing.
 - `Delete.JournalTable` is tested against a broken catalog (no row, a row naming another table, a missing table) and an
   aggregate type that derives another's table name: each fails and changes nothing.
 - Each test uses its own database or schema, so tests run in parallel. The integration tests' `JournalDatabase`
