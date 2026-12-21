@@ -36,7 +36,6 @@ public sealed class ConflictProbeGrain(IConflictProbeLog log)
     private readonly List<StorageCall> _storageCalls = [];
     private int _commandExecutions;
     private bool? _firstConditionalRaiseResult;
-    private int? _versionAfterFailedConditionalRaise;
 
     private string Stream
     {
@@ -132,7 +131,6 @@ public sealed class ConflictProbeGrain(IConflictProbeLog log)
                 return new WithdrawalResult(WithdrawalOutcome.Accepted, attempt);
             }
 
-            _versionAfterFailedConditionalRaise ??= Version;
             await RefreshNow();
         }
 
@@ -147,6 +145,5 @@ public sealed class ConflictProbeGrain(IConflictProbeLog log)
             CommandExecutions = _commandExecutions,
             StorageCalls = [.. _storageCalls],
             FirstConditionalRaiseResult = _firstConditionalRaiseResult,
-            VersionAfterFailedConditionalRaise = _versionAfterFailedConditionalRaise,
         };
 }

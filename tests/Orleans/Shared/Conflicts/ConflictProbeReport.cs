@@ -46,12 +46,4 @@ public sealed record ConflictProbeReport
     /// <value>The result, or <see langword="null"/>.</value>
     [Id(4)]
     public bool? FirstConditionalRaiseResult { get; init; }
-
-    /// <summary>
-    /// Gets the grain's version right after a <c>RaiseConditionalEvent</c> returned <see langword="false"/>, before
-    /// <c>RefreshNow</c>.
-    /// </summary>
-    /// <value>The version, or <see langword="null"/> if no conditional raise failed.</value>
-    [Id(5)]
-    public int? VersionAfterFailedConditionalRaise { get; init; }
 }
