@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Test code shared by the unit and integration test projects: grains, events, and scenario drivers.
+    A library, not a test project (its name doesn't end in "Tests"), so it has no test runner and no xUnit:
+    the test projects that reference it write the facts and the assertions.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.EventSourcing" />
+  </ItemGroup>
+</Project>

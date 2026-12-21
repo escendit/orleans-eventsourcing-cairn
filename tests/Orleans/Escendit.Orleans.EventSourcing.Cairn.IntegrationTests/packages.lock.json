@@ -1116,6 +1116,12 @@
           "FluentMigrator": "[8.0.1, )"
         }
       },
+      "escendit.orleans.eventsourcing.cairn.testing": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Orleans.EventSourcing": "[10.4.2, )"
+        }
+      },
       "FluentMigrator": {
         "type": "CentralTransitive",
         "requested": "[8.0.1, )",
