@@ -9,7 +9,8 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Journal;
 /// </summary>
 /// <remarks>
 /// The organization, aggregate id, and version come from the stream and the append, not from the event. The
-/// <c>specversion</c> and <c>subject</c> attributes are derived, not stored.
+/// <c>specversion</c> and <c>subject</c> attributes are derived, not stored. Text attributes are UTF-8 in any script,
+/// white space included, but must not hold a NUL or a lone surrogate, which the journal can't store.
 /// </remarks>
 public sealed record JournalEvent
 {

@@ -45,6 +45,32 @@ public class JournalEventGuardTests
         [.. InvalidKeyParts.Select(row => row.Data), "org/01", "/", "org-01/"];
 
     /// <summary>
+    /// Gets the names of the event's text attributes, each stored in a <c>text</c> column.
+    /// </summary>
+    /// <value>The attribute names.</value>
+    public static TheoryData<string> TextAttributes { get; } =
+    [
+        nameof(JournalEvent.Source),
+        nameof(JournalEvent.Type),
+        nameof(JournalEvent.DataContentType),
+        nameof(JournalEvent.DataSchema),
+        nameof(JournalEvent.PartitionKey),
+        nameof(JournalEvent.DataRef),
+        nameof(JournalEvent.TraceParent),
+        nameof(JournalEvent.TraceState),
+        nameof(JournalEvent.AuthType),
+        nameof(JournalEvent.AuthId),
+    ];
+
+    /// <summary>
+    /// Gets each text attribute with each value PostgreSQL can't store: a NUL, and lone surrogates.
+    /// </summary>
+    /// <value>The attribute names and values.</value>
+    public static TheoryData<string, string> UnstorableTextAttributes { get; } =
+        [.. TextAttributes.SelectMany(
+            row => new[] { "user\0", "x\uD800y", "x\uDC00" }.Select(value => (row.Data, value)))];
+
+    /// <summary>
     /// Gets times that wouldn't round-trip through <c>timestamptz</c> unchanged: a non-zero offset, or a fraction of
     /// a microsecond.
     /// </summary>
@@ -347,6 +373,54 @@ public class JournalEventGuardTests
 
         Assert.Contains(nameof(JournalEvent.Id), exception.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// An event whose text attribute holds a NUL (which PostgreSQL's <c>text</c> can't hold) or a lone surrogate
+    /// (which has no UTF-8 form) is rejected, naming the attribute.
+    /// </summary>
+    /// <param name="attribute">The attribute.</param>
+    /// <param name="value">The value.</param>
+    [Theory]
+    [MemberData(nameof(UnstorableTextAttributes))]
+    public void GivenUnstorableTextAttributeWhenCheckingThenThrowsArgumentException(string attribute, string value)
+    {
+        JournalEvent[] events = [WithText(CreateEvent(), attribute, value)];
+
+        var exception = Assert.Throws<ArgumentException>("events", () => JournalEventGuard.CheckAppend(Stream, 0, events));
+
+        Assert.Contains(attribute, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Text attributes in any script, and with white space, are accepted: only what can't be stored is rejected.
+    /// </summary>
+    /// <param name="attribute">The attribute.</param>
+    [Theory]
+    [MemberData(nameof(TextAttributes))]
+    public void GivenUtf8TextAttributeWhenCheckingThenAccepts(string attribute)
+    {
+        JournalEvent[] events = [WithText(CreateEvent(), attribute, "zoë 😀 東京; charset=utf-8")];
+
+        var exception = Record.Exception(() => JournalEventGuard.CheckAppend(Stream, 0, events));
+
+        Assert.Null(exception);
+    }
+
+    private static JournalEvent WithText(JournalEvent @event, string attribute, string value) =>
+        attribute switch
+        {
+            nameof(JournalEvent.Source) => @event with { Source = value },
+            nameof(JournalEvent.Type) => @event with { Type = value },
+            nameof(JournalEvent.DataContentType) => @event with { DataContentType = value },
+            nameof(JournalEvent.DataSchema) => @event with { DataSchema = value },
+            nameof(JournalEvent.PartitionKey) => @event with { PartitionKey = value },
+            nameof(JournalEvent.DataRef) => @event with { DataRef = value },
+            nameof(JournalEvent.TraceParent) => @event with { TraceParent = value },
+            nameof(JournalEvent.TraceState) => @event with { TraceState = value },
+            nameof(JournalEvent.AuthType) => @event with { AuthType = value },
+            nameof(JournalEvent.AuthId) => @event with { AuthId = value },
+            _ => throw new ArgumentOutOfRangeException(nameof(attribute), attribute, "Not a text attribute."),
+        };
 
     private static JournalEvent CreateEvent() => new()
     {

@@ -100,14 +100,46 @@ internal static class JournalEventGuard
             _ when string.IsNullOrEmpty(@event.AuthId) => Missing(nameof(JournalEvent.AuthId)),
             _ when !IsStorable(@event.OccurredAt) => Unstorable(nameof(JournalEvent.OccurredAt), @event.OccurredAt),
             _ when !IsStorable(@event.RaisedAt) => Unstorable(nameof(JournalEvent.RaisedAt), @event.RaisedAt),
+            _ when FindTextAttributeProblem(@event) is { } textProblem => textProblem,
             _ => null,
         };
 
+    // Every text attribute, required or optional, must be storable in its text column. No length limit: none of
+    // them is indexed.
+    private static string? FindTextAttributeProblem(JournalEvent @event)
+    {
+        (string Name, string? Value)[] attributes =
+        [
+            (nameof(JournalEvent.Source), @event.Source),
+            (nameof(JournalEvent.Type), @event.Type),
+            (nameof(JournalEvent.DataContentType), @event.DataContentType),
+            (nameof(JournalEvent.DataSchema), @event.DataSchema),
+            (nameof(JournalEvent.PartitionKey), @event.PartitionKey),
+            (nameof(JournalEvent.DataRef), @event.DataRef),
+            (nameof(JournalEvent.TraceParent), @event.TraceParent),
+            (nameof(JournalEvent.TraceState), @event.TraceState),
+            (nameof(JournalEvent.AuthType), @event.AuthType),
+            (nameof(JournalEvent.AuthId), @event.AuthId),
+        ];
+        foreach (var (name, value) in attributes)
+        {
+            if (value is not null && FindTextProblem(value, allowSlash: true, maxBytes: long.MaxValue) is { } problem)
+            {
+                return $"has a {name} that {problem}";
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindKeyPartProblem(string value, bool allowSlash) =>
+        FindTextProblem(value, allowSlash, MaxKeyPartBytes);
+
     // Walks the text by Unicode scalar value: a lone surrogate has no UTF-8 form, and PostgreSQL's text can't hold
     // a NUL. Any other character, in any script, is allowed.
-    private static string? FindKeyPartProblem(string value, bool allowSlash)
+    private static string? FindTextProblem(string value, bool allowSlash, long maxBytes)
     {
-        var bytes = 0;
+        var bytes = 0L;
         var rest = value.AsSpan();
         while (!rest.IsEmpty)
         {
@@ -130,7 +162,7 @@ internal static class JournalEventGuard
             rest = rest[consumed..];
         }
 
-        return bytes > MaxKeyPartBytes ? $"is {bytes} bytes long in UTF-8, more than {MaxKeyPartBytes}" : null;
+        return bytes > maxBytes ? $"is {bytes} bytes long in UTF-8, more than {maxBytes}" : null;
     }
 
     private static string Missing(string attribute) => $"has no {attribute}";
