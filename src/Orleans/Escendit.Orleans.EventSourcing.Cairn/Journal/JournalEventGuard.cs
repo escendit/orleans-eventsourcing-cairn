@@ -101,6 +101,16 @@ internal static class JournalEventGuard
         }
     }
 
+    /// <summary>
+    /// Finds what makes a key part (an organization or an aggregate id) unstorable: a lone surrogate, a NUL, more than
+    /// <see cref="MaxKeyPartBytes"/> bytes in UTF-8, or, unless allowed, a <c>/</c>.
+    /// </summary>
+    /// <param name="value">The key part.</param>
+    /// <param name="allowSlash">Whether the part may hold a <c>/</c>, as an aggregate id may.</param>
+    /// <returns>The problem, as a phrase such as <c>holds a NUL</c>, or <see langword="null"/>.</returns>
+    public static string? FindKeyPartProblem(string value, bool allowSlash) =>
+        FindTextProblem(value, allowSlash, MaxKeyPartBytes);
+
     private static string? FindProblem(JournalEvent? @event) =>
         @event switch
         {
@@ -155,9 +165,6 @@ internal static class JournalEventGuard
             null when rule == TextRule.NotBlank && string.IsNullOrWhiteSpace(value) => "is empty or only white space",
             _ => null,
         };
-
-    private static string? FindKeyPartProblem(string value, bool allowSlash) =>
-        FindTextProblem(value, allowSlash, MaxKeyPartBytes);
 
     // Walks the text by Unicode scalar value: a lone surrogate has no UTF-8 form, and PostgreSQL's text can't hold
     // a NUL. Any other character, in any script, is allowed.
