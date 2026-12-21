@@ -238,6 +238,6 @@ public class JournalTableExpressionRootExtensionsTests
     private static MigrationContext CreateContext() =>
         new(querySchema: null!, new ServiceCollection().BuildServiceProvider(), connection: null);
 
-    private static IEnumerable<string> Sql(IMigrationContext context) =>
+    private static IEnumerable<string> Sql(MigrationContext context) =>
         context.Expressions.OfType<ExecuteSqlStatementExpression>().Select(expression => expression.SqlStatement);
 }

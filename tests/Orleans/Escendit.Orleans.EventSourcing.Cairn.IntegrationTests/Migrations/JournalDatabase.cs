@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
 
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations;
 using FluentMigrator.Runner;
 using FluentMigrator.Runner.Initialization;
@@ -14,7 +15,7 @@ using Npgsql;
 /// A database of its own for one test, on the assembly's PostgreSQL server, with runners for Cairn's migrations and
 /// for an application's.
 /// </summary>
-public sealed class JournalDatabase : IAsyncDisposable
+public sealed partial class JournalDatabase : IAsyncDisposable
 {
     private JournalDatabase(string connectionString)
     {
@@ -47,7 +48,7 @@ public sealed class JournalDatabase : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(postgres);
-        if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^[a-z][a-z0-9_]{0,62}\z"))
+        if (!SimpleIdentifier().IsMatch(name))
         {
             throw new ArgumentException("A test database name must be a simple identifier.", nameof(name));
         }
@@ -70,7 +71,7 @@ public sealed class JournalDatabase : IAsyncDisposable
     /// <returns>A task that completes when the role exists.</returns>
     public async Task EnsureRoleAsync(string role, CancellationToken cancellationToken)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(role, @"^[a-z][a-z0-9_]{0,62}\z"))
+        if (!SimpleIdentifier().IsMatch(role))
         {
             throw new ArgumentException("A test role name must be a simple identifier.", nameof(role));
         }
@@ -169,6 +170,9 @@ public sealed class JournalDatabase : IAsyncDisposable
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => DataSource.DisposeAsync();
+
+    [GeneratedRegex(@"^[a-z][a-z0-9_]{0,62}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex SimpleIdentifier();
 
     private static void Run(IServiceCollection services, Action<IMigrationRunner> run)
     {

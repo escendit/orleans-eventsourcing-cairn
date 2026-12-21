@@ -15,8 +15,8 @@ public class JournalMigrationOptionsValidatorTests
     /// Gets names that aren't simple identifiers: not <c>^[a-z][a-z0-9_]*$</c>, or longer than 63 bytes.
     /// </summary>
     /// <value>The rejected names.</value>
-    public static TheoryData<string> InvalidNames { get; } = new()
-    {
+    public static TheoryData<string> InvalidNames { get; } =
+    [
         string.Empty,
         "Public",
         "1cairn",
@@ -25,7 +25,7 @@ public class JournalMigrationOptionsValidatorTests
         "cairn\"version",
         "cairn\n",
         new string('c', 64),
-    };
+    ];
 
     /// <summary>
     /// The defaults, <c>public.cairn_version_info</c>, are valid.

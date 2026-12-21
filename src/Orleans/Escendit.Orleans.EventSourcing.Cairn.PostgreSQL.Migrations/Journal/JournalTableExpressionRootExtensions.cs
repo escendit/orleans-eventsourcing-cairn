@@ -112,8 +112,8 @@ public static class JournalTableExpressionRootExtensions
             {
                 new InsertionDataDefinition
                 {
-                    new("aggregate_type", aggregateType),
-                    new("table_name", tableName),
+                    new(JournalSchema.AggregateTypeColumn, aggregateType),
+                    new(JournalSchema.TableNameColumn, tableName),
                 },
             },
         });
@@ -167,8 +167,8 @@ public static class JournalTableExpressionRootExtensions
             {
                 new DeletionDataDefinition
                 {
-                    new("aggregate_type", aggregateType),
-                    new("table_name", tableName),
+                    new(JournalSchema.AggregateTypeColumn, aggregateType),
+                    new(JournalSchema.TableNameColumn, tableName),
                 },
             },
         });
@@ -246,8 +246,8 @@ public static class JournalTableExpressionRootExtensions
         string tableName)
     {
         using var command = CreateCommand(connection, transaction, TakenNamesQuery);
-        AddParameter(command, "aggregate_type", aggregateType);
-        AddParameter(command, "table_name", tableName);
+        AddParameter(command, JournalSchema.AggregateTypeColumn, aggregateType);
+        AddParameter(command, JournalSchema.TableNameColumn, tableName);
         AddParameter(command, "primary_key", JournalTableName.PrimaryKey(tableName));
         AddParameter(command, "id_unique_key", JournalTableName.IdUniqueKey(tableName));
 
@@ -276,7 +276,7 @@ public static class JournalTableExpressionRootExtensions
         string tableName)
     {
         using var command = CreateCommand(connection, transaction, CatalogQuery);
-        AddParameter(command, "aggregate_type", aggregateType);
+        AddParameter(command, JournalSchema.AggregateTypeColumn, aggregateType);
 
         using var reader = command.ExecuteReader();
         if (!reader.Read())

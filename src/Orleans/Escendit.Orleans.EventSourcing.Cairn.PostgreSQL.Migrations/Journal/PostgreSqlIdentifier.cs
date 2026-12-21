@@ -36,7 +36,10 @@ internal static partial class PostgreSqlIdentifier
     /// </exception>
     public static string Quote(string identifier, string paramName)
     {
-        ArgumentNullException.ThrowIfNull(identifier, paramName);
+        if (identifier is null)
+        {
+            throw new ArgumentNullException(paramName);
+        }
 
         if (string.IsNullOrWhiteSpace(identifier)
             || identifier.Contains('\0', StringComparison.Ordinal)

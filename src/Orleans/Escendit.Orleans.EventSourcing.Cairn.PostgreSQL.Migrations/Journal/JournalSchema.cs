@@ -19,6 +19,16 @@ internal static class JournalSchema
     public const string Catalog = "aggregates";
 
     /// <summary>
+    /// The catalog's column that holds the aggregate type, such as <c>sales.order</c>.
+    /// </summary>
+    public const string AggregateTypeColumn = "aggregate_type";
+
+    /// <summary>
+    /// The catalog's column that holds the journal table's name, such as <c>sales_order</c>.
+    /// </summary>
+    public const string TableNameColumn = "table_name";
+
+    /// <summary>
     /// The <c>bigint</c> sequence every journal table takes <c>position</c> from.
     /// </summary>
     public const string PositionSequence = "position";

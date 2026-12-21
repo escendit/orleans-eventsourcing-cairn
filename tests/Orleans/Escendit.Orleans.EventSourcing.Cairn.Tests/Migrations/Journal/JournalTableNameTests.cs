@@ -16,8 +16,8 @@ public class JournalTableNameTests
     /// <c>_</c>, or the name of an object every journal table shares.
     /// </summary>
     /// <value>The rejected aggregate types.</value>
-    public static TheoryData<string> RejectedAggregateTypes { get; } = new()
-    {
+    public static TheoryData<string> RejectedAggregateTypes { get; } =
+    [
         string.Empty,
         "Sales.Order",
         "sales.Order",
@@ -35,7 +35,7 @@ public class JournalTableNameTests
         "sales.order\n",
         "aggregates",
         "position",
-    };
+    ];
 
     /// <summary>
     /// A dot in the aggregate type becomes an underscore in the table name.

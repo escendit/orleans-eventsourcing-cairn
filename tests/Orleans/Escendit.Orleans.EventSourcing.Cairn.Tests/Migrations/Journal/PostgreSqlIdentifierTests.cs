@@ -15,14 +15,14 @@ public class PostgreSqlIdentifierTests
     /// Gets identifiers that can't be quoted: empty, white space, a NUL, or longer than 63 bytes in UTF-8.
     /// </summary>
     /// <value>The rejected identifiers.</value>
-    public static TheoryData<string> InvalidIdentifiers { get; } = new()
-    {
+    public static TheoryData<string> InvalidIdentifiers { get; } =
+    [
         string.Empty,
         " ",
         "app\0silo",
         new string('r', 64),
         new string('\u00e9', 32),
-    };
+    ];
 
     /// <summary>
     /// An identifier is wrapped in double quotes, and a double quote inside it is doubled.
