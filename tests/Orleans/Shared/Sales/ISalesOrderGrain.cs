@@ -18,4 +18,42 @@ public interface ISalesOrderGrain : IGrainWithStringKey
     /// <returns><see langword="true"/> once the order was placed.</returns>
     [Alias("is-placed")]
     Task<bool> IsPlaced(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Places the order. Rejected when it's placed already.
+    /// </summary>
+    /// <param name="amount">The amount.</param>
+    /// <param name="currency">The currency.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the order is placed.</returns>
+    /// <exception cref="InvalidOperationException">The order is placed already.</exception>
+    [Alias("place")]
+    Task Place(decimal amount, string currency, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Adds a line to the order. Rejected until the order is placed.
+    /// </summary>
+    /// <param name="sku">The stock-keeping unit.</param>
+    /// <param name="quantity">The quantity.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the line is added.</returns>
+    /// <exception cref="InvalidOperationException">The order isn't placed.</exception>
+    [Alias("add-line")]
+    Task AddLine(string sku, int quantity, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the order's confirmed state and version.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The snapshot.</returns>
+    [Alias("get-snapshot")]
+    Task<SalesOrderSnapshot> GetSnapshot(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deactivates the grain once this call completes, so the next call activates it again and replays its events.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the deactivation is requested.</returns>
+    [Alias("deactivate")]
+    Task Deactivate(CancellationToken cancellationToken);
 }

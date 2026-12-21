@@ -12,8 +12,8 @@ using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 /// </summary>
 /// <remarks>
 /// <list type="number">
-/// <item>Each grain has <see cref="AggregateAttribute"/>, and is a <c>JournaledGrain&lt;TState, TEvent&gt;</c> whose
-/// <c>TEvent</c> implements <see cref="IJournalEvent"/>.</item>
+/// <item>Each grain has <see cref="AggregateAttribute"/>, and is a <c>JournaledAggregate&lt;TState, TEvent&gt;</c>
+/// whose <c>TEvent</c> is an event base type of its own, not <see cref="IJournalEvent"/> itself.</item>
 /// <item>Every concrete <c>TEvent</c> in <c>TEvent</c>'s assembly is registered, every registered event is a
 /// <c>TEvent</c>, and no upcaster's source is one.</item>
 /// <item>Every older major of every event has a path of upcasters to its current shape.</item>
@@ -64,17 +64,17 @@ internal static class JournalAggregateChecks
         grainType.GetCustomAttribute<AggregateAttribute>(inherit: false)?.Name;
 
     /// <summary>
-    /// Finds a grain's event base type: the <c>TEvent</c> of the <c>JournaledGrain&lt;TState, TEvent&gt;</c> it
+    /// Finds a grain's event base type: the <c>TEvent</c> of the <c>JournaledAggregate&lt;TState, TEvent&gt;</c> it
     /// derives from.
     /// </summary>
     /// <param name="grainType">The grain.</param>
-    /// <returns>The event base type, or <see langword="null"/> if the grain isn't a journaled grain.</returns>
+    /// <returns>The event base type, or <see langword="null"/> if the grain isn't a journal aggregate.</returns>
     public static Type? FindEventBase(Type grainType)
     {
         for (var type = grainType; type is not null; type = type.BaseType)
         {
             if (type.IsGenericType
-                && type.GetGenericTypeDefinition() == typeof(global::Orleans.EventSourcing.JournaledGrain<,>))
+                && type.GetGenericTypeDefinition() == typeof(JournaledAggregate<,>))
             {
                 return type.GetGenericArguments()[1];
             }
@@ -119,20 +119,16 @@ internal static class JournalAggregateChecks
             yield return $"the aggregate type '{aggregateType}' is empty or holds white space";
         }
 
+        // JournaledAggregate's constraint makes every event base type implement IJournalEvent.
         var eventBase = FindEventBase(registration.GrainType);
         if (eventBase is null)
         {
-            yield return "isn't a JournaledGrain<TState, TEvent>";
+            yield return "isn't a JournaledAggregate<TState, TEvent>";
         }
         else if (eventBase == typeof(IJournalEvent))
         {
-            yield return $"its event type is {typeof(IJournalEvent)} itself: derive from JournaledGrain<TState, TEvent> "
-                + "with an event base type of your own that implements it";
-        }
-        else if (!typeof(IJournalEvent).IsAssignableFrom(eventBase))
-        {
-            yield return $"its event type {eventBase} doesn't implement {typeof(IJournalEvent)}: derive from "
-                + "JournaledGrain<TState, TEvent> with an event base type of your own that does";
+            yield return $"its event type is {typeof(IJournalEvent)} itself: derive from "
+                + "JournaledAggregate<TState, TEvent> with an event base type of your own that implements it";
         }
     }
 
@@ -152,7 +148,7 @@ internal static class JournalAggregateChecks
         var registered = registration.Events.Select(@event => @event.ClrType).ToHashSet();
 
         var eventBase = FindEventBase(registration.GrainType);
-        if (eventBase is null || eventBase == typeof(IJournalEvent) || !typeof(IJournalEvent).IsAssignableFrom(eventBase))
+        if (eventBase is null || eventBase == typeof(IJournalEvent))
         {
             yield break;
         }

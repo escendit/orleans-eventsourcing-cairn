@@ -16,6 +16,8 @@ using Xunit;
 /// </summary>
 public class JournalAggregateChecksTests
 {
+    private const string NotAnAggregate = "isn't a JournaledAggregate<TState, TEvent>";
+
     private const string PlacedV1 = "com.example.sales.order.placed.v1";
     private const string PlacedV3 = "com.example.sales.order.placed.v3";
 
@@ -95,7 +97,7 @@ public class JournalAggregateChecksTests
     }
 
     /// <summary>
-    /// A grain that isn't a <c>JournaledGrain&lt;TState, TEvent&gt;</c> has no event base type.
+    /// A grain that isn't a <c>JournaledAggregate&lt;TState, TEvent&gt;</c> has no event base type.
     /// </summary>
     [Fact]
     public void GivenAGrainThatIsNotJournaledWhenCheckingThenReportsIt()
@@ -104,41 +106,49 @@ public class JournalAggregateChecksTests
 
         var problems = JournalAggregateChecks.Check([registration]);
 
-        Assert.Contains(problems, problem => problem.Contains("isn't a JournaledGrain", StringComparison.Ordinal));
+        Assert.Contains(problems, problem => problem.Contains(NotAnAggregate, StringComparison.Ordinal));
     }
 
     /// <summary>
-    /// A grain whose events are <see cref="object"/> has no event base type of its own, so none that implements
-    /// <see cref="IJournalEvent"/>.
+    /// A plain <c>JournaledGrain&lt;TState, TEvent&gt;</c>, even with marked events, isn't a journal aggregate: its
+    /// events would never reach the journal.
     /// </summary>
     [Fact]
-    public void GivenAGrainWithObjectEventsWhenCheckingThenReportsIt()
+    public void GivenAPlainJournaledGrainWhenCheckingThenReportsThatItIsNotAnAggregate()
+    {
+        var registration = SalesOrderRegistrations.Build<PlainJournaledGrain>(SalesOrderRegistration.Configure);
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        AssertSingleProblem(problems, "'sales.plain'", NotAnAggregate);
+    }
+
+    /// <summary>
+    /// A plain journaled grain whose events are <see cref="object"/> isn't a journal aggregate either.
+    /// </summary>
+    [Fact]
+    public void GivenAGrainWithObjectEventsWhenCheckingThenReportsThatItIsNotAnAggregate()
     {
         var registration = SalesOrderRegistrations.Build<ObjectEventGrain>(aggregate => aggregate
             .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.untyped.created.v1", Schema("created")));
 
         var problems = JournalAggregateChecks.Check([registration]);
 
-        AssertSingleProblem(
-            problems,
-            "'catalog.untyped'",
-            $"its event type {typeof(object)} doesn't implement {typeof(IJournalEvent)}");
+        AssertSingleProblem(problems, "'catalog.untyped'", NotAnAggregate);
     }
 
     /// <summary>
-    /// A grain's event base type must implement <see cref="IJournalEvent"/>.
+    /// A plain journaled grain whose event base type lacks <see cref="IJournalEvent"/> isn't a journal aggregate; a
+    /// journal aggregate's event base type always has it.
     /// </summary>
     [Fact]
-    public void GivenAnEventBaseWithoutTheMarkerWhenCheckingThenReportsIt()
+    public void GivenAnEventBaseWithoutTheMarkerWhenCheckingThenReportsThatItIsNotAnAggregate()
     {
         var registration = SalesOrderRegistrations.Build<UnmarkedEventGrain>(_ => { });
 
         var problems = JournalAggregateChecks.Check([registration]);
 
-        AssertSingleProblem(
-            problems,
-            "'catalog.unmarked'",
-            $"its event type {typeof(UnmarkedEvent)} doesn't implement {typeof(IJournalEvent)}");
+        AssertSingleProblem(problems, "'catalog.unmarked'", NotAnAggregate);
     }
 
     /// <summary>

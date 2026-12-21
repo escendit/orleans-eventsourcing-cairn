@@ -10,8 +10,8 @@ using System.Diagnostics.CodeAnalysis;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A grain's event base type, the <c>TEvent</c> of its <c>JournaledGrain&lt;TState, TEvent&gt;</c>, implements it,
-/// and so does every current event, through that base type.
+/// A grain's event base type, the <c>TEvent</c> of its <see cref="JournaledAggregate{TState, TEvent}"/>, implements
+/// it, and so does every current event, through that base type.
 /// </para>
 /// <para>
 /// An older major, which is only read and upcast, implements it on its own and must not derive from the event base

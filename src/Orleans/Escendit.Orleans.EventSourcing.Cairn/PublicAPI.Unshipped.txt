@@ -123,3 +123,14 @@ Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.TraceState.get -> string?
 static Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.SetActor(string! authType, string! authId) -> void
 Escendit.Orleans.EventSourcing.Cairn.EventJournalSiloBuilderExtensions
 static Escendit.Orleans.EventSourcing.Cairn.EventJournalSiloBuilderExtensions.AddEventJournal(this Orleans.Hosting.ISiloBuilder! silo, System.Action<Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions!>! configure) -> Orleans.Hosting.ISiloBuilder!
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.AggregateId.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Execute(System.Func<TState!, TEvent![]!>! decide) -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.JournaledAggregate() -> void
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Organization.get -> string!
+override Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Participate(Orleans.Runtime.IGrainLifecycle! lifecycle) -> void
+override sealed Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.TransitionState(TState! state, Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent!>! event) -> void
+abstract Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Apply(TState! state, TEvent! domainEvent) -> void
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ApplyUpdatesToStorage(System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent!>!>! updates, int expectedVersion) -> System.Threading.Tasks.Task<bool>!
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ClearStoredState() -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ReadStateFromStorage() -> System.Threading.Tasks.Task<System.Collections.Generic.KeyValuePair<int, TState!>>!

@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn;
 
+using System.Runtime.Serialization;
 using global::Orleans;
 
 /// <summary>
@@ -10,12 +11,19 @@ using global::Orleans;
 /// aggregate's log.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Only <c>Execute</c> creates one. Under the <c>LogStorage</c> provider, Orleans stores the whole log of them in grain
-/// storage, so the event type must be serializable by Orleans too (<c>[GenerateSerializer]</c>).
+/// storage, by default as JSON, so the event types must be serializable by Orleans' grain storage serializer too.
+/// </para>
+/// <para>
+/// <c>[DataContract]</c> lets JSON serializers that honour it, such as Orleans' default grain storage serializer, read
+/// one back through its private constructor and setters.
+/// </para>
 /// </remarks>
 /// <typeparam name="TEvent">The aggregate's event base type.</typeparam>
 [GenerateSerializer]
 [Alias("cairn.recorded`1")]
+[DataContract]
 public sealed class Recorded<TEvent>
     where TEvent : class, IJournalEvent
 {
@@ -59,80 +67,100 @@ public sealed class Recorded<TEvent>
         TraceState = traceState;
     }
 
+    // For serializers, which set every property.
+    private Recorded()
+    {
+        Event = default!;
+        Organization = string.Empty;
+        AuthType = string.Empty;
+        AuthId = string.Empty;
+    }
+
     /// <summary>
     /// Gets the event.
     /// </summary>
     /// <value>The event.</value>
     [Id(0)]
-    public TEvent Event { get; }
+    [DataMember]
+    public TEvent Event { get; private set; }
 
     /// <summary>
     /// Gets the CloudEvent <c>id</c>, from the silo's <see cref="IJournalEventIdGenerator"/>.
     /// </summary>
     /// <value>The id.</value>
     [Id(1)]
-    public Guid Id { get; }
+    [DataMember]
+    public Guid Id { get; private set; }
 
     /// <summary>
     /// Gets the organization the event belongs to, from the grain key.
     /// </summary>
     /// <value>The organization, such as <c>org-01</c>.</value>
     [Id(2)]
-    public string Organization { get; }
+    [DataMember]
+    public string Organization { get; private set; }
 
     /// <summary>
     /// Gets the CloudEvent <c>time</c>, stored as <c>occurred_at</c>.
     /// </summary>
     /// <value>A UTC time in whole microseconds.</value>
     [Id(3)]
-    public DateTimeOffset OccurredAt { get; }
+    [DataMember]
+    public DateTimeOffset OccurredAt { get; private set; }
 
     /// <summary>
     /// Gets the time the event was raised, from the silo's <see cref="TimeProvider"/>, stored as <c>raised_at</c>.
     /// </summary>
     /// <value>A UTC time in whole microseconds.</value>
     [Id(4)]
-    public DateTimeOffset RaisedAt { get; }
+    [DataMember]
+    public DateTimeOffset RaisedAt { get; private set; }
 
     /// <summary>
     /// Gets the CloudEvent <c>authtype</c>: the kind of actor that triggered the event.
     /// </summary>
     /// <value>The actor type, from <see cref="JournalRequestContext.AuthType"/>.</value>
     [Id(5)]
-    public string AuthType { get; }
+    [DataMember]
+    public string AuthType { get; private set; }
 
     /// <summary>
     /// Gets the CloudEvent <c>authid</c>: the actor that triggered the event.
     /// </summary>
     /// <value>The actor id, from <see cref="JournalRequestContext.AuthId"/>.</value>
     [Id(6)]
-    public string AuthId { get; }
+    [DataMember]
+    public string AuthId { get; private set; }
 
     /// <summary>
     /// Gets the correlation id, which groups the events of one business transaction.
     /// </summary>
     /// <value>The id from <see cref="JournalRequestContext.CorrelationId"/>, or <see langword="null"/>.</value>
     [Id(7)]
-    public Guid? CorrelationId { get; }
+    [DataMember]
+    public Guid? CorrelationId { get; private set; }
 
     /// <summary>
     /// Gets the causation id: the id of the message or event that caused this one.
     /// </summary>
     /// <value>The id from <see cref="JournalRequestContext.CausationId"/>, or <see langword="null"/>.</value>
     [Id(8)]
-    public Guid? CausationId { get; }
+    [DataMember]
+    public Guid? CausationId { get; private set; }
 
     /// <summary>
     /// Gets the W3C trace parent of the call that raised the event.
     /// </summary>
     /// <value>The value from <see cref="JournalRequestContext.TraceParent"/>, or <see langword="null"/>.</value>
     [Id(9)]
-    public string? TraceParent { get; }
+    [DataMember]
+    public string? TraceParent { get; private set; }
 
     /// <summary>
     /// Gets the W3C trace state of the call that raised the event.
     /// </summary>
     /// <value>The value from <see cref="JournalRequestContext.TraceState"/>, or <see langword="null"/>.</value>
     [Id(10)]
-    public string? TraceState { get; }
+    [DataMember]
+    public string? TraceState { get; private set; }
 }

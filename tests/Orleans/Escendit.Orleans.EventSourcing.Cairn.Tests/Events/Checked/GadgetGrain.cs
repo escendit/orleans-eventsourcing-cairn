@@ -3,10 +3,14 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 
-using global::Orleans.EventSourcing;
-
 /// <summary>
 /// The <c>catalog.gadget</c> aggregate, whose old major derives from its event base type.
 /// </summary>
 [Aggregate("catalog.gadget")]
-public sealed class GadgetGrain : JournaledGrain<WidgetState, GadgetEvent>;
+public sealed class GadgetGrain : JournaledAggregate<WidgetState, GadgetEvent>
+{
+    /// <inheritdoc />
+    protected override void Apply(WidgetState state, GadgetEvent domainEvent)
+    {
+    }
+}
