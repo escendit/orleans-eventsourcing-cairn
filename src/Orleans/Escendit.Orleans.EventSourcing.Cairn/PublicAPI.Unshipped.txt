@@ -1,1 +1,79 @@
 #nullable enable
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalEraser
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalEraser.EraseOrganizationAsync(string! organization, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<long>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalStore
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalStore.AppendAsync(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId stream, int expectedVersion, System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent!>! events, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalStore.ReadAsync(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId stream, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent!>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.AuthId.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.AuthId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.AuthType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.AuthType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.CausationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.CausationId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.CorrelationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.CorrelationId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.DataContentType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.DataContentType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Data.get -> System.ReadOnlyMemory<byte>?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Data.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.DataRef.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.DataRef.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.DataSchema.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.DataSchema.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Equals(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Id.get -> System.Guid
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Id.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.JournalEvent() -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.OccurredAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.OccurredAt.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.PartitionKey.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.PartitionKey.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.RaisedAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.RaisedAt.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Source.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Source.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.TraceParent.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.TraceParent.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.TraceState.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.TraceState.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Type.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Type.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.AggregateId.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.AggregateId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.AggregateType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.AggregateType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.Deconstruct(out string! AggregateType, out string! Organization, out string! AggregateId) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.Equals(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.JournalStreamId(string! AggregateType, string! Organization, string! AggregateId) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.JournalStreamId() -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.Organization.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.Organization.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent!
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.Deconstruct(out int Version, out Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent! Event, out System.DateTimeOffset RecordedAt) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.Equals(Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.Event.get -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent!
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.Event.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.RecordedAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.RecordedAt.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.RecordedJournalEvent(int Version, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent! Event, System.DateTimeOffset RecordedAt) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.Version.get -> int
+Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.Version.init -> void
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.ToString() -> string!
+~override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.Equals(object obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.GetHashCode() -> int
+~override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.ToString() -> string
+override Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.ToString() -> string!
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? left, Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? left, Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? right) -> bool
