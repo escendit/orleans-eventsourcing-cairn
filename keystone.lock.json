@@ -4,7 +4,7 @@
       "name": "licence-list",
       "repository": "escendit/keystone",
       "ref": "main",
-      "sha": "b74aa5d2fc083e9091c7e56e2d04bd6a64fee801",
+      "sha": "1aceedb839031f886a7743fc8626a07fc3a76254",
       "license": "Apache-2.0",
       "files": [
         "licenses/allow-list.txt",
