@@ -109,6 +109,21 @@ public class JournalMigrationOptionsValidatorTests
     }
 
     /// <summary>
+    /// Null names fail validation, rather than throwing from inside it.
+    /// </summary>
+    [Fact]
+    public void GivenNullNamesWhenValidatingThenFails()
+    {
+        var options = new JournalMigrationOptions { VersionTableSchemaName = null!, VersionTableName = null! };
+
+        var result = new JournalMigrationOptionsValidator().Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(JournalMigrationOptions.VersionTableSchemaName), result.FailureMessage, StringComparison.Ordinal);
+        Assert.Contains(nameof(JournalMigrationOptions.VersionTableName), result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Null options are rejected.
     /// </summary>
     [Fact]

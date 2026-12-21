@@ -19,10 +19,10 @@ internal static partial class PostgreSqlIdentifier
     /// <summary>
     /// Returns whether an identifier matches <c>^[a-z][a-z0-9_]*$</c> and fits <see cref="MaxBytes"/>.
     /// </summary>
-    /// <param name="identifier">The identifier.</param>
+    /// <param name="identifier">The identifier, or <see langword="null"/>, which isn't simple.</param>
     /// <returns><see langword="true"/> if it's simple.</returns>
-    public static bool IsSimple(string identifier) =>
-        identifier.Length <= MaxBytes && SimpleIdentifier().IsMatch(identifier);
+    public static bool IsSimple(string? identifier) =>
+        identifier is not null && identifier.Length <= MaxBytes && SimpleIdentifier().IsMatch(identifier);
 
     /// <summary>
     /// Quotes an identifier that isn't derived from an aggregate type, such as a role name: wraps it in double quotes
