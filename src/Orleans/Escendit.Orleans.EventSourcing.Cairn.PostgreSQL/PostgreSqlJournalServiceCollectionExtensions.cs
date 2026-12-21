@@ -54,6 +54,46 @@ public static class PostgreSqlJournalServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Registers the PostgreSQL journal eraser as the <see cref="IJournalEraser"/>, a singleton.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The eraser takes the <see cref="NpgsqlDataSource"/> registered under
+    /// <see cref="PostgreSqlJournalEraserOptions.DataSourceKey"/>, or the unkeyed one. It deletes, so its role
+    /// needs <c>DELETE</c> (and <c>SELECT</c>) on every journal table, <c>SELECT</c> on <c>journal.aggregates</c>,
+    /// and <c>USAGE</c> on the <c>journal</c> schema. <c>Create.JournalTable</c> doesn't grant <c>DELETE</c>, and the
+    /// silo's role shouldn't have it: use a data source of its own, keyed, for the eraser.
+    /// </para>
+    /// <para>
+    /// The options are validated when the host starts.
+    /// </para>
+    /// </remarks>
+    /// <param name="services">The services.</param>
+    /// <param name="configure">Configures the options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The same services, for chaining.</returns>
+    public static IServiceCollection AddCairnPostgreSqlJournalEraser(
+        this IServiceCollection services,
+        Action<PostgreSqlJournalEraserOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var options = services.AddOptions<PostgreSqlJournalEraserOptions>();
+        if (configure is not null)
+        {
+            options.Configure(configure);
+        }
+
+        options.ValidateOnStart();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<PostgreSqlJournalEraserOptions>, PostgreSqlJournalOptionsValidator>());
+        services.TryAddSingleton<IJournalEraser>(provider => new PostgreSqlJournalEraser(GetDataSource(
+            provider,
+            provider.GetRequiredService<IOptions<PostgreSqlJournalEraserOptions>>().Value.DataSourceKey)));
+
+        return services;
+    }
+
     private static NpgsqlDataSource GetDataSource(IServiceProvider provider, string? key) =>
         key is null
             ? provider.GetRequiredService<NpgsqlDataSource>()

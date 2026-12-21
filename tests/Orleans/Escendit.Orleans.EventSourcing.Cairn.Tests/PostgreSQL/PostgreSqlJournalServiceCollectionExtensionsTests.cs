@@ -102,4 +102,71 @@ public class PostgreSqlJournalServiceCollectionExtensionsTests
 
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IStartupValidator));
     }
+
+    /// <summary>
+    /// The eraser takes the data source under its own key, apart from the store's.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenEraserDataSourceKeyWhenResolvingThenEraserAndStoreUseTheirOwnDataSources()
+    {
+        await using var silo = NpgsqlDataSource.Create(ConnectionString);
+        await using var eraser = NpgsqlDataSource.Create(ConnectionString);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(silo)
+            .AddKeyedSingleton("journal_eraser", eraser)
+            .AddCairnPostgreSqlJournal()
+            .AddCairnPostgreSqlJournalEraser(options => options.DataSourceKey = "journal_eraser")
+            .BuildServiceProvider();
+
+        var resolved = Assert.IsType<PostgreSqlJournalEraser>(provider.GetRequiredService<IJournalEraser>());
+        var store = Assert.IsType<PostgreSqlJournalStore>(provider.GetRequiredService<IJournalStore>());
+
+        Assert.Same(eraser, resolved.DataSource);
+        Assert.Same(silo, store.DataSource);
+    }
+
+    /// <summary>
+    /// Without a key, the eraser takes the unkeyed data source.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoEraserDataSourceKeyWhenResolvingThenUsesUnkeyedDataSource()
+    {
+        await using var unkeyed = NpgsqlDataSource.Create(ConnectionString);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(unkeyed)
+            .AddCairnPostgreSqlJournalEraser()
+            .BuildServiceProvider();
+
+        var resolved = Assert.IsType<PostgreSqlJournalEraser>(provider.GetRequiredService<IJournalEraser>());
+
+        Assert.Same(unkeyed, resolved.DataSource);
+    }
+
+    /// <summary>
+    /// The eraser's options are validated: a blank key fails when the options are read.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBlankEraserDataSourceKeyWhenReadingOptionsThenThrowsOptionsValidationException()
+    {
+        await using var provider = new ServiceCollection()
+            .AddCairnPostgreSqlJournalEraser(options => options.DataSourceKey = string.Empty)
+            .BuildServiceProvider();
+
+        Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredService<IOptions<PostgreSqlJournalEraserOptions>>().Value);
+    }
+
+    /// <summary>
+    /// The eraser's options are validated when the host starts.
+    /// </summary>
+    [Fact]
+    public void GivenRegisteredEraserWhenListingServicesThenValidatesOnStart()
+    {
+        var services = new ServiceCollection().AddCairnPostgreSqlJournalEraser();
+
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IStartupValidator));
+    }
 }

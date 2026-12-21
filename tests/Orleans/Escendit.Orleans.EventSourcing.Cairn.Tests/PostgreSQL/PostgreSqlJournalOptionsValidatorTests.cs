@@ -58,4 +58,36 @@ public class PostgreSqlJournalOptionsValidatorTests
         Assert.True(result.Failed);
         Assert.Contains(nameof(PostgreSqlJournalOptions.DataSourceKey), result.FailureMessage, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The eraser's options take no key, or a key, too.
+    /// </summary>
+    /// <param name="key">The key, or <see langword="null"/>.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("journal_eraser")]
+    public void GivenNoOrSetEraserDataSourceKeyWhenValidatingThenSucceeds(string? key)
+    {
+        var options = new PostgreSqlJournalEraserOptions { DataSourceKey = key };
+
+        var result = new PostgreSqlJournalOptionsValidator().Validate(name: null, options);
+
+        Assert.True(result.Succeeded, result.FailureMessage);
+    }
+
+    /// <summary>
+    /// A blank eraser key is rejected.
+    /// </summary>
+    /// <param name="key">The key.</param>
+    [Theory]
+    [MemberData(nameof(BlankKeys))]
+    public void GivenBlankEraserDataSourceKeyWhenValidatingThenFails(string key)
+    {
+        var options = new PostgreSqlJournalEraserOptions { DataSourceKey = key };
+
+        var result = new PostgreSqlJournalOptionsValidator().Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(PostgreSqlJournalEraserOptions.DataSourceKey), result.FailureMessage, StringComparison.Ordinal);
+    }
 }

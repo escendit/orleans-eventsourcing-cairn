@@ -15,4 +15,13 @@ services.AddCairnPostgreSqlJournal();   // or: options => options.DataSourceKey 
 The silo's role needs only `SELECT` and `INSERT` on the journal tables, which `Create.JournalTable` grants. The store
 runs no DDL.
 
+To erase an organization's events from every journal table, register the eraser with a data source of its own, for a
+role that may `DELETE`, and call `IJournalEraser.EraseOrganizationAsync("org-01", cancellationToken)` when the
+application decides to. Stop writing for the organization first:
+
+```csharp
+services.AddKeyedSingleton("journal_eraser", NpgsqlDataSource.Create(eraserConnectionString));
+services.AddCairnPostgreSqlJournalEraser(options => options.DataSourceKey = "journal_eraser");
+```
+
 See the [repository](https://github.com/escendit/orleans-eventsourcing-cairn) for the documentation.
