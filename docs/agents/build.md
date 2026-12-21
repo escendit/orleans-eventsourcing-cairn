@@ -49,7 +49,7 @@ required ones in the merge queue too. Which of them block a merge is in
 
 | Workflow | Jobs |
 | --- | --- |
-| `ci.yml` | The Orleans version guard, the version, release-check, and `AGENTS.md` size script tests, `scripts/check-agents-md-size.sh`, a locked restore, a Release build, unit then integration tests, pack, and a Betterleaks scan of the full history. |
+| `ci.yml` | The Orleans version guard, the version, release-check, and `AGENTS.md` size script tests, `scripts/check-agents-md-size.sh`, a locked restore, a Release build, unit then integration tests, pack, and a Betterleaks scan of the full history. The `Lint` job runs the deny-list check and its tests (see [Security → Deployment details](security.md#deployment-details)). |
 | `codeql.yml` | CodeQL for C#, failing on high or critical alerts. |
 | `dependency-review.yml` | `scripts/sync-keystone.sh --check` and its tests, a dependency snapshot, and a review against the licence allow-list, read from `.keystone/`. |
 | `conventional-commits.yml` | The PR title and every commit, with `scripts/check-commit-message.sh --strict`. |

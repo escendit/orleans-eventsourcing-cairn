@@ -112,6 +112,17 @@ pre-commit run betterleaks                                  # staged changes
 betterleaks git . --config .gitleaks.toml --redact          # full history, like CI
 ```
 
+### Deployment details
+
+The deny-list is the `DENY_LIST` Actions secret (see [Security → Deployment details](security.md#deployment-details)).
+Locally, keep a copy outside the repository:
+
+```sh
+scripts/check-deny-list.sh --list <file>                     # tracked files' content and paths
+scripts/check-deny-list.sh --list <file> --range main..HEAD  # and the messages of your commits
+scripts/tests/check-deny-list.test.sh                        # the checker's tests (no network)
+```
+
 ### Versions and releases
 
 ```sh

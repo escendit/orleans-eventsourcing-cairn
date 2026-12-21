@@ -20,7 +20,7 @@ Not every check blocks a merge. Each gate has one of these states:
 | Signed commits on `main` (`main` ruleset, see [Git → Signed commits](git.md#signed-commits)) | Enforced | — |
 | Analyzers, `TreatWarningsAsErrors`, NuGet audit, locked restore (the build) | Runs | The `ci.yml` job is a required check |
 | `ci.yml` (including the `AGENTS.md` size check), `codeql.yml`, `dependency-review.yml`, `conventional-commits.yml`, `agent-skills.yml`, `sonar.yml` (see [Build → CI](build.md#ci)) | Runs | Their jobs are required checks in the `main` ruleset (issue #6) |
-| A deny-list check that keeps deployment details out of the repository | Planned | It exists (issue #7) and is a required check |
+| The deny-list check that keeps deployment details out of the repository (`ci.yml` → `Lint`, see [Deployment details](#deployment-details)) | Runs | The `DENY_LIST` secret is set and `Lint` is a required check in the `main` ruleset |
 | Betterleaks and the commit message checker as local hooks (`.pre-commit-config.yaml`) | Runs locally | Never: local hooks are opt-in. CI is the gate |
 
 - The ruleset has no bypass actors. Don't ask for a bypass to get a change through.
@@ -45,6 +45,26 @@ Not every check blocks a merge. Each gate has one of these states:
   [`SECURITY.md`](../../SECURITY.md)). Removing it from history isn't enough, and needs a force-push, so it needs
   explicit approval.
 - Keep the Betterleaks version in `.pre-commit-config.yaml` the same as in CI.
+
+## Deployment details
+
+This repository never describes a particular deployment (see [`AGENTS.md`](../../AGENTS.md#project)). The `Lint` job
+in `ci.yml` runs `scripts/check-deny-list.sh`, which fails when a tracked file's content or path, or a commit message
+in the pull request, the merge group, or the push, contains a term from the deny-list. It runs on every pull request,
+in the merge queue, and on pushes to `main`, with no `paths` filter.
+
+- The deny-list is the `DENY_LIST` Actions secret, never a file in the repository, so the list doesn't publish what
+  it guards. It's a secret and not a variable because GitHub prints a step's environment in its log and masks only
+  secrets. One term per line; blank lines and lines starting with `#` are ignored; terms match as fixed strings,
+  ignoring case.
+- The checker never prints a term or a matching line, only the location (`path:line`, a path with each term replaced
+  by `[redacted]`, or a commit). Keep it that way: the logs are public.
+- An empty or missing list fails the check. A pull request from a fork gets no secrets, so its `Lint` job fails; a
+  maintainer reruns the change from a branch in this repository.
+- When the check fails, replace the term with a neutral name (`org-01`, `com.example.sales.order.placed.v1`,
+  `example.com`). A term in a commit message needs a reworded commit. Never weaken or remove a term to get green.
+- Maintainers change the list in the repository settings. To run the check locally, pass a list kept outside the
+  repository: `scripts/check-deny-list.sh --list <file>` (see [Commands](commands.md#deployment-details)).
 
 ## Rules for agents
 
