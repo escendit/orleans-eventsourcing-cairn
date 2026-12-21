@@ -371,6 +371,60 @@ public class PostgreSqlJournalStoreTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
+    /// Writers racing to append at the same version: exactly one wins, every other gets a conflict rather than an
+    /// exception, and the stream holds only the winner's events.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenConcurrentAppendsAtSameVersionWhenAppendingThenExactlyOneSucceeds()
+    {
+        const int Writers = 16;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_concurrent", cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        var store = services.GetRequiredService<IJournalStore>();
+        var writes = Enumerable.Range(0, Writers)
+            .Select(writer => (JournalEvent[])[CreateEvent((writer * 2) + 1), CreateEvent((writer * 2) + 2)])
+            .ToList();
+
+        var appended = await Task.WhenAll(writes.Select(events =>
+            Task.Run(() => store.AppendAsync(Order, 0, events, cancellationToken), cancellationToken)));
+        var read = await store.ReadAsync(Order, cancellationToken).ToListAsync(cancellationToken);
+
+        Assert.Single(appended, result => result);
+        var winner = writes[Array.IndexOf(appended, true)];
+        Assert.Equal([1, 2], read.Select(recorded => recorded.Version));
+        Assert.Equal(winner.Select(@event => @event.Id), read.Select(recorded => recorded.Event.Id));
+    }
+
+    /// <summary>
+    /// A read that stops before its last event gives its connection back: with a pool of one connection, the next
+    /// call still gets one.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenReadStoppedEarlyWhenCallingAgainThenConnectionIsReturnedToPool()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_read_stopped", cancellationToken);
+        var connectionString = new NpgsqlConnectionStringBuilder(database.ConnectionString)
+        {
+            MaxPoolSize = 1,
+            Timeout = 5,
+        };
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        await using var services = CreateServices(dataSource);
+        var store = services.GetRequiredService<IJournalStore>();
+        await store.AppendAsync(Order, 0, [CreateEvent(1), CreateEvent(2), CreateEvent(3)], cancellationToken);
+
+        var first = await store.ReadAsync(Order, cancellationToken).FirstAsync(cancellationToken);
+        var appended = await store.AppendAsync(Order, 3, [CreateEvent(4)], cancellationToken);
+
+        Assert.Equal(1, first.Version);
+        Assert.True(appended);
+    }
+
+    /// <summary>
     /// The silo's role, with only <c>SELECT</c> and <c>INSERT</c>, can append and read.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
