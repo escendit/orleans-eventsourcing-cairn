@@ -132,7 +132,10 @@ public sealed class JournalAggregateBuilder
         [CallerArgumentExpression(nameof(dataschema))] string? name = null)
     {
         CheckText(dataschema, name);
-        if (!Uri.TryCreate(dataschema, UriKind.Absolute, out _))
+
+        // On Unix, .NET reads a path such as "/schemas/x.json" as an implicit file URI, so the scheme must be written.
+        if (!Uri.TryCreate(dataschema, UriKind.Absolute, out var uri)
+            || !uri.OriginalString.StartsWith($"{uri.Scheme}:", StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException($"The dataschema '{dataschema}' must be an absolute URI.", name);
         }

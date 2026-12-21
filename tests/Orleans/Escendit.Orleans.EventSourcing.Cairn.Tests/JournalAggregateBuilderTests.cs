@@ -40,6 +40,7 @@ public class JournalAggregateBuilderTests
         string.Empty,
         " ",
         "schemas/sales/order/placed/v2.1.json",
+        "/schemas/sales/order/placed/v2.1.json",
         "https://example.com/schemas/sales/order/placed v2.1.json",
         "https://example.com/schemas/sales/order/placed/v2.1.json\0",
         "https://example.com/schemas/sales/order/placed/v2.1\uDC00.json",
