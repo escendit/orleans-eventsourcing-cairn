@@ -6,6 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
+using Escendit.Orleans.EventSourcing.Cairn.Tests.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
 using Xunit;
 
@@ -64,6 +65,33 @@ public class JournalAggregateChecksTests
         var problems = JournalAggregateChecks.Check([registration]);
 
         AssertSingleProblem(problems, "'sales order'", "empty or holds white space");
+    }
+
+    /// <summary>
+    /// An empty aggregate type is rejected, like one that holds white space.
+    /// </summary>
+    [Fact]
+    public void GivenAnEmptyAggregateTypeWhenCheckingThenReportsIt()
+    {
+        var registration = SalesOrderRegistrations.Build<EmptyAggregateGrain>(SalesOrderRegistration.Configure);
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        AssertSingleProblem(problems, typeof(EmptyAggregateGrain).FullName!, "the aggregate type '' is empty");
+    }
+
+    /// <summary>
+    /// When some of an assembly's types fail to load, the scan for events goes on with the ones that did, rather than
+    /// failing the silo for a type that may not even be an event.
+    /// </summary>
+    [Fact]
+    public void GivenAnAssemblyWithTypesThatFailToLoadWhenScanningThenReturnsTheOnesThatLoaded()
+    {
+        var assembly = new PartlyLoadableAssembly(typeof(WidgetCreated), typeof(WidgetRenamed));
+
+        var types = JournalAggregateChecks.LoadableTypes(assembly);
+
+        Assert.Equal([typeof(WidgetCreated), typeof(WidgetRenamed)], types);
     }
 
     /// <summary>

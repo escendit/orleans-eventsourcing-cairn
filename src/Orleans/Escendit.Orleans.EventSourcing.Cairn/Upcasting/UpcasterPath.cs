@@ -81,10 +81,7 @@ internal sealed record UpcasterPath(
 
     private static UpcasterPath WithTarget(List<UpcasterRegistration> steps, EventRegistration target)
     {
-        // The builder only accepts a type that parses.
-        var current = EventTypeName.TryParse(target.EventType, out var parsed)
-            ? parsed.Value
-            : throw new InvalidOperationException($"The type '{target.EventType}' doesn't end in a major.");
+        var current = target.TypeName;
         var major = current.Major - steps.Count;
         if (major >= 1)
         {

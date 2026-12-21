@@ -53,10 +53,7 @@ internal sealed class EventRegistry
         {
             writers.TryAdd(@event.ClrType, @event);
             readers.TryAdd(@event.EventType, new Reader(@event.Deserialize, []));
-            if (EventTypeName.TryParse(@event.EventType, out var name))
-            {
-                currentMajors.TryAdd(name.Value.Name, name.Value.Major);
-            }
+            currentMajors.TryAdd(@event.TypeName.Name, @event.TypeName.Major);
         }
 
         foreach (var path in UpcasterPath.Resolve(registration))

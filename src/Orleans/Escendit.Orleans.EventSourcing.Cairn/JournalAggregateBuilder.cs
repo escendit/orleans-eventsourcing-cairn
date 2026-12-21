@@ -65,11 +65,11 @@ public sealed class JournalAggregateBuilder
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentException.ThrowIfNullOrWhiteSpace(type);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataschema);
-        CheckType(type);
+        var typeName = ParseType(type);
         CheckDataSchema(dataschema);
         _events.Add(new EventRegistration(
             typeof(TEvent),
-            type,
+            typeName,
             dataschema,
             @event => JsonSerializer.SerializeToUtf8Bytes((TEvent)@event, typeInfo),
             data => JsonSerializer.Deserialize(data.Span, typeInfo)));
@@ -120,15 +120,14 @@ public sealed class JournalAggregateBuilder
     /// <returns>The registration.</returns>
     internal JournalAggregateRegistration Build() => new(_grainType, [.. _events], [.. _upcasters]);
 
-    private static void CheckType(string type, [CallerArgumentExpression(nameof(type))] string? name = null)
+    private static EventTypeName ParseType(string type, [CallerArgumentExpression(nameof(type))] string? name = null)
     {
         CheckText(type, name);
-        if (!EventTypeName.TryParse(type, out _))
-        {
-            throw new ArgumentException(
+        return EventTypeName.TryParse(type, out var parsed)
+            ? parsed.Value
+            : throw new ArgumentException(
                 $"The type '{type}' must end in '.v<major>', with a major from 1 and no leading zero, after a name.",
                 name);
-        }
     }
 
     private static void CheckDataSchema(

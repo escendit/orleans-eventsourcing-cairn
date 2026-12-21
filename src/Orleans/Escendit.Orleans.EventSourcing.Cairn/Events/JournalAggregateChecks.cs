@@ -83,6 +83,24 @@ internal static class JournalAggregateChecks
         return null;
     }
 
+    /// <summary>
+    /// Lists the types of an assembly that load. When some fail, such as one that needs a dependency that isn't
+    /// deployed, the others are still listed: a type that fails to load may not be an event at all.
+    /// </summary>
+    /// <param name="assembly">The assembly.</param>
+    /// <returns>Its types that load.</returns>
+    internal static IReadOnlyList<Type> LoadableTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            return [.. exception.Types.OfType<Type>()];
+        }
+    }
+
     private static string Describe(Type grainType) =>
         FindAggregateType(grainType) is { } aggregateType
             ? $"{grainType} (aggregate type '{aggregateType}')"
@@ -194,8 +212,7 @@ internal static class JournalAggregateChecks
     {
         foreach (var @event in registration.Events.DistinctBy(@event => @event.ClrType))
         {
-            var current = EventTypeName.TryParse(@event.EventType, out var parsed) ? parsed : null;
-            for (var older = current?.Previous; older is { } major; older = major.Previous)
+            for (var older = @event.TypeName.Previous; older is { } major; older = major.Previous)
             {
                 if (!paths.Any(path => path.StoredType == major && path.Target == @event))
                 {
@@ -253,24 +270,11 @@ internal static class JournalAggregateChecks
     }
 
     // The concrete types of an event base type in its own assembly, in name order.
-    private static IEnumerable<Type> ConcreteTypes(Type eventBase)
-    {
-        Type?[] types;
-        try
-        {
-            types = eventBase.Assembly.GetTypes();
-        }
-        catch (ReflectionTypeLoadException exception)
-        {
-            types = exception.Types;
-        }
-
-        return types
-            .OfType<Type>()
+    private static IEnumerable<Type> ConcreteTypes(Type eventBase) =>
+        LoadableTypes(eventBase.Assembly)
             .Where(type => type is { IsAbstract: false, IsInterface: false, ContainsGenericParameters: false })
             .Where(eventBase.IsAssignableFrom)
             .OrderBy(Name, StringComparer.Ordinal);
-    }
 
-    private static string Name(Type type) => type.FullName ?? type.Name;
+    private static string Name(Type type) => type.ToString();
 }
