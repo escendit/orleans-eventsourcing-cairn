@@ -134,7 +134,13 @@ internal static class JournalEventGuard
             _ => null,
         };
 
-    private static string? FindProblem(JournalEvent? @event) =>
+    /// <summary>
+    /// Finds what makes an event unstorable: a missing attribute, a time that wouldn't round-trip, or a text attribute
+    /// that breaks its rule.
+    /// </summary>
+    /// <param name="event">The event.</param>
+    /// <returns>The problem, as a phrase such as <c>has no Source</c>, or <see langword="null"/>.</returns>
+    public static string? FindProblem(JournalEvent? @event) =>
         @event switch
         {
             null => "is null",
