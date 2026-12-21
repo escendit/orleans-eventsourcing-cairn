@@ -4,10 +4,15 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
-using global::Orleans.EventSourcing;
 
 /// <summary>
 /// A journaled grain whose aggregate type is empty.
 /// </summary>
 [Aggregate("")]
-public sealed class EmptyAggregateGrain : JournaledGrain<SalesOrderState, SalesOrderEvent>;
+public sealed class EmptyAggregateGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>
+{
+    /// <inheritdoc />
+    protected override void Apply(SalesOrderState state, SalesOrderEvent domainEvent)
+    {
+    }
+}

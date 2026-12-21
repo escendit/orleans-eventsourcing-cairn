@@ -3,10 +3,14 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 
-using global::Orleans.EventSourcing;
-
 /// <summary>
 /// A journaled grain whose event base type is <see cref="IJournalEvent"/> itself, not a type of its own.
 /// </summary>
 [Aggregate("catalog.marker")]
-public sealed class MarkerEventGrain : JournaledGrain<WidgetState, IJournalEvent>;
+public sealed class MarkerEventGrain : JournaledAggregate<WidgetState, IJournalEvent>
+{
+    /// <inheritdoc />
+    protected override void Apply(WidgetState state, IJournalEvent domainEvent)
+    {
+    }
+}

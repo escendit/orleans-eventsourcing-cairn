@@ -3,7 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 
-using global::Orleans.EventSourcing;
+using global::Orleans;
 using global::Orleans.Providers;
 
 /// <summary>
@@ -11,13 +11,53 @@ using global::Orleans.Providers;
 /// </summary>
 [Aggregate(SalesOrderRegistration.AggregateType)]
 [LogConsistencyProvider(ProviderName = ProviderName)]
-public sealed class SalesOrderGrain : JournaledGrain<SalesOrderState, SalesOrderEvent>, ISalesOrderGrain
+public sealed class SalesOrderGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>, ISalesOrderGrain
 {
     /// <summary>
     /// The log-consistency provider name the grain uses.
     /// </summary>
     public const string ProviderName = "Journal";
 
+    /// <summary>
+    /// The message of the rejection when the order is placed already.
+    /// </summary>
+    public const string AlreadyPlaced = "The order is placed already.";
+
+    /// <summary>
+    /// The message of the rejection when the order isn't placed yet.
+    /// </summary>
+    public const string NotPlaced = "The order isn't placed yet.";
+
     /// <inheritdoc />
     public Task<bool> IsPlaced(CancellationToken cancellationToken) => Task.FromResult(State.Placed);
+
+    /// <inheritdoc />
+    public Task Place(decimal amount, string currency, CancellationToken cancellationToken) =>
+        Execute(state => state.Placed
+            ? throw new InvalidOperationException(AlreadyPlaced)
+            : [new OrderPlaced(amount, currency)]);
+
+    /// <inheritdoc />
+    public Task AddLine(string sku, int quantity, CancellationToken cancellationToken) =>
+        Execute(state => state.Placed
+            ? [new OrderLineAdded(sku, quantity)]
+            : throw new InvalidOperationException(NotPlaced));
+
+    /// <inheritdoc />
+    public Task<SalesOrderSnapshot> GetSnapshot(CancellationToken cancellationToken) =>
+        Task.FromResult(new SalesOrderSnapshot(Version, State.Placed, State.Amount, State.Currency, State.Quantity));
+
+    /// <inheritdoc />
+    public Task Deactivate(CancellationToken cancellationToken)
+    {
+        DeactivateOnIdle();
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    protected override void Apply(SalesOrderState state, SalesOrderEvent domainEvent)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        state.Apply(domainEvent);
+    }
 }

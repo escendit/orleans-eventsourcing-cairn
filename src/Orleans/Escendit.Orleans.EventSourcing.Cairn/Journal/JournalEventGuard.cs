@@ -17,16 +17,24 @@ internal static class JournalEventGuard
     /// </summary>
     public const int MaxKeyPartBytes = 256;
 
-    // What a text attribute may hold, beyond being storable.
-    private enum TextRule
+    /// <summary>
+    /// What a text attribute may hold, beyond being storable.
+    /// </summary>
+    public enum TextRule
     {
-        // Anything storable.
+        /// <summary>
+        /// Anything storable.
+        /// </summary>
         Any,
 
-        // No white space anywhere.
+        /// <summary>
+        /// No white space anywhere.
+        /// </summary>
         NoWhiteSpace,
 
-        // Not empty or only white space.
+        /// <summary>
+        /// Not empty or only white space.
+        /// </summary>
         NotBlank,
     }
 
@@ -101,7 +109,38 @@ internal static class JournalEventGuard
         }
     }
 
-    private static string? FindProblem(JournalEvent? @event) =>
+    /// <summary>
+    /// Finds what makes a key part (an organization or an aggregate id) unstorable: a lone surrogate, a NUL, more than
+    /// <see cref="MaxKeyPartBytes"/> bytes in UTF-8, or, unless allowed, a <c>/</c>.
+    /// </summary>
+    /// <param name="value">The key part.</param>
+    /// <param name="allowSlash">Whether the part may hold a <c>/</c>, as an aggregate id may.</param>
+    /// <returns>The problem, as a phrase such as <c>holds a NUL</c>, or <see langword="null"/>.</returns>
+    public static string? FindKeyPartProblem(string value, bool allowSlash) =>
+        FindTextProblem(value, allowSlash, MaxKeyPartBytes);
+
+    /// <summary>
+    /// Finds what makes a text attribute unstorable, or breaks its rule.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="rule">What it may hold, beyond being storable.</param>
+    /// <returns>The problem, as a phrase such as <c>holds white space</c>, or <see langword="null"/>.</returns>
+    public static string? FindTextAttributeProblem(string value, TextRule rule) =>
+        FindTextProblem(value, allowSlash: true, maxBytes: long.MaxValue) switch
+        {
+            { } problem => problem,
+            null when rule == TextRule.NoWhiteSpace && value.Any(char.IsWhiteSpace) => "holds white space",
+            null when rule == TextRule.NotBlank && string.IsNullOrWhiteSpace(value) => "is empty or only white space",
+            _ => null,
+        };
+
+    /// <summary>
+    /// Finds what makes an event unstorable: a missing attribute, a time that wouldn't round-trip, or a text attribute
+    /// that breaks its rule.
+    /// </summary>
+    /// <param name="event">The event.</param>
+    /// <returns>The problem, as a phrase such as <c>has no Source</c>, or <see langword="null"/>.</returns>
+    public static string? FindProblem(JournalEvent? @event) =>
         @event switch
         {
             null => "is null",
@@ -146,18 +185,6 @@ internal static class JournalEventGuard
 
         return null;
     }
-
-    private static string? FindTextAttributeProblem(string value, TextRule rule) =>
-        FindTextProblem(value, allowSlash: true, maxBytes: long.MaxValue) switch
-        {
-            { } problem => problem,
-            null when rule == TextRule.NoWhiteSpace && value.Any(char.IsWhiteSpace) => "holds white space",
-            null when rule == TextRule.NotBlank && string.IsNullOrWhiteSpace(value) => "is empty or only white space",
-            _ => null,
-        };
-
-    private static string? FindKeyPartProblem(string value, bool allowSlash) =>
-        FindTextProblem(value, allowSlash, MaxKeyPartBytes);
 
     // Walks the text by Unicode scalar value: a lone surrogate has no UTF-8 form, and PostgreSQL's text can't hold
     // a NUL. Any other character, in any script, is allowed.

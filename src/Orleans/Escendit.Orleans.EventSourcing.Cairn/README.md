@@ -28,8 +28,18 @@ public sealed record OrderPlacedV1([property: JsonPropertyName("amount")] decima
 public sealed partial class OrderJson : JsonSerializerContext;
 
 [Aggregate("sales.order")]
-public sealed class OrderGrain : JournaledGrain<OrderState, OrderEvent> { /* … */ }
+[LogConsistencyProvider(ProviderName = "Journal")]
+public sealed class OrderGrain : JournaledAggregate<OrderState, OrderEvent>, IOrderGrain
+{
+    public Task Place(PlaceOrder command) =>
+        Execute(state => state.Placed ? throw new OrderAlreadyPlacedException() : [new OrderPlaced(command.Amount, command.Currency)]);
 
+    protected override void Apply(OrderState state, OrderEvent domainEvent) { /* pure */ }
+}
+
+silo.AddCustomStorageBasedLogConsistencyProvider("Journal");
+silo.AddEventJournal(options => options.Source = "/sales/order-service");
+silo.Services.AddCairnPostgreSqlJournal();
 silo.Services.AddJournalAggregate<OrderGrain>(a => a
     .Event(OrderJson.Default.OrderPlaced,
            type: "com.example.sales.order.placed.v2",
@@ -39,6 +49,33 @@ silo.Services.AddJournalAggregate<OrderGrain>(a => a
 
 Each major is a standalone type; only the upcasters chain them, one major per step. The registrations are checked
 when the silo starts, and a problem stops it.
+
+## Aggregates
+
+- **Keys** are `<organization>/<aggregate-id>`, such as `org-01/order-0001`. A key without an organization fails the
+  activation. The organization holds no `/`; the aggregate id may.
+- **Commands** run with `Execute`. The decision is pure: it returns the events to raise, or throws to reject the
+  command. Events are raised conditionally. When another writer appended first, the state is reloaded and the
+  decision runs again on it, up to `EventJournalOptions.MaxExecuteAttempts` times (3 by default); then the command
+  throws `AggregateConflictException`.
+- **`Apply`** folds an event into the state. It's pure, and never throws for an event that was raised.
+- **Metadata** is created once, when an event is raised: its id (a UUIDv7, from `IJournalEventIdGenerator`), the time
+  (from the silo's `TimeProvider`, in UTC microseconds), and, from `RequestContext`, the actor, the correlation and
+  causation ids, and the trace context. The actor is required: set it with `JournalRequestContext.SetActor` before
+  calling the grain, or the command is rejected. Orleans' activity propagation sets the trace context, which is
+  optional: a value that can't be stored is dropped, and the command still runs.
+- **Reading** upcasts every stored event and folds it with `Apply`. Orleans retries a failed read without end, so an
+  event that can't be read (an unknown type, or an upcaster that throws) keeps the aggregate from activating; the
+  startup checks catch most such causes before the silo starts. Events are checked before they're raised for the
+  same reason: a command whose event can't be stored fails instead.
+- **`AddEventJournal`** registers the options (`Source`, the CloudEvent source of the silo's events, is required),
+  and the system clock and UUIDv7 ids unless you registered your own.
+
+## Under LogStorage
+
+The same grain runs when the provider is `LogStorage`: Orleans then keeps the whole log in grain storage and never
+calls the journal. So upcasters don't run, the database isn't checked, and a long log gets slow to load. The events
+must also be readable by the grain storage's serializer, which is JSON by default.
 
 ## JSON for stored events
 

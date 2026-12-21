@@ -3,10 +3,14 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 
-using global::Orleans.EventSourcing;
-
 /// <summary>
 /// The <c>catalog.lamp</c> aggregate: one event with three majors, chained by two upcasters.
 /// </summary>
 [Aggregate("catalog.lamp")]
-public sealed class LampGrain : JournaledGrain<WidgetState, LampEvent>;
+public sealed class LampGrain : JournaledAggregate<WidgetState, LampEvent>
+{
+    /// <inheritdoc />
+    protected override void Apply(WidgetState state, LampEvent domainEvent)
+    {
+    }
+}

@@ -22,8 +22,8 @@ public static class JournalAggregateServiceCollectionExtensions
     /// <remarks>
     /// <para>
     /// The grain names its aggregate type with <see cref="AggregateAttribute"/>, and derives from
-    /// <c>JournaledGrain&lt;TState, TEvent&gt;</c> with an event base type of its own that implements
-    /// <see cref="IJournalEvent"/>.
+    /// <see cref="JournaledAggregate{TState, TEvent}"/> with an event base type of its own. Register what the silo's
+    /// aggregates share with <c>AddEventJournal</c> on the silo builder.
     /// </para>
     /// <para>
     /// The registrations of every grain are checked together when the silo starts: every event type registered, a
