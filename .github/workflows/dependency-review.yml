@@ -1,0 +1,124 @@
+name: Dependency review
+
+# Ported from escendit/orleans-streaming-nats (.github/workflows/dependency-review.yml @ 79a853a). Here the licence
+# allow-list isn't copied into this file: it's read from the vendored keystone list (.keystone/licenses/allow-list.txt,
+# see "Licences" in docs/agents/dependencies.md), after checking that .keystone/ hasn't drifted from keystone.lock.json.
+#
+# The static dependency graph cannot resolve NuGet central package management (versions show as ">= 0") and
+# has no transitive packages, so the review would see neither vulnerabilities nor licenses. The submit job
+# restores the solution and submits the resolved graph (project.assets.json) for the commit: on main it is the
+# base snapshot, on a pull request it is the head snapshot that the review compares against it.
+#
+# No `paths` filter on purpose: a required check that is skipped by a path filter stays pending forever. In the merge
+# queue the review reports success without running: the queue only merges pull requests it already passed on.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI: true
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  licences:
+    name: Licence allow-list
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      allow-licenses: ${{ steps.list.outputs.allow-licenses }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the keystone sync script
+        run: scripts/tests/sync-keystone.test.sh
+
+      - name: Check .keystone/ matches keystone.lock.json
+        run: scripts/sync-keystone.sh --check
+
+      # "any" licences are allowed for every dependency. "unmodified" licences are allowed for dependencies used
+      # unmodified, which every NuGet package is: it's referenced as published, never patched. "data" licences name
+      # npm and crate packages, and no NuGet package, so they're left out.
+      - name: Read the allow-list
+        id: list
+        run: |
+          bash .keystone/scripts/check-license-list.sh
+          allow="$(bash .keystone/scripts/check-license-list.sh --list \
+            | awk '$1 == "any" || $1 == "unmodified" { print $2 }' | paste -sd, -)"
+          if [ -z "$allow" ]; then
+            echo "::error::The licence allow-list is empty."
+            exit 1
+          fi
+          echo "Allowed licences: $allow"
+          echo "allow-licenses=$allow" >> "$GITHUB_OUTPUT"
+
+  submit:
+    name: Submit dependency snapshot
+    if: ${{ github.event_name != 'merge_group' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # The dependency submission API requires contents: write.
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On pull requests, snapshot the head commit (what dependency review looks up), not the merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Submit NuGet dependencies
+        uses: advanced-security/component-detection-dependency-submission-action@9887d3a4295305f4e7b03a1cfdb2099d44cadf52 # v0.2.1
+        with:
+          detectorsCategories: NuGet
+          fail-on-empty: true
+          snapshot-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+          snapshot-ref: ${{ github.event_name == 'pull_request' && format('refs/heads/{0}', github.head_ref) || github.ref }}
+
+  review:
+    name: Review dependencies
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: [licences, submit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Dependency review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          # Fail on any newly introduced dependency with a known vulnerability.
+          fail-on-severity: low
+          allow-licenses: ${{ needs.licences.outputs.allow-licenses }}
+          # The allow-list applies to code: the packages, their tests, and what they reference or ship. CI and build
+          # tools that run unaltered and aren't part of the software are exempt, one by one (see "Licences" in
+          # docs/agents/dependencies.md).
+          # - SonarSource/sonarqube-auth-action (LGPL-3.0): OIDC sign-in for the SonarQube Cloud analysis (sonar.yml).
+          allow-dependencies-licenses: pkg:githubactions/SonarSource/sonarqube-auth-action
+          # Wait for the snapshot from the submit job before comparing.
+          retry-on-snapshot-warnings: true
+          retry-on-snapshot-warnings-timeout: 120

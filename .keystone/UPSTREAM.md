@@ -12,8 +12,8 @@ Change a file in keystone first, then bump the pin here. Run the vendored script
 |---|---|
 | Repository | https://github.com/escendit/keystone |
 | Branch | `main` |
-| Commit | `b74aa5d2fc083e9091c7e56e2d04bd6a64fee801` |
-| Source | https://github.com/escendit/keystone/tree/b74aa5d2fc083e9091c7e56e2d04bd6a64fee801 |
+| Commit | `1aceedb839031f886a7743fc8626a07fc3a76254` |
+| Source | https://github.com/escendit/keystone/tree/1aceedb839031f886a7743fc8626a07fc3a76254 |
 | License | Apache-2.0, in `LICENSE` |
 
 ## Files

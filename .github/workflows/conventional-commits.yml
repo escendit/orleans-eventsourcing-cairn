@@ -1,0 +1,146 @@
+name: Conventional commits
+
+# Checks the PR title and every commit in the PR against the Conventional
+# Commits rules in docs/agents/git.md -> Commit messages, using
+# scripts/check-commit-message.sh. Ported from escendit/orleans-streaming-nats
+# (.github/workflows/conventional-commits.yml @ 79a853a).
+#
+# No `paths` filter on purpose: these are required checks, and a required
+# check that is skipped by a path filter stays pending forever. On merge_group
+# the jobs report success without checking, because there is no PR title.
+on:
+  pull_request:
+    # `edited` re-runs the checks when the PR title changes.
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+
+permissions:
+  contents: read
+
+env:
+  # Renovate writes its own PR titles and commit messages, so a PR opened by
+  # Renovate is exempt from the 72-character header limit, for its title and
+  # all of its commits, and only from that (docs/agents/git.md -> Commit messages).
+  # The exemption depends on the PR author, which GitHub sets and nobody can
+  # fake. It never depends on the message text or the commit author, which is
+  # taken from a commit email anyone can set. A login ending in [bot] belongs
+  # to a GitHub App; renovate[bot] is the hosted Mend Renovate app that runs on
+  # every Escendit repository. A self-hosted Renovate uses its own account, so
+  # change the login here.
+  RENOVATE_LOGIN: renovate[bot]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check PR title
+        if: github.event_name == 'pull_request'
+        env:
+          # Passed through the environment, never interpolated into the script,
+          # so a crafted title can't inject shell commands.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          args=(--strict)
+          if [ "$PR_AUTHOR" = "$RENOVATE_LOGIN" ]; then
+            echo "PR opened by $RENOVATE_LOGIN: skipping the header length limit"
+            args+=(--no-length-limit)
+          fi
+          scripts/check-commit-message.sh "${args[@]}" --title "$PR_TITLE"
+
+  commits:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check every commit in the PR
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          args=(--strict)
+          note=""
+          if [ "$PR_AUTHOR" = "$RENOVATE_LOGIN" ]; then
+            echo "PR opened by $RENOVATE_LOGIN: skipping the header length limit"
+            args+=(--no-length-limit)
+            note=" (no length limit)"
+          fi
+
+          commits="$RUNNER_TEMP/commits.json"
+          # Fetch first so an API failure fails the step (bash -e) instead of
+          # being read as "no commits".
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits" \
+            | jq -s 'add // []' > "$commits"
+          count="$(jq 'length' "$commits")"
+          # The API lists at most 250 commits per PR; don't pass silently beyond that.
+          if [ "$count" -ge 250 ]; then
+            echo "::error::The PR has 250 or more commits; the API can't list them all. Split or squash the PR."
+            exit 1
+          fi
+
+          msg="$RUNNER_TEMP/message.txt"
+          bad=0
+          for i in $(seq 0 $((count - 1))); do
+            sha="$(jq -r --argjson i "$i" '.[$i].sha' "$commits")"
+            parents="$(jq -r --argjson i "$i" '.[$i].parents | length' "$commits")"
+            if [ "$parents" -gt 1 ]; then
+              echo "skip ${sha:0:12} (merge commit)"
+              continue
+            fi
+            jq -r --argjson i "$i" '.[$i].commit.message' "$commits" > "$msg"
+            if scripts/check-commit-message.sh "${args[@]}" "$msg"; then
+              echo "ok   ${sha:0:12}$note"
+            else
+              bad=$((bad + 1))
+              header="$(head -n 1 "$msg")"
+              echo "::error::Commit ${sha:0:12} does not follow Conventional Commits: $header"
+              printf -- "- \`%s\` %s\n" "${sha:0:12}" "$header" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+          if [ "$bad" -gt 0 ]; then
+            {
+              echo
+              echo "$bad of $count commits don't follow Conventional Commits."
+              echo "Reword them (\`git rebase -i\`) as described in docs/agents/git.md -> Commit messages."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+  checker-tests:
+    name: Checker tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test checker
+        if: github.event_name == 'pull_request'
+        run: scripts/tests/check-commit-message.test.sh

@@ -1,0 +1,136 @@
+name: SonarQube Cloud
+
+# CI-based analysis with code coverage (see "CI" in docs/agents/build.md and "Coverage" in docs/agents/commands.md).
+# Ported from escendit/orleans-streaming-nats (.github/workflows/sonar.yml @ 79a853a).
+# Automatic analysis in SonarQube Cloud must stay off: it can't import coverage, and a scanner run fails while it's on.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI: true
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  analyze:
+    name: SonarQube Cloud analysis
+    # Secretless analysis: SonarQube Cloud trusts this repository's GitHub OIDC token and returns a short-lived,
+    # project-scoped token. GitHub doesn't grant id-token: write to pull requests from forks, so they aren't analysed.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
+    # ubuntu-latest ships with Docker, which the integration tests use for their PostgreSQL server.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # Lets the job request a GitHub OIDC identity token
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, so SonarQube Cloud can tell new code from old code and attribute it with blame.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The scanner runs on Java.
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # dotnet-sonarscanner is pinned in .config/dotnet-tools.json.
+      - name: Restore tools
+        run: dotnet tool restore
+
+      # The token lives 30 minutes by default, so begin and end each get a fresh one. export-env: false keeps it out of
+      # the environment of the other steps; only begin and end see it.
+      - name: Authenticate for begin
+        id: auth-begin
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          export-env: false
+
+      - name: Begin analysis
+        env:
+          SONAR_TOKEN: ${{ steps.auth-begin.outputs.sonar-token }}
+          SONAR_ORGANIZATION: ${{ steps.auth-begin.outputs.organization }}
+          SONAR_PROJECT_KEY: ${{ steps.auth-begin.outputs.project-key }}
+          RESULTS: ${{ runner.temp }}/test-results
+        run: >-
+          dotnet tool run dotnet-sonarscanner begin
+          /k:"$SONAR_PROJECT_KEY"
+          /o:"$SONAR_ORGANIZATION"
+          /d:sonar.host.url=https://sonarcloud.io
+          /d:sonar.token="$SONAR_TOKEN"
+          /d:sonar.cs.opencover.reportsPaths="$RESULTS/**/*.opencover.*xml"
+          /d:sonar.cs.vstest.reportsPaths="$RESULTS/**/*.trx"
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Build
+        run: dotnet build -c Release --no-restore
+
+      # Coverage covers the three packages only: test assemblies, third-party assemblies, and generated code
+      # (Orleans and System.Text.Json source generation mark it with GeneratedCodeAttribute) are excluded.
+      - name: Unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit"
+          --report-xunit-trx
+          --coverlet
+          --coverlet-output-format opencover
+          --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude-by-attribute GeneratedCodeAttribute
+
+      - name: Integration tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/integration"
+          --report-xunit-trx
+          --coverlet
+          --coverlet-output-format opencover
+          --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude-by-attribute GeneratedCodeAttribute
+
+      # Runs only when the build and every test passed, so a failed run never publishes partial coverage.
+      - name: Authenticate for end
+        id: auth-end
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          export-env: false
+
+      - name: End analysis
+        env:
+          SONAR_TOKEN: ${{ steps.auth-end.outputs.sonar-token }}
+        run: dotnet tool run dotnet-sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+
+      - name: Upload coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/test-results/**/*.opencover.*xml
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,165 @@
+name: CI
+
+# Build, test, and pack the three packages, and scan the full history for secrets (see "CI" in
+# docs/agents/build.md). Ported from escendit/orleans-streaming-nats (.github/workflows/ci.yml), with the
+# AGENTS.md size check added and merge_group added for the merge queue.
+#
+# No `paths` filter on purpose: a required check that is skipped by a path filter stays pending forever.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI: true
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build:
+    name: Build, test, pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Guard Orleans package versions
+        shell: python
+        run: |
+          import pathlib, sys
+          import xml.etree.ElementTree as ET
+
+          # Every Microsoft.Orleans.* PackageVersion must use $(OrleansVersion), and no project may
+          # override it (VersionOverride, or Version on a PackageReference).
+          expected = "$(OrleansVersion)"
+          errors = []
+          checked = 0
+          files = [p for p in pathlib.Path(".").rglob("*")
+                   if p.suffix in {".props", ".targets", ".csproj"} and not {"bin", "obj", ".git"} & set(p.parts)]
+          for path in files:
+              for element in ET.parse(path).iter():
+                  tag = element.tag.rsplit("}", 1)[-1]
+                  include = element.get("Include") or element.get("Update") or ""
+                  if not include.startswith("Microsoft.Orleans."):
+                      continue
+                  if tag == "PackageVersion":
+                      checked += 1
+                      version = element.get("Version")
+                      if version is None:
+                          child = next((c for c in element if c.tag.rsplit("}", 1)[-1] == "Version"), None)
+                          version = None if child is None else (child.text or "").strip()
+                      if version != expected:
+                          errors.append(f"{path}: PackageVersion {include} uses Version={version!r}, expected {expected!r}")
+                  elif tag == "PackageReference":
+                      for attribute in ("Version", "VersionOverride"):
+                          if element.get(attribute) is not None:
+                              errors.append(f"{path}: PackageReference {include} must not set {attribute}")
+
+          for error in errors:
+              print(f"::error::{error}")
+          if errors:
+              sys.exit(1)
+          print(f"OK: {checked} Microsoft.Orleans.* PackageVersion entries use {expected}.")
+
+      # The package version is the Orleans version, plus a revision only for the Orleans version it was cut for.
+      - name: Package version tests
+        run: scripts/tests/package-version.test.sh
+
+      # The tag, version, and draft checks of the release workflows (release.yml, release-drafter.yml).
+      - name: Release check tests
+        run: scripts/tests/release-check.test.sh
+
+      - name: AGENTS.md size check tests
+        run: scripts/tests/check-agents-md-size.test.sh
+
+      - name: Check the AGENTS.md size
+        run: scripts/check-agents-md-size.sh
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Build
+        run: dotnet build -c Release --no-restore
+
+      - name: Unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit"
+          --report-xunit-trx
+
+      # ubuntu-latest ships with Docker, which the integration tests use for their PostgreSQL server.
+      - name: Integration tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/integration"
+          --report-xunit-trx
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/test-results
+          if-no-files-found: warn
+
+      - name: Pack
+        run: dotnet pack -c Release --no-build -o artifacts
+
+      - name: Upload packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: artifacts/*.*nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Keep the version the same as in .pre-commit-config.yaml.
+      BETTERLEAKS_VERSION: 2.0.3
+      BETTERLEAKS_SHA256: 08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Betterleaks
+        run: |
+          archive="betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/$archive"
+          echo "${BETTERLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/betterleaks"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/betterleaks" betterleaks
+          echo "$RUNNER_TEMP/betterleaks" >> "$GITHUB_PATH"
+
+      - name: Scan git history
+        run: betterleaks git . --config .gitleaks.toml --redact --no-banner

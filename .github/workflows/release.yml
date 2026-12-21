@@ -1,0 +1,312 @@
+name: Release
+
+# Publishes the three Cairn packages to nuget.org when a maintainer publishes a GitHub release by hand (see "Releasing"
+# in docs/agents/build.md). Nothing here runs on a push or a schedule. Ported from escendit/orleans-streaming-nats
+# (.github/workflows/release.yml @ 79a853a), for three packages that share one version.
+#
+# The file name, release.yml, and the environment, nuget, are registered in the nuget.org trusted publishing policy.
+# Renaming either one breaks publishing. No NuGet API key is stored anywhere: the publish job exchanges its GitHub OIDC
+# token for a short-lived key.
+#
+# verify -> build -> attach -> publish. The packages are built once, and the attested files are the files that are
+# attached to the release and pushed. Each job gets only the permissions it needs.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CI: true
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  # The three packages share one version (docs/agents/build.md -> Versioning), so one project gives it.
+  PROJECT: src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj
+  # Space-separated. Each one is src/Orleans/<id>/<id>.csproj.
+  PACKAGE_IDS: >-
+    Escendit.Orleans.EventSourcing.Cairn
+    Escendit.Orleans.EventSourcing.Cairn.PostgreSQL
+    Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations
+
+defaults:
+  run:
+    # bash -eo pipefail: a failed command in a pipeline fails the step.
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      suffix: ${{ steps.version.outputs.suffix }}
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      # A release event checks out the tagged commit. The full history has origin/main for the ancestry check.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Check that the tag is on main
+        run: scripts/release-check.sh on-main "$TAG" origin/main
+
+      # The tag is v$(PackageVersion), or v$(PackageVersion)-rc.N for a release marked as a pre-release. Building each
+      # package with the suffix must give exactly the tagged version.
+      - name: Check the tag against the package version
+        id: version
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          base="$(dotnet msbuild "$PROJECT" -nologo -getProperty:PackageVersion)"
+          suffix="$(scripts/release-check.sh tag "$TAG" "$base" "$PRERELEASE")"
+          for id in $PACKAGE_IDS; do
+            project="src/Orleans/$id/$id.csproj"
+            version="$(dotnet msbuild "$project" -nologo -getProperty:PackageVersion "-p:VersionSuffix=$suffix")"
+            if [[ "v$version" != "$TAG" ]]; then
+              echo "::error::building $id for tag $TAG gives version $version"
+              exit 1
+            fi
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          echo "Releasing $version: $PACKAGE_IDS" >> "$GITHUB_STEP_SUMMARY"
+
+      # The flat container index lists every version of a package; 404 means the package isn't on nuget.org yet.
+      - name: Check that the version isn't on nuget.org
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          index="$RUNNER_TEMP/index.json"
+          for id in $PACKAGE_IDS; do
+            url="https://api.nuget.org/v3-flatcontainer/${id,,}/index.json"
+            status="$(curl -sS --proto '=https' --tlsv1.2 --retry 3 -o "$index" -w '%{http_code}' "$url")"
+            case "$status" in
+              200) scripts/release-check.sh unpublished "$VERSION" < "$index" ;;
+              404) scripts/release-check.sh unpublished "$VERSION" < /dev/null ;;
+              *)
+                echo "::error::$url returned HTTP $status"
+                exit 1
+                ;;
+            esac
+          done
+
+  build:
+    name: Build, test, pack
+    needs: verify
+    # ubuntu-latest ships with Docker, which the integration tests use for their PostgreSQL server.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # Signs the attestations with a Sigstore certificate for the workflow's OIDC identity
+      attestations: write # Stores the attestations in the repository
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      SUFFIX: ${{ needs.verify.outputs.suffix }}
+      CAIRN: Escendit.Orleans.EventSourcing.Cairn
+      POSTGRESQL: Escendit.Orleans.EventSourcing.Cairn.PostgreSQL
+      MIGRATIONS: Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The CycloneDX tool is pinned in .config/dotnet-tools.json.
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Build
+        run: dotnet build -c Release --no-restore "-p:VersionSuffix=$SUFFIX"
+
+      - name: Unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit"
+          --report-xunit-trx
+
+      - name: Integration tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/integration"
+          --report-xunit-trx
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/test-results
+          if-no-files-found: warn
+
+      # Exactly the three packages and their symbol packages, nothing else.
+      - name: Pack
+        run: |
+          dotnet pack -c Release --no-build -o "$RUNNER_TEMP/release" "-p:VersionSuffix=$SUFFIX"
+          expected=()
+          for id in $PACKAGE_IDS; do
+            expected+=("$id.$VERSION.nupkg" "$id.$VERSION.snupkg")
+          done
+          for file in "${expected[@]}"; do
+            [[ -f "$RUNNER_TEMP/release/$file" ]] || { echo "::error::pack didn't produce $file"; exit 1; }
+          done
+          actual="$(find "$RUNNER_TEMP/release" -maxdepth 1 -type f | wc -l)"
+          if [[ "$actual" -ne "${#expected[@]}" ]]; then
+            echo "::error::pack produced $actual files, expected ${#expected[@]}"
+            ls -1 "$RUNNER_TEMP/release"
+            exit 1
+          fi
+
+      # A CycloneDX JSON SBOM of each package's restored NuGet graph, one per package: the solution would add the test
+      # dependencies. Development-only packages (analyzers, build tools) are listed with scope "excluded".
+      - name: Generate the SBOMs
+        run: |
+          for id in $PACKAGE_IDS; do
+            dotnet tool run dotnet-CycloneDX -- \
+              "src/Orleans/$id/$id.csproj" \
+              --output "$RUNNER_TEMP/release" \
+              --filename "$id.$VERSION.cdx.json" \
+              --output-format Json \
+              --disable-package-restore \
+              --set-name "$id" \
+              --set-version "$VERSION" \
+              --set-type Library
+          done
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release/*.${{ env.VERSION }}.nupkg
+            ${{ runner.temp }}/release/*.${{ env.VERSION }}.snupkg
+            ${{ runner.temp }}/release/*.${{ env.VERSION }}.cdx.json
+
+      # One SBOM attestation per package: each binds one package to its own SBOM.
+      - name: Attest the SBOM of ${{ env.CAIRN }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/${{ env.CAIRN }}.${{ env.VERSION }}.nupkg
+          sbom-path: ${{ runner.temp }}/release/${{ env.CAIRN }}.${{ env.VERSION }}.cdx.json
+
+      - name: Attest the SBOM of ${{ env.POSTGRESQL }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/${{ env.POSTGRESQL }}.${{ env.VERSION }}.nupkg
+          sbom-path: ${{ runner.temp }}/release/${{ env.POSTGRESQL }}.${{ env.VERSION }}.cdx.json
+
+      - name: Attest the SBOM of ${{ env.MIGRATIONS }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/${{ env.MIGRATIONS }}.${{ env.VERSION }}.nupkg
+          sbom-path: ${{ runner.temp }}/release/${{ env.MIGRATIONS }}.${{ env.VERSION }}.cdx.json
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/*.${{ env.VERSION }}.*
+          if-no-files-found: error
+          retention-days: 7
+
+  # The packages are attached too: nuget.org adds its repository signature to the package it serves, which changes its
+  # digest, so the attestations verify against the packages attached here.
+  attach:
+    name: Attach to release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Uploads the release assets
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - name: Upload the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY"
+
+  publish:
+    name: Publish to nuget.org
+    needs: [verify, attach]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Registered in the nuget.org trusted publishing policy, together with the file name of this workflow.
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write # Exchanges the GitHub OIDC token for a short-lived nuget.org API key
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      # Only global.json, for the SDK version.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Download the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - name: Log in to nuget.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      # The .snupkg next to each package is pushed to the nuget.org symbol server with it. No --skip-duplicate: verify
+      # checked that the version is new, so a duplicate fails the release. The packages are pushed in dependency
+      # order (PACKAGE_IDS), so a package never lands before one it depends on.
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          for id in $PACKAGE_IDS; do
+            dotnet nuget push "$RUNNER_TEMP/release/$id.$VERSION.nupkg" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json
+          done

@@ -1,0 +1,69 @@
+# Release Drafter configuration (.github/workflows/release-drafter.yml).
+#
+# The version is never resolved here: the package version is the Orleans version
+# (docs/agents/build.md -> Versioning), so the workflow passes version, tag, and name. The
+# templates below are only a fallback.
+#
+# Changes are sorted by their Conventional Commit PR title (docs/agents/git.md, "Commit
+# messages"), not by labels. The only label is the opt-out skip-changelog.
+# Every changelog category is exclusive, so each change is listed once, in the
+# first category that matches.
+name-template: 'v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) $CHANGE_AUTHORS'
+change-title-escapes: '\<*_&'
+no-changes-template: '- No changes'
+categories:
+  - type: pre-exclude
+    when:
+      label: 'skip-changelog'
+  - title: '💥 Breaking changes'
+    exclusive: true
+    when:
+      conventional:
+        breaking: true
+  # Renovate's chore(deps) and fix(deps) PRs, before the fix and chore categories.
+  - title: '⬆️ Dependencies'
+    exclusive: true
+    collapse-after: 3
+    when:
+      conventional:
+        scope: 'deps'
+  - title: '🚀 Features'
+    exclusive: true
+    when:
+      conventional:
+        type: 'feat'
+  - title: '🐛 Bug fixes'
+    exclusive: true
+    when:
+      conventional:
+        type: 'fix'
+  - title: '⚡ Performance'
+    exclusive: true
+    when:
+      conventional:
+        type: 'perf'
+  - title: '📝 Documentation'
+    exclusive: true
+    when:
+      conventional:
+        type: 'docs'
+  - title: '🧰 Maintenance'
+    exclusive: true
+    collapse-after: 5
+    when:
+      conventional:
+        types: ['build', 'ci', 'chore', 'refactor', 'style', 'test', 'revert']
+  # Receives every change that no category above matched.
+  - title: 'Other changes'
+# Release Drafter puts the header input straight in front of the template,
+# with no separator, and the action trims the header's trailing newlines. The
+# two leading blank lines (a block scalar keeps them) keep the header ("Built
+# against Microsoft Orleans ...") apart from the changes.
+template: |
+
+
+  $CHANGES
+
+  **Contributors:** $CONTRIBUTORS
