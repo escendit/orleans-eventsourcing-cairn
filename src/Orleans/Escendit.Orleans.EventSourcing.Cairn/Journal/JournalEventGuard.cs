@@ -1,0 +1,202 @@
+﻿// Licensed to the Escendit GmbH under one or more agreements.
+// The Escendit GmbH licenses this file to you under the Apache License 2.0.
+
+namespace Escendit.Orleans.EventSourcing.Cairn.Journal;
+
+using System.Buffers;
+using System.Text;
+
+/// <summary>
+/// Checks the arguments of a journal store at its boundary, so that what is stored round-trips unchanged.
+/// </summary>
+internal static class JournalEventGuard
+{
+    /// <summary>
+    /// The most UTF-8 bytes an organization or an aggregate id may take, so that the journal's primary key index can
+    /// always hold its row.
+    /// </summary>
+    public const int MaxKeyPartBytes = 256;
+
+    // What a text attribute may hold, beyond being storable.
+    private enum TextRule
+    {
+        // Anything storable.
+        Any,
+
+        // No white space anywhere.
+        NoWhiteSpace,
+
+        // Not empty or only white space.
+        NotBlank,
+    }
+
+    /// <summary>
+    /// Checks a stream: the aggregate type is set, and the organization and aggregate id are valid key parts (see
+    /// <see cref="CheckOrganization"/>; an aggregate id may hold <c>/</c>).
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <exception cref="ArgumentException">A part of the stream is invalid.</exception>
+    public static void CheckStream(JournalStreamId stream)
+    {
+        if (string.IsNullOrWhiteSpace(stream.AggregateType)
+            || string.IsNullOrWhiteSpace(stream.Organization)
+            || string.IsNullOrWhiteSpace(stream.AggregateId))
+        {
+            throw new ArgumentException(
+                "The stream's aggregate type, organization, and aggregate id must all be set.",
+                nameof(stream));
+        }
+
+        if (FindKeyPartProblem(stream.Organization, allowSlash: false) is { } organizationProblem)
+        {
+            throw new ArgumentException($"The stream's organization {organizationProblem}.", nameof(stream));
+        }
+
+        if (FindKeyPartProblem(stream.AggregateId, allowSlash: true) is { } aggregateIdProblem)
+        {
+            throw new ArgumentException($"The stream's aggregate id {aggregateIdProblem}.", nameof(stream));
+        }
+    }
+
+    /// <summary>
+    /// Checks an organization: it's set, it's text with a UTF-8 form (any script, no lone surrogate) of at most
+    /// <see cref="MaxKeyPartBytes"/> bytes, and it holds no NUL and no <c>/</c>, which separates it from the aggregate
+    /// id in the grain key.
+    /// </summary>
+    /// <param name="organization">The organization.</param>
+    /// <exception cref="ArgumentException"><paramref name="organization"/> is invalid.</exception>
+    public static void CheckOrganization(string organization)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(organization);
+        if (FindKeyPartProblem(organization, allowSlash: false) is { } problem)
+        {
+            throw new ArgumentException($"The organization {problem}.", nameof(organization));
+        }
+    }
+
+    /// <summary>
+    /// Checks an append: the stream, the expected version, and every event.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="expectedVersion">The aggregate's current version.</param>
+    /// <param name="events">The events.</param>
+    /// <exception cref="ArgumentException">An argument is invalid.</exception>
+    public static void CheckAppend(JournalStreamId stream, int expectedVersion, IReadOnlyList<JournalEvent> events)
+    {
+        CheckStream(stream);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentOutOfRangeException.ThrowIfNegative(expectedVersion);
+        if (events.Count == 0)
+        {
+            throw new ArgumentException("An append needs at least one event.", nameof(events));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(expectedVersion, int.MaxValue - events.Count);
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (FindProblem(events[i]) is { } problem)
+            {
+                throw new ArgumentException($"The event at index {i} {problem}.", nameof(events));
+            }
+        }
+    }
+
+    private static string? FindProblem(JournalEvent? @event) =>
+        @event switch
+        {
+            null => "is null",
+            _ when @event.Id == Guid.Empty => Missing(nameof(JournalEvent.Id)),
+            _ when string.IsNullOrEmpty(@event.Source) => Missing(nameof(JournalEvent.Source)),
+            _ when string.IsNullOrEmpty(@event.Type) => Missing(nameof(JournalEvent.Type)),
+            _ when string.IsNullOrEmpty(@event.DataContentType) => Missing(nameof(JournalEvent.DataContentType)),
+            _ when string.IsNullOrEmpty(@event.AuthType) => Missing(nameof(JournalEvent.AuthType)),
+            _ when string.IsNullOrEmpty(@event.AuthId) => Missing(nameof(JournalEvent.AuthId)),
+            _ when !IsStorable(@event.OccurredAt) => Unstorable(nameof(JournalEvent.OccurredAt), @event.OccurredAt),
+            _ when !IsStorable(@event.RaisedAt) => Unstorable(nameof(JournalEvent.RaisedAt), @event.RaisedAt),
+            _ when FindTextAttributeProblem(@event) is { } textProblem => textProblem,
+            _ => null,
+        };
+
+    // Every text attribute that's set must be storable in its text column; no length limit, as none of them is
+    // indexed. On top of that, an attribute whose real values never hold white space (a type, an actor type, a URI,
+    // a traceparent) holds none, and an actor id or a partition key isn't blank. The others (a media type with
+    // parameters, a tracestate list) may hold white space.
+    private static string? FindTextAttributeProblem(JournalEvent @event)
+    {
+        (string Name, string? Value, TextRule Rule)[] attributes =
+        [
+            (nameof(JournalEvent.Source), @event.Source, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.Type), @event.Type, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.DataContentType), @event.DataContentType, TextRule.Any),
+            (nameof(JournalEvent.DataSchema), @event.DataSchema, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.PartitionKey), @event.PartitionKey, TextRule.NotBlank),
+            (nameof(JournalEvent.DataRef), @event.DataRef, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.TraceParent), @event.TraceParent, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.TraceState), @event.TraceState, TextRule.Any),
+            (nameof(JournalEvent.AuthType), @event.AuthType, TextRule.NoWhiteSpace),
+            (nameof(JournalEvent.AuthId), @event.AuthId, TextRule.NotBlank),
+        ];
+        foreach (var (name, value, rule) in attributes)
+        {
+            if (value is not null && FindTextAttributeProblem(value, rule) is { } problem)
+            {
+                return $"has a {name} that {problem}";
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindTextAttributeProblem(string value, TextRule rule) =>
+        FindTextProblem(value, allowSlash: true, maxBytes: long.MaxValue) switch
+        {
+            { } problem => problem,
+            null when rule == TextRule.NoWhiteSpace && value.Any(char.IsWhiteSpace) => "holds white space",
+            null when rule == TextRule.NotBlank && string.IsNullOrWhiteSpace(value) => "is empty or only white space",
+            _ => null,
+        };
+
+    private static string? FindKeyPartProblem(string value, bool allowSlash) =>
+        FindTextProblem(value, allowSlash, MaxKeyPartBytes);
+
+    // Walks the text by Unicode scalar value: a lone surrogate has no UTF-8 form, and PostgreSQL's text can't hold
+    // a NUL. Any other character, in any script, is allowed.
+    private static string? FindTextProblem(string value, bool allowSlash, long maxBytes)
+    {
+        var bytes = 0L;
+        var rest = value.AsSpan();
+        while (!rest.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(rest, out var rune, out var consumed) != OperationStatus.Done)
+            {
+                return "holds a lone surrogate, so it has no UTF-8 form";
+            }
+
+            if (rune.Value == 0)
+            {
+                return "holds a NUL";
+            }
+
+            if (!allowSlash && rune.Value == '/')
+            {
+                return "holds a '/', which separates the organization from the aggregate id in the grain key";
+            }
+
+            bytes += rune.Utf8SequenceLength;
+            rest = rest[consumed..];
+        }
+
+        return bytes > maxBytes ? $"is {bytes} bytes long in UTF-8, more than {maxBytes}" : null;
+    }
+
+    private static string Missing(string attribute) => $"has no {attribute}";
+
+    private static string Unstorable(string attribute, DateTimeOffset value) =>
+        $"has the {attribute} {value:O}, which must be in UTC (offset zero) and in whole microseconds, so it's stored "
+        + "unchanged";
+
+    // timestamptz keeps microseconds in UTC. A time with an offset or a fraction of a microsecond would come back
+    // different, so it's rejected rather than silently changed.
+    private static bool IsStorable(DateTimeOffset value) =>
+        value.Offset == TimeSpan.Zero && value.Ticks % TimeSpan.TicksPerMicrosecond == 0;
+}

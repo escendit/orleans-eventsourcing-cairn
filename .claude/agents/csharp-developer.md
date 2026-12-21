@@ -42,8 +42,9 @@ Work test-first: a failing test, then the code, then the refactor ([Testing](../
 ## Areas you own
 
 - **The journal store** (`Escendit.Orleans.EventSourcing.Cairn.PostgreSQL`): appends in one transaction, a
-  unique-key violation as `false`, streamed reads, exact `data` round-trips, SQL built once per aggregate type and
-  cached. Follow [Orleans → Event data](../../docs/agents/orleans.md#event-data) and
+  conflict as `false` (see [Orleans → Conditional raises](../../docs/agents/orleans.md#conditional-raises)),
+  streamed reads, exact `data` round-trips, SQL built once per aggregate type and cached. Follow
+  [Orleans → Event data](../../docs/agents/orleans.md#event-data) and
   [Security → Rules for agents](../../docs/agents/security.md#rules-for-agents) for SQL.
 - **The migrations** (`Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations`): follow
   [Schema migrations](../../docs/agents/schema-migrations.md) to the letter.

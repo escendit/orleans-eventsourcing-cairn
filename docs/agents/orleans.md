@@ -44,8 +44,10 @@ So:
   are bounded by a configurable limit, and running out is an error the caller sees.
 - The command's decision is a pure function of the state: no I/O, no clock, no ID generation inside it. The metadata
   is created once when the event is raised and reused on every retry.
-- The journal store reports a conflict as `false` (a unique-key violation on `(organization, aggregate_id,
-  version)`), never as an exception. Every other database error throws.
+- The journal store reports a conflict as `false`, never as an exception: the stream isn't at the expected version,
+  either because another writer took one of the versions (a unique-key violation on `(organization, aggregate_id,
+  version)`) or because the stream hasn't reached it (as after an erasure). Nothing of the append is stored, and no
+  stream ever has a gap. Every other database error throws, including a duplicate event `id`.
 
 ## Events and upcasting
 
@@ -74,7 +76,11 @@ Cairn stores `data` exactly as given and never interprets it.
 - The journal store never parses, normalizes, reorders, filters, or indexes `data`, and no SQL reads inside it.
 - Only the grain's registry deserializes `data`, after reading it and before upcasting.
 - The other CloudEvent attributes (`id`, `source`, `type`, `datacontenttype`, `dataschema`, the trace context, and
-  the actor as `authtype` and `authid`) are columns of their own, stored as written.
+  the actor as `authtype` and `authid`) are columns of their own, stored as written. They're UTF-8 in any script,
+  but hold no NUL or lone surrogate, which `text` can't store. `source`, `type`, `dataschema`, `dataref`,
+  `traceparent`, and `authtype` hold no white space, and `authid` and `partitionkey`, when set, aren't empty or only
+  white space. `datacontenttype` (`application/json; charset=utf-8`) and `tracestate` may hold white space. The
+  journal store rejects anything else with an `ArgumentException`.
 
 ## Time and IDs
 
@@ -89,6 +95,11 @@ Cairn stores `data` exactly as given and never interprets it.
 
 - A grain key is `<organization>/<aggregate-id>`. The organization comes from the key, and a key without one is
   rejected.
+- Keys are UTF-8 in any script, not ASCII only. Orleans limits neither part, so Cairn does: the organization and the
+  aggregate id are each at most 256 bytes in UTF-8, so the journal's primary key index always holds the row, and
+  neither holds a NUL (PostgreSQL's `text` can't) or a lone surrogate (it has no UTF-8 form, and Orleans silently
+  changes it). The organization holds no `/`; the aggregate id may. The journal store rejects any other key with an
+  `ArgumentException`.
 - An event for another organization is rejected. Every journal query filters by organization.
 - Examples and tests use neutral organizations, such as `org-01`.
 

@@ -3,7 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Migrations.Journal;
 
-using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 using Xunit;
 
 /// <summary>

@@ -1,7 +1,7 @@
 ﻿// Licensed to the Escendit GmbH under one or more agreements.
 // The Escendit GmbH licenses this file to you under the Apache License 2.0.
 
-namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 
 /// <summary>
 /// The names of the objects every journal table shares. All are simple identifiers, so they need no quoting.
