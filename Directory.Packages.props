@@ -29,6 +29,10 @@
   <!-- Migrations -->
   <ItemGroup>
     <PackageVersion Include="FluentMigrator" Version="8.0.1" />
+    <!-- Cairn's own version table (IVersionTableMetaData) and the runner builder extension. -->
+    <PackageVersion Include="FluentMigrator.Runner.Core" Version="8.0.1" />
+    <!-- Runs the migrations on PostgreSQL in the integration tests. -->
+    <PackageVersion Include="FluentMigrator.Runner.Postgres" Version="8.0.1" />
   </ItemGroup>
   <!-- Build tooling -->
   <ItemGroup>
