@@ -8,6 +8,7 @@ using global::Orleans;
 /// <summary>
 /// The <c>sales.order</c> test aggregate, keyed <c>&lt;organization&gt;/&lt;aggregate-id&gt;</c>.
 /// </summary>
+[Alias("cairn.testing.sales.order-grain")]
 public interface ISalesOrderGrain : IGrainWithStringKey
 {
     /// <summary>
@@ -15,5 +16,6 @@ public interface ISalesOrderGrain : IGrainWithStringKey
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="true"/> once the order was placed.</returns>
+    [Alias("is-placed")]
     Task<bool> IsPlaced(CancellationToken cancellationToken);
 }

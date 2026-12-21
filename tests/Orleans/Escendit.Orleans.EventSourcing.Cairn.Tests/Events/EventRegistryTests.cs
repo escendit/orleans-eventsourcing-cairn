@@ -186,7 +186,7 @@ public class EventRegistryTests
         var exception = Assert.Throws<InvalidOperationException>(
             () => registry.Deserialize(SalesOrderRegistration.PlacedType, Utf8("{\"amount\":")));
 
-        Assert.IsAssignableFrom<JsonException>(exception.InnerException);
+        Assert.IsType<JsonException>(exception.InnerException, exactMatch: false);
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ public class EventRegistryTests
         var exception = Assert.Throws<InvalidOperationException>(
             () => registry.Deserialize(SalesOrderRegistration.PlacedType, Utf8(json)));
 
-        Assert.IsAssignableFrom<JsonException>(exception.InnerException);
+        Assert.IsType<JsonException>(exception.InnerException, exactMatch: false);
     }
 
     /// <summary>

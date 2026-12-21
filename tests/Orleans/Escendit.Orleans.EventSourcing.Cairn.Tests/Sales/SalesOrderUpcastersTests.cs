@@ -13,27 +13,30 @@ using Xunit;
 /// </summary>
 public class SalesOrderUpcastersTests
 {
-    /// <summary>
-    /// Gets every fixture's file name, with the current-shape event it must read as.
-    /// </summary>
-    /// <value>The fixtures and their events.</value>
-    public static TheoryData<string, SalesOrderEvent> Fixtures { get; } = new()
+    // Every fixture's file name, with the current-shape event it must read as.
+    private static readonly Dictionary<string, SalesOrderEvent> Expected = new(StringComparer.Ordinal)
     {
-        { "com.example.sales.order.placed.v1.0.json", new OrderPlaced(120.50m, SalesOrderUpcasters.DefaultCurrency) },
-        { "com.example.sales.order.placed.v2.0.json", new OrderPlaced(80.00m, "CHF") },
-        { "com.example.sales.order.placed.v2.1.json", new OrderPlaced(42.10m, "USD", "po-0007") },
-        { "com.example.sales.order.line-added.v1.0.json", new OrderLineAdded("sku-001", 3) },
+        ["com.example.sales.order.placed.v1.0.json"] = new OrderPlaced(120.50m, SalesOrderUpcasters.DefaultCurrency),
+        ["com.example.sales.order.placed.v2.0.json"] = new OrderPlaced(80.00m, "CHF"),
+        ["com.example.sales.order.placed.v2.1.json"] = new OrderPlaced(42.10m, "USD", "po-0007"),
+        ["com.example.sales.order.line-added.v1.0.json"] = new OrderLineAdded("sku-001", 3),
     };
+
+    /// <summary>
+    /// Gets every fixture's file name: a serializable row each, so every fixture shows as a test of its own.
+    /// </summary>
+    /// <value>The fixtures.</value>
+    public static TheoryData<string> Fixtures { get; } = [.. Expected.Keys];
 
     /// <summary>
     /// Every fixture reads as its expected current-shape event: v1 through the upcaster, v2.0 with no reference.
     /// </summary>
     /// <param name="fileName">The fixture.</param>
-    /// <param name="expected">The event it reads as.</param>
     [Theory]
     [MemberData(nameof(Fixtures))]
-    public void GivenAStoredFixtureWhenReadingThenReturnsItsCurrentShape(string fileName, SalesOrderEvent expected)
+    public void GivenAStoredFixtureWhenReadingThenReturnsItsCurrentShape(string fileName)
     {
+        var expected = Expected[fileName];
         var fixture = EventFixture.Load(SalesOrderRegistration.AggregateType, fileName);
         var registry = SalesOrderRegistrations.Registry();
 
@@ -57,7 +60,7 @@ public class SalesOrderUpcastersTests
     }
 
     /// <summary>
-    /// Every fixture in the folder is covered by <see cref="Fixtures"/>, so a new fixture can't go unread.
+    /// Every fixture in the folder has an expected event, so a new fixture can't go unread.
     /// </summary>
     [Fact]
     public void GivenTheFixtureFolderWhenListingThenEveryFixtureHasAnExpectedEvent()
@@ -65,7 +68,7 @@ public class SalesOrderUpcastersTests
         var fixtures = EventFixture.LoadAll(SalesOrderRegistration.AggregateType);
 
         Assert.Equal(
-            Fixtures.Select(row => row.Data.Item1).Order(StringComparer.Ordinal),
+            Expected.Keys.Order(StringComparer.Ordinal),
             fixtures.Select(fixture => fixture.FileName).Order(StringComparer.Ordinal));
     }
 }

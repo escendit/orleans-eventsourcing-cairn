@@ -29,7 +29,7 @@ public class SalesOrderStateTests
                 stream => stream.Aggregate(new SalesOrderState(), (state, fixture) =>
                 {
                     var @event = registry.Deserialize(fixture.Recorded.Event.Type, fixture.Recorded.Event.Data);
-                    state.Apply(Assert.IsAssignableFrom<SalesOrderEvent>(@event));
+                    state.Apply(Assert.IsType<SalesOrderEvent>(@event, exactMatch: false));
                     return state;
                 }),
                 StringComparer.Ordinal);
