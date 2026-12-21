@@ -21,6 +21,8 @@
       and the journal store derive table names from aggregate types the same way.
     -->
     <Compile Include="../Shared/PostgreSQL/Journal/*.cs" Link="Journal/%(Filename)%(Extension)" />
+    <!-- The argument checks of the core package's journal contract, internal there. -->
+    <Compile Include="../Escendit.Orleans.EventSourcing.Cairn/Journal/JournalEventGuard.cs" Link="Journal/JournalEventGuard.cs" />
   </ItemGroup>
   <ItemGroup>
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />

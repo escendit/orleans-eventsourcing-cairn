@@ -223,6 +223,47 @@ public class JournalEventGuardTests
         Assert.Contains(attribute, exception.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// An event with one of the required CloudEvent attributes empty is rejected: CloudEvents requires them to be
+    /// non-empty.
+    /// </summary>
+    /// <param name="attribute">The attribute left empty.</param>
+    [Theory]
+    [InlineData(nameof(JournalEvent.Source))]
+    [InlineData(nameof(JournalEvent.Type))]
+    [InlineData(nameof(JournalEvent.DataContentType))]
+    [InlineData(nameof(JournalEvent.AuthType))]
+    [InlineData(nameof(JournalEvent.AuthId))]
+    public void GivenEmptyRequiredAttributeWhenCheckingThenThrowsArgumentException(string attribute)
+    {
+        var valid = CreateEvent();
+        var @event = attribute switch
+        {
+            nameof(JournalEvent.Source) => valid with { Source = string.Empty },
+            nameof(JournalEvent.Type) => valid with { Type = string.Empty },
+            nameof(JournalEvent.DataContentType) => valid with { DataContentType = string.Empty },
+            nameof(JournalEvent.AuthType) => valid with { AuthType = string.Empty },
+            _ => valid with { AuthId = string.Empty },
+        };
+
+        var exception = Assert.Throws<ArgumentException>("events", () => JournalEventGuard.CheckAppend(Stream, 0, [@event]));
+
+        Assert.Contains(attribute, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An event without an id is rejected: the id comes from the injected generator, never a default.
+    /// </summary>
+    [Fact]
+    public void GivenEmptyIdWhenCheckingThenThrowsArgumentException()
+    {
+        JournalEvent[] events = [CreateEvent() with { Id = Guid.Empty }];
+
+        var exception = Assert.Throws<ArgumentException>("events", () => JournalEventGuard.CheckAppend(Stream, 0, events));
+
+        Assert.Contains(nameof(JournalEvent.Id), exception.Message, StringComparison.Ordinal);
+    }
+
     private static JournalEvent CreateEvent() => new()
     {
         Id = new Guid("01940000-0000-7000-8000-000000000001"),

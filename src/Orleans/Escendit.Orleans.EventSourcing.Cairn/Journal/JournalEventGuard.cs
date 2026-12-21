@@ -64,11 +64,12 @@ internal static class JournalEventGuard
         @event switch
         {
             null => "is null",
-            { Source: null } => Missing(nameof(JournalEvent.Source)),
-            { Type: null } => Missing(nameof(JournalEvent.Type)),
-            { DataContentType: null } => Missing(nameof(JournalEvent.DataContentType)),
-            { AuthType: null } => Missing(nameof(JournalEvent.AuthType)),
-            { AuthId: null } => Missing(nameof(JournalEvent.AuthId)),
+            _ when @event.Id == Guid.Empty => Missing(nameof(JournalEvent.Id)),
+            _ when string.IsNullOrEmpty(@event.Source) => Missing(nameof(JournalEvent.Source)),
+            _ when string.IsNullOrEmpty(@event.Type) => Missing(nameof(JournalEvent.Type)),
+            _ when string.IsNullOrEmpty(@event.DataContentType) => Missing(nameof(JournalEvent.DataContentType)),
+            _ when string.IsNullOrEmpty(@event.AuthType) => Missing(nameof(JournalEvent.AuthType)),
+            _ when string.IsNullOrEmpty(@event.AuthId) => Missing(nameof(JournalEvent.AuthId)),
             _ when !IsStorable(@event.OccurredAt) => Unstorable(nameof(JournalEvent.OccurredAt), @event.OccurredAt),
             _ when !IsStorable(@event.RaisedAt) => Unstorable(nameof(JournalEvent.RaisedAt), @event.RaisedAt),
             _ => null,

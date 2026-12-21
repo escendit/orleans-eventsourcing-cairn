@@ -1,1 +1,7 @@
 #nullable enable
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.PostgreSqlJournalOptions
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.PostgreSqlJournalOptions.DataSourceKey.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.PostgreSqlJournalOptions.DataSourceKey.set -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.PostgreSqlJournalOptions.PostgreSqlJournalOptions() -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.PostgreSqlJournalServiceCollectionExtensions
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.PostgreSqlJournalServiceCollectionExtensions.AddCairnPostgreSqlJournal(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.PostgreSqlJournalOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
