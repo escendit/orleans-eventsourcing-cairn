@@ -7,7 +7,7 @@ One record per decision that shaped Cairn. When and how to write one is in
 
 | Number | Title | Status |
 | --- | --- | --- |
-| — | No records yet. | — |
+| [0001](0001-allow-the-postgresql-licence.md) | Allow the PostgreSQL licence | Proposed |
 
 ## Template
 
