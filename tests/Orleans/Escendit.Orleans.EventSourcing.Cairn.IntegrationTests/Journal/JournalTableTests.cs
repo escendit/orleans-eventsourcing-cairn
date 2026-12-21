@@ -7,6 +7,7 @@ using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
 using Npgsql;
 using Xunit;
+using LongNameJournal = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.LongName.M1CreateLongJournal;
 
 /// <summary>
 /// Runs an application's migrations that call <c>Create.JournalTable</c> and <c>Delete.JournalTable</c> on PostgreSQL,
@@ -351,6 +352,35 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.True(await database.ExistsAsync(
             "SELECT 1 FROM public.cairn_version_info WHERE version = 20261221120000",
             cancellationToken));
+    }
+
+    /// <summary>
+    /// A table name at the 49-byte limit keeps its constraint names whole, up to the 63-byte
+    /// <c>&lt;table&gt;_version_check</c>, and goes down again.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTableNameAtTheLimitWhenCreatingAndDeletingThenConstraintNamesAreNotTruncated()
+    {
+        const string constraintNames =
+            """
+            SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint
+            WHERE conrelid = to_regclass('journal.' || $1) AND contype <> 'n'
+            """;
+        var longName = typeof(LongNameJournal).Namespace!;
+        var tableName = LongNameJournal.AggregateType.Replace('.', '_');
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, "journal_table_long_name", cancellationToken);
+        database.MigrateCairnUp();
+
+        database.MigrateApplicationUp(longName);
+
+        Assert.Equal(
+            $"{tableName}_id_key,{tableName}_pkey,{tableName}_version_check",
+            await database.ScalarAsync<string>(constraintNames, cancellationToken, tableName));
+        database.MigrateApplicationDown(longName, 0);
+        Assert.False(await database.ExistsAsync("SELECT 1 FROM journal.aggregates", cancellationToken));
+        Assert.Null(await database.ScalarAsync<string>("SELECT to_regclass('journal.' || $1)::text", cancellationToken, tableName));
     }
 
     /// <summary>
