@@ -1,7 +1,7 @@
 ﻿// Licensed to the Escendit GmbH under one or more agreements.
 // The Escendit GmbH licenses this file to you under the Apache License 2.0.
 
-namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 
 /// <summary>
 /// Derives a journal table's name, and the names of its constraints, from its aggregate type. This is the only way a

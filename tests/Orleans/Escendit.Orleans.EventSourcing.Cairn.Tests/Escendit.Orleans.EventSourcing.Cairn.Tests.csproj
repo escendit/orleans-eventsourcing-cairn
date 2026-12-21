@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
-    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.csproj" />
+    <!--
+      Aliased: the PostgreSQL package and the migrations package both compile the shared journal table name code as
+      internal types, so without an alias the tests would see each of them twice. Tests of the store use
+      `extern alias store;`.
+    -->
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.csproj" Aliases="store" />
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.csproj" />
     <ProjectReference Include="../Shared/Escendit.Orleans.EventSourcing.Cairn.Testing.csproj" />
   </ItemGroup>

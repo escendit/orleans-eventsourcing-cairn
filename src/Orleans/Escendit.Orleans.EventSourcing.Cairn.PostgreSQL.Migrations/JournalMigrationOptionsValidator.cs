@@ -3,7 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations;
 
-using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 using Microsoft.Extensions.Options;
 
 /// <summary>

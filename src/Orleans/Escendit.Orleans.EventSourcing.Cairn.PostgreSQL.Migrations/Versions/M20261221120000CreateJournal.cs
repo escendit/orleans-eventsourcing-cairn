@@ -3,7 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Versions;
 
-using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 using FluentMigrator;
 
 /// <summary>
