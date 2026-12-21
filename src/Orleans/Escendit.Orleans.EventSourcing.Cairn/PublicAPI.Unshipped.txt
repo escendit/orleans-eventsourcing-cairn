@@ -77,3 +77,6 @@ static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.operator !=(
 static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId right) -> bool
 static Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? left, Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? right) -> bool
 static Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? left, Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent? right) -> bool
+Escendit.Orleans.EventSourcing.Cairn.AggregateAttribute
+Escendit.Orleans.EventSourcing.Cairn.AggregateAttribute.AggregateAttribute(string! name) -> void
+Escendit.Orleans.EventSourcing.Cairn.AggregateAttribute.Name.get -> string!
