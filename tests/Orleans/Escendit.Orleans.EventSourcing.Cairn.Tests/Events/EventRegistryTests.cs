@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
+using Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
 using Xunit;
 
@@ -60,6 +61,30 @@ public class EventRegistryTests
         var read = registry.Deserialize("com.example.sales.order.placed.v1", Utf8("""{"amount":5.25}"""));
 
         Assert.Equal(new OrderPlaced(5.25m, SalesOrderUpcasters.DefaultCurrency), read);
+    }
+
+    /// <summary>
+    /// Every older major of a three-major event reads through its chain to the current shape, whatever order the
+    /// upcasters were registered in: v1 takes both steps, v2 the last one.
+    /// </summary>
+    [Fact]
+    public void GivenAThreeMajorChainWhenDeserializingEachMajorThenReturnsTheCurrentShape()
+    {
+        const string Lit = "com.example.catalog.lamp.lit";
+        var registration = SalesOrderRegistrations.Build<LampGrain>(aggregate => aggregate
+            .Upcast<LampLitV1, LampLitV2>(LampJson.Default.LampLitV1, v1 => new LampLitV2(v1.Brightness, "white"))
+            .Event(LampJson.Default.LampLit, $"{Lit}.v3", "https://example.com/schemas/catalog/lamp/lit/v3.0.json")
+            .Upcast<LampLitV2, LampLit>(LampJson.Default.LampLitV2, v2 => new LampLit(v2.Brightness, v2.Colour, "hall")));
+        Assert.Empty(JournalAggregateChecks.Check([registration]));
+        var registry = EventRegistry.Create("catalog.lamp", registration);
+
+        Assert.Equal(new LampLit(40, "white", "hall"), registry.Deserialize($"{Lit}.v1", Utf8("""{"brightness":40}""")));
+        Assert.Equal(
+            new LampLit(60, "amber", "hall"),
+            registry.Deserialize($"{Lit}.v2", Utf8("""{"brightness":60,"colour":"amber"}""")));
+        Assert.Equal(
+            new LampLit(80, "blue", "study"),
+            registry.Deserialize($"{Lit}.v3", Utf8("""{"brightness":80,"colour":"blue","room":"study"}""")));
     }
 
     /// <summary>
