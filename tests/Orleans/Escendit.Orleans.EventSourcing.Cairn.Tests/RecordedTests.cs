@@ -20,18 +20,20 @@ public class RecordedTests
     private static readonly DateTimeOffset Time = new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero)
         .AddTicks(1_234_560);
 
-    private static readonly Recorded<SalesOrderEvent> Sample = new(
-        new OrderPlaced(120.50m, "EUR", "po-01"),
-        SequentialJournalEventIdGenerator.Id(1),
-        "org-01",
-        Time,
-        Time.AddMicroseconds(1),
-        "app_user",
-        "user-01",
-        SequentialJournalEventIdGenerator.Id(2),
-        SequentialJournalEventIdGenerator.Id(3),
-        "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
-        "vendor=value");
+    private static readonly Recorded<SalesOrderEvent> Sample = new()
+    {
+        Event = new OrderPlaced(120.50m, "EUR", "po-01"),
+        Id = SequentialJournalEventIdGenerator.Id(1),
+        Organization = "org-01",
+        OccurredAt = Time,
+        RaisedAt = Time.AddMicroseconds(1),
+        AuthType = "app_user",
+        AuthId = "user-01",
+        CorrelationId = SequentialJournalEventIdGenerator.Id(2),
+        CausationId = SequentialJournalEventIdGenerator.Id(3),
+        TraceParent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+        TraceState = "vendor=value",
+    };
 
     /// <summary>
     /// Every value of a recorded event round-trips through the Orleans serializer.

@@ -39,7 +39,7 @@ internal static class ConditionalExecution
         ArgumentNullException.ThrowIfNull(refresh);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
 
-        for (var attempt = 1; ; attempt++)
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             // An exception from the decision is the command's rejection, on the state it ran on: it passes through.
             var events = decide(getState())
@@ -55,12 +55,13 @@ internal static class ConditionalExecution
                 return;
             }
 
-            if (attempt >= maxAttempts)
+            // Reload for the next attempt; after the last one there is none.
+            if (attempt < maxAttempts)
             {
-                throw new AggregateConflictException(attempt);
+                await refresh();
             }
-
-            await refresh();
         }
+
+        throw new AggregateConflictException(maxAttempts);
     }
 }

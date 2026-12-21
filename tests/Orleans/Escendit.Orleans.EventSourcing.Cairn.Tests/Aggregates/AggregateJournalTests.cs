@@ -226,16 +226,16 @@ public class AggregateJournalTests
         int id = 1,
         string organization = "org-01",
         string authType = "app_user") =>
-        new(
-            @event,
-            SequentialJournalEventIdGenerator.Id(id),
-            organization,
-            occurredAt: Now,
-            raisedAt: Now,
-            authType,
-            "user-01",
-            Correlation,
-            causationId: null,
-            TraceParent,
-            traceState: null);
+        new()
+        {
+            Event = @event,
+            Id = SequentialJournalEventIdGenerator.Id(id),
+            Organization = organization,
+            OccurredAt = Now,
+            RaisedAt = Now,
+            AuthType = authType,
+            AuthId = "user-01",
+            CorrelationId = Correlation,
+            TraceParent = TraceParent,
+        };
 }

@@ -47,17 +47,17 @@ public class RecordedFactoryTests
     };
 
     /// <summary>
-    /// Gets trace parents that can't be stored: not a string, holding white space, a NUL, or a lone surrogate.
+    /// Gets trace parents that can't be stored: holding white space, a NUL, or a lone surrogate.
     /// </summary>
     /// <value>The trace parents.</value>
-    public static TheoryData<object> UnusableTraceParents { get; } =
-        [42, $"{TraceParent} ", "00-0af7651916cd43dd8448eb211c80319c\0", "00-\ud800"];
+    public static TheoryData<string> UnusableTraceParents { get; } =
+        [$"{TraceParent} ", "00-0af7651916cd43dd8448eb211c80319c\0", "00-\ud800"];
 
     /// <summary>
-    /// Gets trace states that can't be stored: not a string, holding a NUL, or a lone surrogate.
+    /// Gets trace states that can't be stored: holding a NUL, or a lone surrogate.
     /// </summary>
     /// <value>The trace states.</value>
-    public static TheoryData<object> UnusableTraceStates { get; } = [42, "vendor=\0", "vendor=\ud800"];
+    public static TheoryData<string> UnusableTraceStates { get; } = ["vendor=\0", "vendor=\ud800"];
 
     /// <summary>
     /// Each event gets an id of its own from the generator, which is given the raise time.
@@ -185,7 +185,7 @@ public class RecordedFactoryTests
     /// <param name="traceParent">The trace parent in the request context.</param>
     [Theory]
     [MemberData(nameof(UnusableTraceParents))]
-    public void GivenAnUnusableTraceParentWhenCreatingThenTheTraceContextIsDropped(object traceParent)
+    public void GivenAnUnusableTraceParentWhenCreatingThenTheTraceContextIsDropped(string traceParent)
     {
         var recorded = Assert.Single(Create(
             [Placed],
@@ -201,11 +201,39 @@ public class RecordedFactoryTests
     /// <param name="traceState">The trace state in the request context.</param>
     [Theory]
     [MemberData(nameof(UnusableTraceStates))]
-    public void GivenAnUnusableTraceStateWhenCreatingThenOnlyItIsDropped(object traceState)
+    public void GivenAnUnusableTraceStateWhenCreatingThenOnlyItIsDropped(string traceState)
     {
         var recorded = Assert.Single(Create(
             [Placed],
             Context((JournalRequestContext.TraceParent, TraceParent), (JournalRequestContext.TraceState, traceState))));
+
+        Assert.Equal(TraceParent, recorded.TraceParent);
+        Assert.Null(recorded.TraceState);
+    }
+
+    /// <summary>
+    /// A trace parent that isn't a string is dropped, with its trace state.
+    /// </summary>
+    [Fact]
+    public void GivenATraceParentThatIsNotAStringWhenCreatingThenTheTraceContextIsDropped()
+    {
+        var recorded = Assert.Single(Create(
+            [Placed],
+            Context((JournalRequestContext.TraceParent, 42), (JournalRequestContext.TraceState, "vendor=value"))));
+
+        Assert.Null(recorded.TraceParent);
+        Assert.Null(recorded.TraceState);
+    }
+
+    /// <summary>
+    /// A trace state that isn't a string is dropped on its own.
+    /// </summary>
+    [Fact]
+    public void GivenATraceStateThatIsNotAStringWhenCreatingThenOnlyItIsDropped()
+    {
+        var recorded = Assert.Single(Create(
+            [Placed],
+            Context((JournalRequestContext.TraceParent, TraceParent), (JournalRequestContext.TraceState, 42))));
 
         Assert.Equal(TraceParent, recorded.TraceParent);
         Assert.Null(recorded.TraceState);

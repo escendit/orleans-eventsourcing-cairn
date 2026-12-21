@@ -104,7 +104,11 @@ internal sealed class AggregateJournal<TState, TEvent>(JournalStreamId stream, E
         List<JournalEvent> events = [];
         foreach (var recorded in updates)
         {
-            ArgumentNullException.ThrowIfNull(recorded, nameof(updates));
+            if (recorded is null)
+            {
+                throw new ArgumentNullException(nameof(updates), "An update is null.");
+            }
+
             CheckOrganization(recorded);
             events.Add(_prepared.TryGetValue(recorded, out var prepared) ? prepared : Prepare(recorded));
         }

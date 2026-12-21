@@ -55,18 +55,20 @@ internal static class RecordedFactory
 
         return
         [
-            .. events.Select(@event => new Recorded<TEvent>(
-                @event,
-                ids.NewId(now),
-                organization,
-                occurredAt: now,
-                raisedAt: now,
-                authType,
-                authId,
-                correlationId,
-                causationId,
-                traceParent,
-                traceState)),
+            .. events.Select(@event => new Recorded<TEvent>
+            {
+                Event = @event,
+                Id = ids.NewId(now),
+                Organization = organization,
+                OccurredAt = now,
+                RaisedAt = now,
+                AuthType = authType,
+                AuthId = authId,
+                CorrelationId = correlationId,
+                CausationId = causationId,
+                TraceParent = traceParent,
+                TraceState = traceState,
+            }),
         ];
     }
 
