@@ -7,7 +7,7 @@ using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
 using Npgsql;
 using Xunit;
-using LongNameJournal = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.LongName.M1CreateLongJournal;
+using LongNameJournal = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.LongName.M20261221130000CreateLongJournal;
 
 /// <summary>
 /// Runs an application's migrations that call <c>Create.JournalTable</c> and <c>Delete.JournalTable</c> on PostgreSQL,
@@ -29,7 +29,12 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
 
     private const string InsertSalesInvoice = "INSERT INTO journal.sales_invoice " + InsertValues;
 
-    private static readonly string Applications = typeof(M1CreateSalesOrderJournal).Namespace!;
+    // Every test application has at most two migrations, with these versions.
+    private const long FirstApplicationVersion = 20261221130000;
+
+    private const long SecondApplicationVersion = 20261221130100;
+
+    private static readonly string Applications = typeof(M20261221130000CreateSalesOrderJournal).Namespace!;
 
     /// <summary>
     /// The journal table has every column of the design, with its type and nullability, in order.
@@ -206,7 +211,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         var actual = await database.ScalarAsync<bool>(
             "SELECT has_table_privilege($1, 'journal.sales_order', $2)",
             cancellationToken,
-            M1CreateSalesOrderJournal.Role,
+            M20261221130000CreateSalesOrderJournal.Role,
             privilege);
 
         Assert.Equal(expected, actual);
@@ -231,7 +236,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_grant_shared", cancellationToken);
 
-        var actual = await database.ScalarAsync<bool>(shared, cancellationToken, M1CreateSalesOrderJournal.Role);
+        var actual = await database.ScalarAsync<bool>(shared, cancellationToken, M20261221130000CreateSalesOrderJournal.Role);
 
         Assert.True(actual);
     }
@@ -246,7 +251,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_as_role", cancellationToken);
         await using var connection = await database.DataSource.OpenConnectionAsync(cancellationToken);
-        await using (var setRole = new NpgsqlCommand($"SET ROLE {M1CreateSalesOrderJournal.Role}", connection))
+        await using (var setRole = new NpgsqlCommand($"SET ROLE {M20261221130000CreateSalesOrderJournal.Role}", connection))
         {
             await setRole.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -330,7 +335,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.True(await database.ScalarAsync<bool>(
             "SELECT has_sequence_privilege($1, 'journal.position', 'USAGE')",
             cancellationToken,
-            M1CreateSalesOrderJournal.Role));
+            M20261221130000CreateSalesOrderJournal.Role));
     }
 
     /// <summary>
@@ -393,11 +398,11 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     /// <returns>A task that completes when the test has run.</returns>
     [Theory]
     [InlineData(
-        typeof(Applications.Colliding.TableFirst.M1CreateSalesOrderJournal),
+        typeof(Applications.Colliding.TableFirst.M20261221130000CreateSalesOrderJournal),
         "sales.order.pkey",
         "journal_table_collide_table")]
     [InlineData(
-        typeof(Applications.Colliding.KeyFirst.M1CreateSalesOrderPkeyJournal),
+        typeof(Applications.Colliding.KeyFirst.M20261221130000CreateSalesOrderPkeyJournal),
         "sales.order",
         "journal_table_collide_key")]
     public async Task GivenTakenNameWhenCreatingAJournalTableThenFailsNamingItAndChangesNothing(
@@ -416,7 +421,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await JournalDatabase.CreateAsync(postgres, databaseName, cancellationToken);
         database.MigrateCairnUp();
-        database.MigrateApplicationUp(colliding, 1);
+        database.MigrateApplicationUp(colliding, FirstApplicationVersion);
         var before = await database.ScalarAsync<string>(journal, cancellationToken);
 
         var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(colliding));
@@ -435,11 +440,11 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     [Fact]
     public async Task GivenAliasedAggregateTypeWhenDeletingItsJournalTableThenFailsAndKeepsTheOtherTable()
     {
-        var aliased = typeof(Applications.Aliased.M1CreateSalesOrderJournal).Namespace!;
+        var aliased = typeof(Applications.Aliased.M20261221130000CreateSalesOrderJournal).Namespace!;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await JournalDatabase.CreateAsync(postgres, "journal_table_aliased", cancellationToken);
         database.MigrateCairnUp();
-        database.MigrateApplicationUp(aliased, 1);
+        database.MigrateApplicationUp(aliased, FirstApplicationVersion);
         await InsertAsync(database, "sales_order", 1, Uuid(1), cancellationToken);
 
         var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(aliased));
@@ -485,8 +490,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.Contains("sales", FindCatalogError(exception).Message, StringComparison.Ordinal);
         Assert.Equal(before, await database.ScalarAsync<string>(journal, cancellationToken));
         Assert.True(await database.ExistsAsync(
-            "SELECT 1 FROM public.\"VersionInfo\" WHERE \"Version\" = 2",
-            cancellationToken));
+            "SELECT 1 FROM public.\"VersionInfo\" WHERE \"Version\" = $1",
+            cancellationToken,
+            SecondApplicationVersion));
     }
 
     private static InvalidOperationException FindCatalogError(Exception exception)
@@ -537,7 +543,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     private async Task<JournalDatabase> MigrateAsync(string name, CancellationToken cancellationToken)
     {
         var database = await JournalDatabase.CreateAsync(postgres, name, cancellationToken);
-        await database.EnsureRoleAsync(M1CreateSalesOrderJournal.Role, cancellationToken);
+        await database.EnsureRoleAsync(M20261221130000CreateSalesOrderJournal.Role, cancellationToken);
         database.MigrateCairnUp();
         database.MigrateApplicationUp(Applications);
         return database;

@@ -168,5 +168,7 @@ internal sealed class M20270115093000AddExampleColumn : Migration
   `sales.order.pkey`): the second fails, names the taken name, and changes nothing.
 - `Delete.JournalTable` is tested against a broken catalog (no row, a row naming another table, a missing table) and an
   aggregate type that derives another's table name: each fails and changes nothing.
+- The test applications' migrations follow the same [names](#names) as Cairn's: `M<yyyyMMddHHmmss><Title>` with
+  that timestamp as the version, never a sequence number such as `[Migration(1)]`.
 - Each test uses its own database or schema, so tests run in parallel. The integration tests' `JournalDatabase`
   creates a database per test and runs Cairn's runner and an application's runner on it.

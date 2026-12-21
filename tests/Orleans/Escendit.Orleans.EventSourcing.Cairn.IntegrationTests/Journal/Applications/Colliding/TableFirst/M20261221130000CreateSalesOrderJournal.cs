@@ -7,15 +7,15 @@ using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
 using FluentMigrator;
 
 /// <summary>
-/// An application's migration: the journal table of <c>sales.order.pkey</c>. <c>sales.order.pkey</c> gets the table
+/// An application's migration: the journal table of <c>sales.order</c>. <c>sales.order.pkey</c> gets the table
 /// <c>sales_order_pkey</c>, the name of <c>sales.order</c>'s primary key, so the second of the two can't be created.
 /// </summary>
-[Migration(2)]
-public sealed class M2CreateSalesOrderPkeyJournal : Migration
+[Migration(20261221130000)]
+public sealed class M20261221130000CreateSalesOrderJournal : Migration
 {
     /// <inheritdoc />
-    public override void Up() => Create.JournalTable("sales.order.pkey");
+    public override void Up() => Create.JournalTable("sales.order");
 
     /// <inheritdoc />
-    public override void Down() => Delete.JournalTable("sales.order.pkey");
+    public override void Down() => Delete.JournalTable("sales.order");
 }

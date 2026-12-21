@@ -10,8 +10,8 @@ using FluentMigrator;
 /// An application's mistaken migration: it deletes <c>sales_order</c>, which derives the same table name as
 /// <c>sales.order</c> but isn't in the catalog. It must fail and leave <c>sales.order</c>'s table alone.
 /// </summary>
-[Migration(2)]
-public sealed class M2DeleteSalesUnderscoreOrderJournal : Migration
+[Migration(20261221130100)]
+public sealed class M20261221130100DeleteSalesUnderscoreOrderJournal : Migration
 {
     /// <inheritdoc />
     public override void Up() => Delete.JournalTable("sales_order");

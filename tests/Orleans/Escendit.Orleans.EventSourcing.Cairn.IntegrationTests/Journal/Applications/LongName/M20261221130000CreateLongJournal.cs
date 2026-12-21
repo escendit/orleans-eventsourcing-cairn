@@ -10,8 +10,8 @@ using FluentMigrator;
 /// An application's migration: the journal table of an aggregate type at the 49-byte limit, so its longest
 /// constraint name is exactly 63 bytes.
 /// </summary>
-[Migration(1)]
-public sealed class M1CreateLongJournal : Migration
+[Migration(20261221130000)]
+public sealed class M20261221130000CreateLongJournal : Migration
 {
     /// <summary>
     /// The aggregate type: <c>sales.</c> and 43 <c>o</c>s, which gives a 49-byte table name.

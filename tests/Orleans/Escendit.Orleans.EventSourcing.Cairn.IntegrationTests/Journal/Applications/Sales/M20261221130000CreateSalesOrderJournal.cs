@@ -9,8 +9,8 @@ using FluentMigrator;
 /// <summary>
 /// An application's migration: the journal table of <c>sales.order</c>, granted to the silo's role.
 /// </summary>
-[Migration(1)]
-public sealed class M1CreateSalesOrderJournal : Migration
+[Migration(20261221130000)]
+public sealed class M20261221130000CreateSalesOrderJournal : Migration
 {
     /// <summary>
     /// The role the application's silo runs as.
