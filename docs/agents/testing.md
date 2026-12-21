@@ -73,8 +73,10 @@ journal, and check that today's code still reads it.
 
 - A fixture is one stored row of one event version, committed as JSON: every column, with `data` as a string holding
   the exact stored text. It lives at
-  `tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests/Fixtures/Events/<aggregate-type>/<type>.json`, such as
-  `Fixtures/Events/sales.order/com.example.sales.order.placed.v1.json`.
+  `tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests/Fixtures/Events/<aggregate-type>/<type>.<minor>.json`,
+  such as `Fixtures/Events/sales.order/com.example.sales.order.placed.v1.0.json`. The name is the CloudEvent `type`,
+  which ends in the major, followed by the minor from the row's `dataschema`, so every version has a name of its own.
+  The minor is always there, `.0` included.
 - Every event version that has ever been released has a fixture. A new major or minor version adds a fixture in the
   same PR.
 - **Fixtures are never edited, renamed, or deleted once merged.** A fixture records what's stored in real databases.
