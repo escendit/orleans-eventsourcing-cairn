@@ -3,16 +3,26 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Journal;
 
+using System.Buffers;
+using System.Text;
+
 /// <summary>
 /// Checks the arguments of a journal store at its boundary, so that what is stored round-trips unchanged.
 /// </summary>
 internal static class JournalEventGuard
 {
     /// <summary>
-    /// Checks a stream: the aggregate type, organization, and aggregate id are set.
+    /// The most UTF-8 bytes an organization or an aggregate id may take, so that the journal's primary key index can
+    /// always hold its row.
+    /// </summary>
+    public const int MaxKeyPartBytes = 256;
+
+    /// <summary>
+    /// Checks a stream: the aggregate type is set, and the organization and aggregate id are valid key parts (see
+    /// <see cref="CheckOrganization"/>; an aggregate id may hold <c>/</c>).
     /// </summary>
     /// <param name="stream">The stream.</param>
-    /// <exception cref="ArgumentException">A part of the stream is empty or white space.</exception>
+    /// <exception cref="ArgumentException">A part of the stream is invalid.</exception>
     public static void CheckStream(JournalStreamId stream)
     {
         if (string.IsNullOrWhiteSpace(stream.AggregateType)
@@ -23,15 +33,33 @@ internal static class JournalEventGuard
                 "The stream's aggregate type, organization, and aggregate id must all be set.",
                 nameof(stream));
         }
+
+        if (FindKeyPartProblem(stream.Organization, allowSlash: false) is { } organizationProblem)
+        {
+            throw new ArgumentException($"The stream's organization {organizationProblem}.", nameof(stream));
+        }
+
+        if (FindKeyPartProblem(stream.AggregateId, allowSlash: true) is { } aggregateIdProblem)
+        {
+            throw new ArgumentException($"The stream's aggregate id {aggregateIdProblem}.", nameof(stream));
+        }
     }
 
     /// <summary>
-    /// Checks an organization: it's set.
+    /// Checks an organization: it's set, it's text with a UTF-8 form (any script, no lone surrogate) of at most
+    /// <see cref="MaxKeyPartBytes"/> bytes, and it holds no NUL and no <c>/</c>, which separates it from the aggregate
+    /// id in the grain key.
     /// </summary>
     /// <param name="organization">The organization.</param>
-    /// <exception cref="ArgumentException"><paramref name="organization"/> is empty or white space.</exception>
-    public static void CheckOrganization(string organization) =>
+    /// <exception cref="ArgumentException"><paramref name="organization"/> is invalid.</exception>
+    public static void CheckOrganization(string organization)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(organization);
+        if (FindKeyPartProblem(organization, allowSlash: false) is { } problem)
+        {
+            throw new ArgumentException($"The organization {problem}.", nameof(organization));
+        }
+    }
 
     /// <summary>
     /// Checks an append: the stream, the expected version, and every event.
@@ -74,6 +102,36 @@ internal static class JournalEventGuard
             _ when !IsStorable(@event.RaisedAt) => Unstorable(nameof(JournalEvent.RaisedAt), @event.RaisedAt),
             _ => null,
         };
+
+    // Walks the text by Unicode scalar value: a lone surrogate has no UTF-8 form, and PostgreSQL's text can't hold
+    // a NUL. Any other character, in any script, is allowed.
+    private static string? FindKeyPartProblem(string value, bool allowSlash)
+    {
+        var bytes = 0;
+        var rest = value.AsSpan();
+        while (!rest.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(rest, out var rune, out var consumed) != OperationStatus.Done)
+            {
+                return "holds a lone surrogate, so it has no UTF-8 form";
+            }
+
+            if (rune.Value == 0)
+            {
+                return "holds a NUL";
+            }
+
+            if (!allowSlash && rune.Value == '/')
+            {
+                return "holds a '/', which separates the organization from the aggregate id in the grain key";
+            }
+
+            bytes += rune.Utf8SequenceLength;
+            rest = rest[consumed..];
+        }
+
+        return bytes > MaxKeyPartBytes ? $"is {bytes} bytes long in UTF-8, more than {MaxKeyPartBytes}" : null;
+    }
 
     private static string Missing(string attribute) => $"has no {attribute}";
 

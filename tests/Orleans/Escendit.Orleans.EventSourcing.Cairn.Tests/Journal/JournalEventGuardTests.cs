@@ -22,6 +22,29 @@ public class JournalEventGuardTests
     public static TheoryData<string> BlankValues { get; } = [string.Empty, " ", "\t"];
 
     /// <summary>
+    /// Gets organizations or aggregate ids that aren't valid: one byte too long in UTF-8 (in ASCII, and through a
+    /// multi-byte character), holding a NUL, or holding a lone surrogate.
+    /// </summary>
+    /// <value>The values.</value>
+    public static TheoryData<string> InvalidKeyParts { get; } =
+    [
+        new string('a', JournalEventGuard.MaxKeyPartBytes + 1),
+        new string('a', JournalEventGuard.MaxKeyPartBytes - 1) + "é",
+        "org\0x",
+        "\0",
+        "x\uD800y",
+        "x\uDC00",
+        "\uD83D",
+    ];
+
+    /// <summary>
+    /// Gets organizations that aren't valid: the invalid key parts, and any holding a <c>/</c>.
+    /// </summary>
+    /// <value>The values.</value>
+    public static TheoryData<string> InvalidOrganizations { get; } =
+        [.. InvalidKeyParts.Select(row => row.Data), "org/01", "/", "org-01/"];
+
+    /// <summary>
     /// Gets times that wouldn't round-trip through <c>timestamptz</c> unchanged: a non-zero offset, or a fraction of
     /// a microsecond.
     /// </summary>
@@ -91,6 +114,67 @@ public class JournalEventGuardTests
     [Fact]
     public void GivenDefaultStreamWhenCheckingThenThrowsArgumentException() =>
         Assert.Throws<ArgumentException>("stream", () => JournalEventGuard.CheckStream(default));
+
+    /// <summary>
+    /// An organization or aggregate id in any script, within the length limit, is accepted: keys are UTF-8, not
+    /// ASCII only. An aggregate id may hold <c>/</c>.
+    /// </summary>
+    /// <param name="organization">The organization.</param>
+    /// <param name="aggregateId">The aggregate id.</param>
+    [Theory]
+    [InlineData("org-01", "order-01")]
+    [InlineData("zürich-ä", "auftrag-é😀")]
+    [InlineData("東京", "注文/2026/01")]
+    public void GivenUtf8KeyPartsWhenCheckingStreamThenAccepts(string organization, string aggregateId)
+    {
+        var stream = Stream with { Organization = organization, AggregateId = aggregateId };
+
+        var exception = Record.Exception(() => JournalEventGuard.CheckStream(stream));
+
+        Assert.Null(exception);
+    }
+
+    /// <summary>
+    /// An organization or aggregate id of exactly <see cref="JournalEventGuard.MaxKeyPartBytes"/> UTF-8 bytes is
+    /// accepted, counting a multi-byte character by its bytes.
+    /// </summary>
+    [Fact]
+    public void GivenKeyPartsAtMaxBytesWhenCheckingStreamThenAccepts()
+    {
+        var organization = new string('o', JournalEventGuard.MaxKeyPartBytes - 2) + "é";
+        var aggregateId = new string('a', JournalEventGuard.MaxKeyPartBytes);
+        var stream = Stream with { Organization = organization, AggregateId = aggregateId };
+
+        var exception = Record.Exception(() => JournalEventGuard.CheckStream(stream));
+
+        Assert.Null(exception);
+    }
+
+    /// <summary>
+    /// An organization that's too long, holds a NUL, isn't well-formed UTF-16 (so has no UTF-8 form), or holds a
+    /// <c>/</c> (which would make the grain key ambiguous) is rejected, for a stream and for erasure.
+    /// </summary>
+    /// <param name="organization">The organization.</param>
+    [Theory]
+    [MemberData(nameof(InvalidOrganizations))]
+    public void GivenInvalidOrganizationWhenCheckingThenThrowsArgumentException(string organization)
+    {
+        Assert.Throws<ArgumentException>(
+            "stream",
+            () => JournalEventGuard.CheckStream(Stream with { Organization = organization }));
+        Assert.Throws<ArgumentException>(nameof(organization), () => JournalEventGuard.CheckOrganization(organization));
+    }
+
+    /// <summary>
+    /// An aggregate id that's too long, holds a NUL, or isn't well-formed UTF-16 is rejected.
+    /// </summary>
+    /// <param name="aggregateId">The aggregate id.</param>
+    [Theory]
+    [MemberData(nameof(InvalidKeyParts))]
+    public void GivenInvalidAggregateIdWhenCheckingStreamThenThrowsArgumentException(string aggregateId) =>
+        Assert.Throws<ArgumentException>(
+            "stream",
+            () => JournalEventGuard.CheckStream(Stream with { AggregateId = aggregateId }));
 
     /// <summary>
     /// The append checks its stream too.

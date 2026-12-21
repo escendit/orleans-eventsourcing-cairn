@@ -19,6 +19,8 @@ public interface IJournalEraser
     /// <param name="organization">The organization, such as <c>org-01</c>.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The number of events deleted.</returns>
-    /// <exception cref="ArgumentException"><paramref name="organization"/> is empty or white space.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="organization"/> isn't a valid organization (see <see cref="JournalStreamId"/>).
+    /// </exception>
     Task<long> EraseOrganizationAsync(string organization, CancellationToken cancellationToken);
 }

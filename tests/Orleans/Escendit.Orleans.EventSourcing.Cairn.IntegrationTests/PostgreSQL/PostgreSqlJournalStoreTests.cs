@@ -371,6 +371,38 @@ public class PostgreSqlJournalStoreTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
+    /// An organization and an aggregate id at the longest the store accepts, 256 UTF-8 bytes each, of characters that
+    /// don't compress and take several bytes, fit the primary key index, and round-trip unchanged.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenUtf8KeyPartsAtMaxBytesWhenAppendingThenTheyRoundTrip()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_max_keys", cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        var store = services.GetRequiredService<IJournalStore>();
+
+        // 64 four-byte characters each, from different code points so nothing repeats: 256 bytes.
+        var stream = Order with
+        {
+            Organization = string.Concat(Enumerable.Range(0, 64).Select(i => char.ConvertFromUtf32(0x1F600 + i))),
+            AggregateId = string.Concat(Enumerable.Range(0, 64).Select(i => char.ConvertFromUtf32(0x20000 + (i * 97)))),
+        };
+
+        var appended = await store.AppendAsync(stream, 0, [CreateEvent(1)], cancellationToken);
+        var read = await store.ReadAsync(stream, cancellationToken).ToListAsync(cancellationToken);
+        var stored = await database.ScalarAsync<string>(
+            "SELECT organization || '|' || aggregate_id FROM journal.sales_order WHERE id = $1",
+            cancellationToken,
+            CreateEvent(1).Id);
+
+        Assert.True(appended);
+        Assert.Equal([CreateEvent(1).Id], read.Select(recorded => recorded.Event.Id));
+        Assert.Equal($"{stream.Organization}|{stream.AggregateId}", stored);
+    }
+
+    /// <summary>
     /// Writers racing to append at the same version: exactly one wins, every other gets a conflict rather than an
     /// exception, and the stream holds only the winner's events.
     /// </summary>

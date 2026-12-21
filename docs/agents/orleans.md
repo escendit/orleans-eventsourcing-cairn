@@ -91,6 +91,11 @@ Cairn stores `data` exactly as given and never interprets it.
 
 - A grain key is `<organization>/<aggregate-id>`. The organization comes from the key, and a key without one is
   rejected.
+- Keys are UTF-8 in any script, not ASCII only. Orleans limits neither part, so Cairn does: the organization and the
+  aggregate id are each at most 256 bytes in UTF-8, so the journal's primary key index always holds the row, and
+  neither holds a NUL (PostgreSQL's `text` can't) or a lone surrogate (it has no UTF-8 form, and Orleans silently
+  changes it). The organization holds no `/`; the aggregate id may. The journal store rejects any other key with an
+  `ArgumentException`.
 - An event for another organization is rejected. Every journal query filters by organization.
 - Examples and tests use neutral organizations, such as `org-01`.
 
