@@ -13,5 +13,6 @@
   <Folder Name="/tests/Orleans/">
     <Project Path="tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.csproj" />
     <Project Path="tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests/Escendit.Orleans.EventSourcing.Cairn.Tests.csproj" />
+    <Project Path="tests/Orleans/Shared/Escendit.Orleans.EventSourcing.Cairn.Testing.csproj" />
   </Folder>
 </Solution>
