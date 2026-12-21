@@ -1,1 +1,12 @@
 #nullable enable
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.JournalMigrationOptions() -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableName.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableName.set -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableSchemaName.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.VersionTableSchemaName.set -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationRunnerBuilderExtensions
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationRunnerBuilderExtensions.AddCairnJournal(this FluentMigrator.Runner.IMigrationRunnerBuilder! builder, System.Action<Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions!>? configure = null) -> FluentMigrator.Runner.IMigrationRunnerBuilder!
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal.JournalTableExpressionRootExtensions
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal.JournalTableExpressionRootExtensions.JournalTable(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! aggregateType, string? role = null) -> void
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal.JournalTableExpressionRootExtensions.JournalTable(this FluentMigrator.Builders.Delete.IDeleteExpressionRoot! root, string! aggregateType) -> void

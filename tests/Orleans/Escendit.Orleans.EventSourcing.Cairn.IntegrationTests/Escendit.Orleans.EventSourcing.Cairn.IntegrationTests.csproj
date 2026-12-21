@@ -6,6 +6,7 @@
     <ProjectReference Include="../Shared/Escendit.Orleans.EventSourcing.Cairn.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="FluentMigrator.Runner.Postgres" />
     <PackageReference Include="Microsoft.Orleans.TestingHost" />
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>

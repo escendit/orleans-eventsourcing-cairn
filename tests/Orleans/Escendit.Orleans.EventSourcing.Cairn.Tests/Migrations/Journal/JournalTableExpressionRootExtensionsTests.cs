@@ -1,0 +1,243 @@
+﻿// Licensed to the Escendit GmbH under one or more agreements.
+// The Escendit GmbH licenses this file to you under the Apache License 2.0.
+
+namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Migrations.Journal;
+
+using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+using FluentMigrator.Builders.Create;
+using FluentMigrator.Builders.Delete;
+using FluentMigrator.Expressions;
+using FluentMigrator.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+/// <summary>
+/// Tests what <c>Create.JournalTable</c> and <c>Delete.JournalTable</c> add to a migration, without a database. The
+/// integration tests run them on PostgreSQL.
+/// </summary>
+public class JournalTableExpressionRootExtensionsTests
+{
+    /// <summary>
+    /// An aggregate type whose table name breaks the rules is rejected before anything is added to the migration.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    [Theory]
+    [InlineData("Sales.Order")]
+    [InlineData("sales-order")]
+    [InlineData("sales.order\"; DROP SCHEMA journal; --")]
+    public void GivenInvalidAggregateTypeWhenCreatingAJournalTableThenThrowsAndAddsNothing(string aggregateType)
+    {
+        var context = CreateContext();
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => new CreateExpressionRoot(context).JournalTable(aggregateType));
+
+        Assert.Equal("aggregateType", exception.ParamName);
+        Assert.Empty(context.Expressions);
+    }
+
+    /// <summary>
+    /// An aggregate type whose table name breaks the rules is rejected by <c>Delete.JournalTable</c> too, including
+    /// the names of the shared catalog and sequence, so it can never drop them.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    [Theory]
+    [InlineData("Sales.Order")]
+    [InlineData("aggregates")]
+    [InlineData("position")]
+    public void GivenInvalidAggregateTypeWhenDeletingAJournalTableThenThrowsAndAddsNothing(string aggregateType)
+    {
+        var context = CreateContext();
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => new DeleteExpressionRoot(context).JournalTable(aggregateType));
+
+        Assert.Equal("aggregateType", exception.ParamName);
+        Assert.Empty(context.Expressions);
+    }
+
+    /// <summary>
+    /// A role that can't be an identifier is rejected before anything is added to the migration, and so is
+    /// <c>public</c>: PostgreSQL reads it, even quoted, as <c>PUBLIC</c>, which would grant to every role.
+    /// </summary>
+    /// <param name="role">The role.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("journal\0writer")]
+    [InlineData("public")]
+    public void GivenInvalidRoleWhenCreatingAJournalTableThenThrowsAndAddsNothing(string role)
+    {
+        var context = CreateContext();
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => new CreateExpressionRoot(context).JournalTable("sales.order", role));
+
+        Assert.Equal("role", exception.ParamName);
+        Assert.Empty(context.Expressions);
+    }
+
+    /// <summary>
+    /// The role is quoted in every grant, so it can't change the statement.
+    /// </summary>
+    [Fact]
+    public void GivenRoleWhenCreatingAJournalTableThenGrantsToTheQuotedRole()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order", "journal \"writer\"");
+
+        var grants = Assert.Single(Sql(context), sql => sql.Contains("GRANT", StringComparison.Ordinal));
+        Assert.Equal(
+            """"
+            GRANT SELECT, INSERT ON TABLE journal."sales_order" TO "journal ""writer""";
+            GRANT USAGE ON SCHEMA journal TO "journal ""writer""";
+            GRANT USAGE ON SEQUENCE journal.position TO "journal ""writer""";
+            GRANT SELECT ON TABLE journal.aggregates TO "journal ""writer""";
+            """",
+            grants);
+    }
+
+    /// <summary>
+    /// With no role, nothing is granted.
+    /// </summary>
+    [Fact]
+    public void GivenNoRoleWhenCreatingAJournalTableThenGrantsNothing()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        Assert.NotEmpty(context.Expressions);
+        Assert.DoesNotContain(Sql(context), sql => sql.Contains("GRANT", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The table is recorded in the catalog under its aggregate type.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenCreatingAJournalTableThenRecordsItInTheCatalog()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        var insert = Assert.Single(context.Expressions.OfType<InsertDataExpression>());
+        Assert.Equal("journal", insert.SchemaName);
+        Assert.Equal("aggregates", insert.TableName);
+        var row = Assert.Single(insert.Rows);
+        Assert.Equal(
+            [new("aggregate_type", "sales.order"), new("table_name", "sales_order")],
+            row);
+    }
+
+    /// <summary>
+    /// <c>Create.JournalTable</c> first checks at migration time that its names are free, then creates the table, its
+    /// named constraints, and its catalog row, in that order, and then grants.
+    /// </summary>
+    [Fact]
+    public void GivenRoleWhenCreatingAJournalTableThenAddsTheExpressionsInOrder()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order", "journal_writer");
+
+        Assert.Collection(
+            context.Expressions,
+            expression => Assert.NotNull(Assert.IsType<PerformDBOperationExpression>(expression).Operation),
+            expression => Assert.IsType<CreateTableExpression>(expression),
+            expression => Assert.IsType<CreateConstraintExpression>(expression),
+            expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
+            expression => Assert.IsType<InsertDataExpression>(expression),
+            expression => Assert.IsType<ExecuteSqlStatementExpression>(expression));
+    }
+
+    /// <summary>
+    /// The table is created in the <c>journal</c> schema with every column, in order, and the named primary key.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenCreatingAJournalTableThenCreatesEveryColumnWithTheNamedPrimaryKey()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        var table = Assert.Single(context.Expressions.OfType<CreateTableExpression>());
+        Assert.Equal("journal", table.SchemaName);
+        Assert.Equal("sales_order", table.TableName);
+        Assert.Equal(
+            [
+                "organization", "aggregate_id", "version", "position", "id", "source", "type", "datacontenttype",
+                "dataschema", "partitionkey", "data", "dataref", "correlationid", "causationid", "traceparent",
+                "tracestate", "authtype", "authid", "occurred_at", "raised_at", "recorded_at",
+            ],
+            table.Columns.Select(column => column.Name));
+        Assert.Equal(
+            ["organization", "aggregate_id", "version"],
+            table.Columns.Where(column => column.IsPrimaryKey).Select(column => column.Name));
+        Assert.All(
+            table.Columns.Where(column => column.IsPrimaryKey),
+            column => Assert.Equal("sales_order_pkey", column.PrimaryKeyName));
+        Assert.Equal("json", Assert.Single(table.Columns, column => column.Name == "data").CustomType);
+    }
+
+    /// <summary>
+    /// <c>id</c> is unique, and <c>version</c> is checked, under names of their own.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenCreatingAJournalTableThenNamesTheUniqueAndCheckConstraints()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        var unique = Assert.Single(context.Expressions.OfType<CreateConstraintExpression>());
+        Assert.Equal("sales_order_id_key", unique.Constraint.ConstraintName);
+        Assert.Equal("journal", unique.Constraint.SchemaName);
+        Assert.Equal("sales_order", unique.Constraint.TableName);
+        Assert.Equal(["id"], unique.Constraint.Columns);
+        Assert.Equal(
+            """
+            ALTER TABLE journal."sales_order"
+                ADD CONSTRAINT "sales_order_version_check" CHECK (version > 0);
+            """,
+            Assert.Single(Sql(context)));
+    }
+
+    /// <summary>
+    /// <c>Delete.JournalTable</c> first checks the catalog and the table at migration time, then deletes the catalog
+    /// row of that aggregate type and table, then drops the table.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenDeletingAJournalTableThenChecksThenDeletesTheRowThenDropsTheTable()
+    {
+        var context = CreateContext();
+
+        new DeleteExpressionRoot(context).JournalTable("sales.order");
+
+        Assert.Collection(
+            context.Expressions,
+            expression => Assert.NotNull(Assert.IsType<PerformDBOperationExpression>(expression).Operation),
+            expression =>
+            {
+                var delete = Assert.IsType<DeleteDataExpression>(expression);
+                Assert.Equal("journal", delete.SchemaName);
+                Assert.Equal("aggregates", delete.TableName);
+                Assert.Equal(
+                    [new("aggregate_type", "sales.order"), new("table_name", "sales_order")],
+                    Assert.Single(delete.Rows));
+            },
+            expression =>
+            {
+                var drop = Assert.IsType<DeleteTableExpression>(expression);
+                Assert.Equal("journal", drop.SchemaName);
+                Assert.Equal("sales_order", drop.TableName);
+            });
+    }
+
+    private static MigrationContext CreateContext() =>
+        new(querySchema: null!, new ServiceCollection().BuildServiceProvider(), connection: null);
+
+    private static IEnumerable<string> Sql(MigrationContext context) =>
+        context.Expressions.OfType<ExecuteSqlStatementExpression>().Select(expression => expression.SqlStatement);
+}

@@ -24,6 +24,25 @@ Cairn's migrations keep their own version table, separate from the application's
 FluentMigrator migrations on the same database without the two histories mixing. Never write Cairn's versions to the
 application's table, or the other way round.
 
+- The table is `public.cairn_version_info` by default. `JournalMigrationOptions` changes the schema and the table name
+  at setup; both must match `^[a-z][a-z0-9_]*$`, the schema can't be `journal`, and the table name leaves room for its unique index,
+  `<table>_version_key`, within 63 bytes. The schema must already exist: FluentMigrator doesn't own it, so Cairn's first
+  migration can create and drop the `journal` schema itself.
+- A FluentMigrator runner keeps one version table, so Cairn's migrations run in a runner of their own,
+  `AddCairnJournal(...)`, **before** the application's runner:
+
+  ```csharp
+  var services = new ServiceCollection()
+      .AddFluentMigratorCore()
+      .ConfigureRunner(runner => runner
+          .AddPostgres()
+          .WithGlobalConnectionString(connectionString)
+          .AddCairnJournal(options => options.VersionTableSchemaName = "public"));
+  ```
+
+- Cairn's migrations are `internal`, so they aren't API surface. `AddCairnJournal` lists them through an
+  `IMigrationSourceItem`, because FluentMigrator's assembly scan only sees public types.
+
 The startup validation compares the version in Cairn's table with the one the build needs. A newer schema is fine; an
 older one stops the silo.
 
@@ -49,18 +68,41 @@ older one stops the silo.
 
 - every column of the design (the CloudEvent attributes, `organization`, `aggregate_id`, `version`, `position`,
   `occurred_at`, `raised_at`, `recorded_at`);
-- the primary key `(organization, aggregate_id, version)`, `CHECK (version > 0)`, and a unique index on `id`;
-- `recorded_at DEFAULT now()`, and `position` from the shared sequence;
+- the primary key `(organization, aggregate_id, version)`, `CHECK (version > 0)`, and a unique constraint on `id`,
+  named as PostgreSQL would: `sales_order_pkey`, `sales_order_version_check`, `sales_order_id_key`;
+- `recorded_at DEFAULT CURRENT_TIMESTAMP` (the same as `now()`), and `position` from the shared sequence;
 - `data` as `json`, never `jsonb` (see [Orleans → Event data](orleans.md#event-data));
 - its row in `journal.aggregates`.
 
-`Delete.JournalTable("sales.order")` reverses it.
+Before it creates anything, `Create.JournalTable` checks at migration time that every name it would use is free: no
+table, index, or sequence in `journal` is named `<table>`, `<table>_pkey`, or `<table>_id_key`, and the catalog has
+no row for the aggregate type or the table name. A rule on names can't prevent every collision (`sales.order.pkey`
+gets the table `sales_order_pkey`, the name of `sales.order`'s primary key), so the check names what's taken, throws,
+and the migration's transaction rolls back with nothing created.
+
+`Delete.JournalTable("sales.order")` reverses it. When the migration runs, it first checks that `journal.aggregates`
+has a row for the aggregate type that names the derived table, and that the table exists. Only then does it delete the
+catalog row and drop the table with its event data. If a check fails, it throws and the migration's transaction rolls
+back, so it never drops a table that isn't this aggregate type's journal table (`sales_order` derives the same table
+name as `sales.order`). The grants on the shared schema, sequence, and catalog stay, since other journal tables still
+need them.
+
+Cairn's migrations and `Create.JournalTable` use FluentMigrator's builders (`Create.Schema`, `Create.Table`,
+`Create.UniqueConstraint`, `Create.Sequence`, and their `Delete` counterparts) wherever FluentMigrator has one. Raw SQL
+is left only for what it can't express: the `CHECK` constraint, the grants, and the loops over the catalog below. Every
+constraint is named explicitly, so FluentMigrator's naming conventions (`PK_...`, `UC_...`) never apply. The
+integration tests check the resulting shape, so a FluentMigrator update that changes it fails them.
+
+Rolling Cairn's migrations back to before `M20261221120000CreateJournal` fails while any journal table is left
+(`DROP SCHEMA` without `CASCADE`). Roll the application's migrations back first.
 
 - **Table names** are derived from the aggregate type (`sales.order` → `sales_order`), checked against
-  `^[a-z][a-z0-9_]*$` and PostgreSQL's 63-byte identifier limit, and quoted. Never build a table name from anything
-  else.
+  `^[a-z][a-z0-9_]*$`, and quoted. Never build a table name from anything else. A table name is at most 49 bytes, so
+  every name derived from it, up to `<table>_version_check`, fits PostgreSQL's 63-byte identifier limit and is never
+  truncated. `aggregates` and `position`, the shared catalog and sequence, are rejected.
 - **Grants are parameters.** The caller names the role that gets `SELECT` and `INSERT`. No role name is built in, and
-  with no role given, nothing is granted.
+  with no role given, nothing is granted. `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every
+  role.
 - Examples use neutral aggregate types, such as `sales.order`.
 
 ## Changing every journal table
@@ -77,10 +119,56 @@ every table listed in the catalog:
 5. The tests create journal tables both before and after the migration, and check that they end up with the same
    shape.
 
+Write the loop in SQL, as one constant statement, so it runs in the migration's transaction and no SQL is built in C#
+(CA2100 stays an error). `format('%I', ...)` quotes each table name, and the lock keeps an application from adding a
+table to the catalog while the migration runs:
+
+```csharp
+[Migration(20270115093000, "Add the example column to every journal table")]
+internal sealed class M20270115093000AddExampleColumn : Migration
+{
+    public override void Up() =>
+        Execute.Sql(
+            """
+            DO $$
+            DECLARE journal_table text;
+            BEGIN
+                LOCK TABLE journal.aggregates IN SHARE ROW EXCLUSIVE MODE;
+                FOR journal_table IN SELECT table_name FROM journal.aggregates ORDER BY table_name LOOP
+                    EXECUTE format('ALTER TABLE journal.%I ADD COLUMN example text', journal_table);
+                END LOOP;
+            END
+            $$;
+            """);
+
+    // Drops the column with its data: say so in the PR.
+    public override void Down() =>
+        Execute.Sql(
+            """
+            DO $$
+            DECLARE journal_table text;
+            BEGIN
+                LOCK TABLE journal.aggregates IN SHARE ROW EXCLUSIVE MODE;
+                FOR journal_table IN SELECT table_name FROM journal.aggregates ORDER BY table_name LOOP
+                    EXECUTE format('ALTER TABLE journal.%I DROP COLUMN example', journal_table);
+                END LOOP;
+            END
+            $$;
+            """);
+}
+```
+
 ## Tests
 
 - Every migration runs **up, down, and up again** on PostgreSQL, in the integration tests, from an empty database and
   from the previous version.
 - `Create.JournalTable` and `Delete.JournalTable` are tested the same way, with the catalog row checked too.
-- Table name validation is unit-tested, including the 63-byte limit and names that must be rejected.
-- Each test uses its own database or schema, so tests run in parallel.
+- Table name validation is unit-tested, including the 49-byte limit and names that must be rejected.
+- `Create.JournalTable` is tested against names already taken, in both orders (`sales.order` and
+  `sales.order.pkey`): the second fails, names the taken name, and changes nothing.
+- `Delete.JournalTable` is tested against a broken catalog (no row, a row naming another table, a missing table) and an
+  aggregate type that derives another's table name: each fails and changes nothing.
+- The test applications' migrations follow the same [names](#names) as Cairn's: `M<yyyyMMddHHmmss><Title>` with
+  that timestamp as the version, never a sequence number such as `[Migration(1)]`.
+- Each test uses its own database or schema, so tests run in parallel. The integration tests' `JournalDatabase`
+  creates a database per test and runs Cairn's runner and an application's runner on it.

@@ -1,0 +1,551 @@
+﻿// Licensed to the Escendit GmbH under one or more agreements.
+// The Escendit GmbH licenses this file to you under the Apache License 2.0.
+
+namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal;
+
+using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.Sales;
+using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
+using Npgsql;
+using Xunit;
+using LongNameJournal = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.LongName.M20261221130000CreateLongJournal;
+
+/// <summary>
+/// Runs an application's migrations that call <c>Create.JournalTable</c> and <c>Delete.JournalTable</c> on PostgreSQL,
+/// after Cairn's own: <c>sales.order</c> granted to a role, and <c>sales.invoice</c> with none.
+/// </summary>
+/// <param name="postgres">The PostgreSQL server.</param>
+public class JournalTableTests(PostgreSqlContainerFixture postgres)
+{
+    private const string InsertValues =
+        """
+        (organization, aggregate_id, version, id, source, type, datacontenttype, data,
+            authtype, authid, occurred_at, raised_at)
+        VALUES (
+            'org-01', 'order-01', $1, $2, '/sales/order', 'com.example.sales.order.placed.v1', 'application/json',
+            '{"total": 10}', 'service', 'sales', '2027-01-15T09:30:00Z', '2027-01-15T09:30:00Z')
+        """;
+
+    private const string InsertSalesOrder = "INSERT INTO journal.sales_order " + InsertValues;
+
+    private const string InsertSalesInvoice = "INSERT INTO journal.sales_invoice " + InsertValues;
+
+    // Every test application has at most two migrations, with these versions.
+    private const long FirstApplicationVersion = 20261221130000;
+
+    private const long SecondApplicationVersion = 20261221130100;
+
+    private static readonly string Applications = typeof(M20261221130000CreateSalesOrderJournal).Namespace!;
+
+    /// <summary>
+    /// The journal table has every column of the design, with its type and nullability, in order.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalWhenCreatingAJournalTableThenHasEveryColumn()
+    {
+        const string columns =
+            """
+            SELECT string_agg(column_name || ':' || data_type || ':' || is_nullable, ',' ORDER BY ordinal_position)
+            FROM information_schema.columns
+            WHERE table_schema = 'journal' AND table_name = 'sales_order'
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_columns", cancellationToken);
+
+        var actual = await database.ScalarAsync<string>(columns, cancellationToken);
+
+        Assert.Equal(
+            string.Join(
+                ',',
+                "organization:text:NO",
+                "aggregate_id:text:NO",
+                "version:integer:NO",
+                "position:bigint:NO",
+                "id:uuid:NO",
+                "source:text:NO",
+                "type:text:NO",
+                "datacontenttype:text:NO",
+                "dataschema:text:YES",
+                "partitionkey:text:YES",
+                "data:json:YES",
+                "dataref:text:YES",
+                "correlationid:uuid:YES",
+                "causationid:uuid:YES",
+                "traceparent:text:YES",
+                "tracestate:text:YES",
+                "authtype:text:NO",
+                "authid:text:NO",
+                "occurred_at:timestamp with time zone:NO",
+                "raised_at:timestamp with time zone:NO",
+                "recorded_at:timestamp with time zone:NO"),
+            actual);
+    }
+
+    /// <summary>
+    /// The journal table has the primary key, the version check, and the unique constraint on <c>id</c>, under
+    /// PostgreSQL's conventional names.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalWhenCreatingAJournalTableThenHasItsConstraints()
+    {
+        const string constraints =
+            """
+            SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), ' | ' ORDER BY contype, conname)
+            FROM pg_constraint
+            WHERE conrelid = 'journal.sales_order'::regclass AND contype <> 'n'
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_constraints", cancellationToken);
+
+        var actual = await database.ScalarAsync<string>(constraints, cancellationToken);
+
+        Assert.Equal(
+            "sales_order_version_check CHECK ((version > 0)) | "
+            + "sales_order_pkey PRIMARY KEY (organization, aggregate_id, version) | "
+            + "sales_order_id_key UNIQUE (id)",
+            actual);
+    }
+
+    /// <summary>
+    /// A row with version 0 is rejected.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalTableWhenInsertingVersionZeroThenRejectsIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_version_zero", cancellationToken);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            () => InsertAsync(database, "sales_order", 0, Uuid(1), cancellationToken));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, exception.SqlState);
+    }
+
+    /// <summary>
+    /// Two rows with the same <c>id</c> are rejected, even in different streams.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalTableWhenInsertingADuplicateIdThenRejectsIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_duplicate_id", cancellationToken);
+        await InsertAsync(database, "sales_order", 1, Uuid(1), cancellationToken);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            () => InsertAsync(database, "sales_order", 2, Uuid(1), cancellationToken));
+
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, exception.SqlState);
+    }
+
+    /// <summary>
+    /// <c>position</c> comes from one sequence shared by every journal table, and <c>recorded_at</c> from the
+    /// database.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTwoJournalTablesWhenInsertingThenPositionsComeFromOneSequence()
+    {
+        const string positions =
+            """
+            SELECT string_agg(position::text, ',' ORDER BY position)
+            FROM (
+                SELECT position, recorded_at FROM journal.sales_order
+                UNION ALL
+                SELECT position, recorded_at FROM journal.sales_invoice
+            ) AS journal
+            WHERE recorded_at IS NOT NULL
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_position", cancellationToken);
+
+        await InsertAsync(database, "sales_order", 1, Uuid(1), cancellationToken);
+        await InsertAsync(database, "sales_invoice", 1, Uuid(2), cancellationToken);
+        await InsertAsync(database, "sales_order", 2, Uuid(3), cancellationToken);
+
+        Assert.Equal("1,2,3", await database.ScalarAsync<string>(positions, cancellationToken));
+    }
+
+    /// <summary>
+    /// Each journal table is recorded in the catalog under its aggregate type.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalWhenCreatingJournalTablesThenRecordsThemInTheCatalog()
+    {
+        const string catalog =
+            "SELECT string_agg(aggregate_type || '=' || table_name, ',' ORDER BY aggregate_type) FROM journal.aggregates";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_catalog", cancellationToken);
+
+        var actual = await database.ScalarAsync<string>(catalog, cancellationToken);
+
+        Assert.Equal("sales.invoice=sales_invoice,sales.order=sales_order", actual);
+    }
+
+    /// <summary>
+    /// The role named in the migration may read and append, and nothing more.
+    /// </summary>
+    /// <param name="privilege">The privilege.</param>
+    /// <param name="expected">Whether the role has it.</param>
+    /// <param name="databaseName">The test's database.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData("SELECT", true, "journal_table_grant_select")]
+    [InlineData("INSERT", true, "journal_table_grant_insert")]
+    [InlineData("UPDATE", false, "journal_table_grant_update")]
+    [InlineData("DELETE", false, "journal_table_grant_delete")]
+    [InlineData("TRUNCATE", false, "journal_table_grant_truncate")]
+    [InlineData("REFERENCES", false, "journal_table_grant_references")]
+    [InlineData("TRIGGER", false, "journal_table_grant_trigger")]
+    public async Task GivenRoleWhenCreatingAJournalTableThenGrantsOnlySelectAndInsert(
+        string privilege,
+        bool expected,
+        string databaseName)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(databaseName, cancellationToken);
+
+        var actual = await database.ScalarAsync<bool>(
+            "SELECT has_table_privilege($1, 'journal.sales_order', $2)",
+            cancellationToken,
+            M20261221130000CreateSalesOrderJournal.Role,
+            privilege);
+
+        Assert.Equal(expected, actual);
+    }
+
+    /// <summary>
+    /// The role may use the schema and the sequence, and read the catalog, so it can append and the startup
+    /// validation can read.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRoleWhenCreatingAJournalTableThenGrantsTheSharedObjects()
+    {
+        const string shared =
+            """
+            SELECT has_schema_privilege($1, 'journal', 'USAGE')
+               AND has_sequence_privilege($1, 'journal.position', 'USAGE')
+               AND has_table_privilege($1, 'journal.aggregates', 'SELECT')
+               AND NOT has_table_privilege($1, 'journal.aggregates', 'INSERT')
+               AND NOT has_schema_privilege($1, 'journal', 'CREATE')
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_grant_shared", cancellationToken);
+
+        var actual = await database.ScalarAsync<bool>(shared, cancellationToken, M20261221130000CreateSalesOrderJournal.Role);
+
+        Assert.True(actual);
+    }
+
+    /// <summary>
+    /// Acting as the role, an append and a read succeed, and an update is denied.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRoleWhenAppendingAndUpdatingThenOnlyTheAppendIsAllowed()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_as_role", cancellationToken);
+        await using var connection = await database.DataSource.OpenConnectionAsync(cancellationToken);
+        await using (var setRole = new NpgsqlCommand($"SET ROLE {M20261221130000CreateSalesOrderJournal.Role}", connection))
+        {
+            await setRole.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await InsertAsync(connection, "sales_order", 1, Uuid(1), cancellationToken);
+        await using var update = new NpgsqlCommand("UPDATE journal.sales_order SET type = 'x'", connection);
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => update.ExecuteNonQueryAsync(cancellationToken));
+
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
+    }
+
+    /// <summary>
+    /// With no role, nothing is granted on the table: its access list is the owner's default.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoRoleWhenCreatingAJournalTableThenGrantsNothing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_no_role", cancellationToken);
+
+        var acl = await database.ScalarAsync<string>(
+            "SELECT relacl::text FROM pg_class WHERE oid = 'journal.sales_invoice'::regclass",
+            cancellationToken);
+
+        Assert.Null(acl);
+    }
+
+    /// <summary>
+    /// Migrating the application down deletes the journal tables and their catalog rows.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalTablesWhenMigratingTheApplicationDownThenDeletesThem()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_down", cancellationToken);
+
+        database.MigrateApplicationDown(Applications, 0);
+
+        Assert.False(await database.ExistsAsync(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'journal' AND table_name <> 'aggregates'",
+            cancellationToken));
+        Assert.False(await database.ExistsAsync("SELECT 1 FROM journal.aggregates", cancellationToken));
+    }
+
+    /// <summary>
+    /// Migrating the application up again after down creates the journal tables and their catalog rows again.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenDeletedJournalTablesWhenMigratingTheApplicationUpAgainThenCreatesThemAgain()
+    {
+        const string tables =
+            """
+            SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables
+            WHERE table_schema = 'journal'
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_up_again", cancellationToken);
+        database.MigrateApplicationDown(Applications, 0);
+
+        database.MigrateApplicationUp(Applications);
+
+        Assert.Equal("aggregates,sales_invoice,sales_order", await database.ScalarAsync<string>(tables, cancellationToken));
+        Assert.Equal(2L, await database.ScalarAsync<long>("SELECT count(*) FROM journal.aggregates", cancellationToken));
+    }
+
+    /// <summary>
+    /// Deleting a journal table keeps the role's grants on the shared objects, which other tables still need.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRoleWhenDeletingTheJournalTableThenKeepsTheSharedGrants()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_down_grants", cancellationToken);
+
+        database.MigrateApplicationDown(Applications, 0);
+
+        Assert.True(await database.ScalarAsync<bool>(
+            "SELECT has_sequence_privilege($1, 'journal.position', 'USAGE')",
+            cancellationToken,
+            M20261221130000CreateSalesOrderJournal.Role));
+    }
+
+    /// <summary>
+    /// Cairn's migrations can't go down while journal tables are left, and change nothing when they try: the
+    /// application's migrations go down first.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalTablesWhenMigratingCairnDownThenFailsAndKeepsThem()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_cairn_down", cancellationToken);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateCairnDown(0));
+
+        var postgres = Assert.IsType<PostgresException>(exception.InnerException ?? exception);
+        Assert.Equal(PostgresErrorCodes.DependentObjectsStillExist, postgres.SqlState);
+        Assert.Equal(2L, await database.ScalarAsync<long>("SELECT count(*) FROM journal.aggregates", cancellationToken));
+        Assert.True(await database.ExistsAsync(
+            "SELECT 1 FROM public.cairn_version_info WHERE version = 20261221120000",
+            cancellationToken));
+    }
+
+    /// <summary>
+    /// A table name at the 49-byte limit keeps its constraint names whole, up to the 63-byte
+    /// <c>&lt;table&gt;_version_check</c>, and goes down again.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTableNameAtTheLimitWhenCreatingAndDeletingThenConstraintNamesAreNotTruncated()
+    {
+        const string constraintNames =
+            """
+            SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint
+            WHERE conrelid = to_regclass('journal.' || $1) AND contype <> 'n'
+            """;
+        var longName = typeof(LongNameJournal).Namespace!;
+        var tableName = LongNameJournal.AggregateType.Replace('.', '_');
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, "journal_table_long_name", cancellationToken);
+        database.MigrateCairnUp();
+
+        database.MigrateApplicationUp(longName);
+
+        Assert.Equal(
+            $"{tableName}_id_key,{tableName}_pkey,{tableName}_version_check",
+            await database.ScalarAsync<string>(constraintNames, cancellationToken, tableName));
+        database.MigrateApplicationDown(longName, 0);
+        Assert.False(await database.ExistsAsync("SELECT 1 FROM journal.aggregates", cancellationToken));
+        Assert.Null(await database.ScalarAsync<string>("SELECT to_regclass('journal.' || $1)::text", cancellationToken, tableName));
+    }
+
+    /// <summary>
+    /// Creating a journal table whose table or constraint name is already taken in the <c>journal</c> schema fails
+    /// with a clear error naming it, whichever is created first, and changes nothing.
+    /// </summary>
+    /// <param name="firstMigration">The application's first migration; the second, in its namespace, collides.</param>
+    /// <param name="second">The aggregate type created second, which collides with the first.</param>
+    /// <param name="databaseName">The test's database.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData(
+        typeof(Applications.Colliding.TableFirst.M20261221130000CreateSalesOrderJournal),
+        "sales.order.pkey",
+        "journal_table_collide_table")]
+    [InlineData(
+        typeof(Applications.Colliding.KeyFirst.M20261221130000CreateSalesOrderPkeyJournal),
+        "sales.order",
+        "journal_table_collide_key")]
+    public async Task GivenTakenNameWhenCreatingAJournalTableThenFailsNamingItAndChangesNothing(
+        Type firstMigration,
+        string second,
+        string databaseName)
+    {
+        const string journal =
+            """
+            SELECT (SELECT string_agg(aggregate_type, ',' ORDER BY aggregate_type) FROM journal.aggregates)
+                || ';' || (SELECT string_agg(relname, ',' ORDER BY relname) FROM pg_class
+                    WHERE relnamespace = 'journal'::regnamespace)
+            """;
+        ArgumentNullException.ThrowIfNull(firstMigration);
+        var colliding = firstMigration.Namespace!;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, databaseName, cancellationToken);
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(colliding, FirstApplicationVersion);
+        var before = await database.ScalarAsync<string>(journal, cancellationToken);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(colliding));
+
+        var message = FindCatalogError(exception).Message;
+        Assert.Contains($"'{second}'", message, StringComparison.Ordinal);
+        Assert.Contains("sales_order_pkey", message, StringComparison.Ordinal);
+        Assert.Equal(before, await database.ScalarAsync<string>(journal, cancellationToken));
+    }
+
+    /// <summary>
+    /// Deleting an aggregate type that isn't in the catalog fails, even when its table name is another aggregate
+    /// type's, and leaves that table and its catalog row alone.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAliasedAggregateTypeWhenDeletingItsJournalTableThenFailsAndKeepsTheOtherTable()
+    {
+        var aliased = typeof(Applications.Aliased.M20261221130000CreateSalesOrderJournal).Namespace!;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, "journal_table_aliased", cancellationToken);
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(aliased, FirstApplicationVersion);
+        await InsertAsync(database, "sales_order", 1, Uuid(1), cancellationToken);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(aliased));
+
+        Assert.Contains("'sales_order'", FindCatalogError(exception).Message, StringComparison.Ordinal);
+        Assert.Equal(1L, await database.ScalarAsync<long>("SELECT count(*) FROM journal.sales_order", cancellationToken));
+        Assert.True(await database.ExistsAsync(
+            "SELECT 1 FROM journal.aggregates WHERE aggregate_type = 'sales.order' AND table_name = 'sales_order'",
+            cancellationToken));
+    }
+
+    /// <summary>
+    /// Deleting a journal table fails, and changes nothing, when its catalog row is missing, names another table, or
+    /// the table itself is missing.
+    /// </summary>
+    /// <param name="breakTheJournal">The statement that breaks the journal before the application goes down.</param>
+    /// <param name="databaseName">The test's database.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData("DELETE FROM journal.aggregates WHERE aggregate_type = 'sales.invoice'", "journal_table_no_row")]
+    [InlineData(
+        "UPDATE journal.aggregates SET table_name = 'sales_bill' WHERE aggregate_type = 'sales.invoice'",
+        "journal_table_other_row")]
+    [InlineData("DROP TABLE journal.sales_invoice", "journal_table_no_table")]
+    public async Task GivenBrokenCatalogWhenDeletingAJournalTableThenFailsAndChangesNothing(
+        string breakTheJournal,
+        string databaseName)
+    {
+        const string journal =
+            """
+            SELECT (SELECT string_agg(aggregate_type || '=' || table_name, ',' ORDER BY aggregate_type)
+                    FROM journal.aggregates)
+                || ';' || (SELECT string_agg(table_name, ',' ORDER BY table_name)
+                    FROM information_schema.tables WHERE table_schema = 'journal')
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(databaseName, cancellationToken);
+        await database.ScalarAsync<object>(breakTheJournal, cancellationToken);
+        var before = await database.ScalarAsync<string>(journal, cancellationToken);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationDown(Applications, 0));
+
+        Assert.Contains("sales", FindCatalogError(exception).Message, StringComparison.Ordinal);
+        Assert.Equal(before, await database.ScalarAsync<string>(journal, cancellationToken));
+        Assert.True(await database.ExistsAsync(
+            "SELECT 1 FROM public.\"VersionInfo\" WHERE \"Version\" = $1",
+            cancellationToken,
+            SecondApplicationVersion));
+    }
+
+    private static InvalidOperationException FindCatalogError(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is InvalidOperationException found)
+            {
+                return found;
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException($"No InvalidOperationException in: {exception}");
+    }
+
+    private static Guid Uuid(int value) => new($"00000000-0000-7000-8000-{value:D12}");
+
+    private static async Task InsertAsync(
+        JournalDatabase database,
+        string table,
+        int version,
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await database.DataSource.OpenConnectionAsync(cancellationToken);
+        await InsertAsync(connection, table, version, id, cancellationToken);
+    }
+
+    private static async Task InsertAsync(
+        NpgsqlConnection connection,
+        string table,
+        int version,
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var sql = table switch
+        {
+            "sales_order" => InsertSalesOrder,
+            "sales_invoice" => InsertSalesInvoice,
+            _ => throw new ArgumentOutOfRangeException(nameof(table), table, "Not a test journal table."),
+        };
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = version });
+        command.Parameters.Add(new NpgsqlParameter { Value = id });
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private async Task<JournalDatabase> MigrateAsync(string name, CancellationToken cancellationToken)
+    {
+        var database = await JournalDatabase.CreateAsync(postgres, name, cancellationToken);
+        await database.EnsureRoleAsync(M20261221130000CreateSalesOrderJournal.Role, cancellationToken);
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(Applications);
+        return database;
+    }
+}

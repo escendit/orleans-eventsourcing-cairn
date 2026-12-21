@@ -1,0 +1,46 @@
+﻿// Licensed to the Escendit GmbH under one or more agreements.
+// The Escendit GmbH licenses this file to you under the Apache License 2.0.
+
+namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations;
+
+using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+using Microsoft.Extensions.Options;
+
+/// <summary>
+/// Validates <see cref="JournalMigrationOptions"/>: both names are simple identifiers, the schema isn't
+/// <c>journal</c>, and the table name leaves room for its unique index, <c>&lt;table&gt;_version_key</c>, within
+/// PostgreSQL's 63-byte limit.
+/// </summary>
+internal sealed class JournalMigrationOptionsValidator : IValidateOptions<JournalMigrationOptions>
+{
+    /// <inheritdoc />
+    public ValidateOptionsResult Validate(string? name, JournalMigrationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        List<string> failures = [];
+        if (!PostgreSqlIdentifier.IsSimple(options.VersionTableSchemaName))
+        {
+            failures.Add(
+                $"{nameof(JournalMigrationOptions.VersionTableSchemaName)} '{options.VersionTableSchemaName}' must "
+                + $"match ^[a-z][a-z0-9_]*$ and be at most {PostgreSqlIdentifier.MaxBytes} bytes long.");
+        }
+        else if (options.VersionTableSchemaName == JournalSchema.Name)
+        {
+            failures.Add(
+                $"{nameof(JournalMigrationOptions.VersionTableSchemaName)} must not be '{JournalSchema.Name}', which "
+                + "Cairn's first migration creates and drops.");
+        }
+
+        var maxTableNameBytes = PostgreSqlIdentifier.MaxBytes - JournalVersionTableMetaData.UniqueIndexSuffix.Length;
+        if (!PostgreSqlIdentifier.IsSimple(options.VersionTableName)
+            || options.VersionTableName.Length > maxTableNameBytes)
+        {
+            failures.Add(
+                $"{nameof(JournalMigrationOptions.VersionTableName)} '{options.VersionTableName}' must match "
+                + $"^[a-z][a-z0-9_]*$ and be at most {maxTableNameBytes} bytes long.");
+        }
+
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+}
