@@ -17,7 +17,8 @@ using global::Orleans.Runtime;
 /// </para>
 /// <para>
 /// The trace context is what Orleans' activity propagation (<c>AddActivityPropagation</c>) sets. Without it, events
-/// are stored without one.
+/// are stored without one. It's optional, so a value that can't be stored is dropped instead of failing the command:
+/// a trace parent that isn't a string, or holds white space, a NUL, or a lone surrogate, drops the trace state too.
 /// </para>
 /// </remarks>
 public static class JournalRequestContext
@@ -44,12 +45,14 @@ public static class JournalRequestContext
     public const string CausationId = "cairn.causationid";
 
     /// <summary>
-    /// The key of the W3C trace parent, as Orleans' activity propagation sets it. Optional.
+    /// The key of the W3C trace parent, as Orleans' activity propagation sets it. Optional; dropped, with the trace
+    /// state, if it can't be stored.
     /// </summary>
     public const string TraceParent = "traceparent";
 
     /// <summary>
-    /// The key of the W3C trace state, as Orleans' activity propagation sets it. Optional.
+    /// The key of the W3C trace state, as Orleans' activity propagation sets it. Optional; dropped if it can't be
+    /// stored.
     /// </summary>
     public const string TraceState = "tracestate";
 

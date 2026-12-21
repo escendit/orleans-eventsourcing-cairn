@@ -3,6 +3,8 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 
+using Escendit.Orleans.EventSourcing.Cairn.Journal;
+
 /// <summary>
 /// Creates the metadata of the events a command decided on, once, when they're raised.
 /// </summary>
@@ -24,7 +26,8 @@ internal static class RecordedFactory
     /// <returns>The events with their metadata.</returns>
     /// <exception cref="ArgumentException">An event is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The request context has no actor, or holds a value of the wrong type (see <see cref="JournalRequestContext"/>).
+    /// The request context has no actor, or a correlation or causation id that isn't a <see cref="Guid"/> (see
+    /// <see cref="JournalRequestContext"/>). A trace context that can't be stored is dropped instead.
     /// </exception>
     public static IReadOnlyList<Recorded<TEvent>> Create<TEvent>(
         IReadOnlyList<TEvent> events,
@@ -47,8 +50,7 @@ internal static class RecordedFactory
         var (authType, authId) = ReadActor(requestContext);
         var correlationId = ReadGuid(requestContext, JournalRequestContext.CorrelationId);
         var causationId = ReadGuid(requestContext, JournalRequestContext.CausationId);
-        var traceParent = ReadString(requestContext, JournalRequestContext.TraceParent);
-        var traceState = ReadString(requestContext, JournalRequestContext.TraceState);
+        var (traceParent, traceState) = ReadTraceContext(requestContext);
         var now = ToStoredTime(timeProvider.GetUtcNow());
 
         return
@@ -101,11 +103,25 @@ internal static class RecordedFactory
                 $"The RequestContext value '{key}' must be a Guid, or a string that holds one."),
         };
 
-    private static string? ReadString(Func<string, object?> requestContext, string key) =>
-        requestContext(key) switch
-        {
-            null => null,
-            string text => text,
-            _ => throw new InvalidOperationException($"The RequestContext value '{key}' must be a string."),
-        };
+    // The trace context is optional, so a value that can't be stored is dropped instead of failing the command. A
+    // trace state means nothing without its trace parent (W3C Trace Context), so it goes with it.
+    private static (string? TraceParent, string? TraceState) ReadTraceContext(Func<string, object?> requestContext)
+    {
+        var traceParent = ReadTraceValue(
+            requestContext,
+            JournalRequestContext.TraceParent,
+            JournalEventGuard.TextRule.NoWhiteSpace);
+        return traceParent is null
+            ? (null, null)
+            : (traceParent,
+                ReadTraceValue(requestContext, JournalRequestContext.TraceState, JournalEventGuard.TextRule.Any));
+    }
+
+    private static string? ReadTraceValue(
+        Func<string, object?> requestContext,
+        string key,
+        JournalEventGuard.TextRule rule) =>
+        requestContext(key) is string text && JournalEventGuard.FindTextAttributeProblem(text, rule) is null
+            ? text
+            : null;
 }

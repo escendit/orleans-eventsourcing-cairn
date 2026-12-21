@@ -279,6 +279,31 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
         Assert.Equal((traceParent, "vendor=value"), (@event.TraceParent, @event.TraceState));
     }
 
+    /// <summary>
+    /// The trace context is optional: one that can't be stored is dropped, and the command's event is stored without
+    /// it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAnUnusableTraceContextWhenACommandIsStoredThenTheRowHasNone()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var silo = await AggregateSilo.StartAsync(
+            postgres,
+            JournalProvider.CustomStorage,
+            "aggregate_bad_trace",
+            cancellationToken);
+        JournalRequestContext.SetActor("app_user", "user-01");
+        RequestContext.Set(JournalRequestContext.TraceParent, "not a trace parent");
+        RequestContext.Set(JournalRequestContext.TraceState, "vendor=value");
+
+        await silo.Order("org-01/order-bad-trace").Place(120.50m, "EUR", cancellationToken);
+
+        var @event = Assert.Single(await silo.ReadAsync("order-bad-trace", cancellationToken)).Event;
+        Assert.Null(@event.TraceParent);
+        Assert.Null(@event.TraceState);
+    }
+
     private static string Database(string test, JournalProvider provider) =>
         $"aggregate_{test}_{(provider == JournalProvider.CustomStorage ? "custom" : "log")}";
 

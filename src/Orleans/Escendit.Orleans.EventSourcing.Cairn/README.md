@@ -62,7 +62,8 @@ when the silo starts, and a problem stops it.
 - **Metadata** is created once, when an event is raised: its id (a UUIDv7, from `IJournalEventIdGenerator`), the time
   (from the silo's `TimeProvider`, in UTC microseconds), and, from `RequestContext`, the actor, the correlation and
   causation ids, and the trace context. The actor is required: set it with `JournalRequestContext.SetActor` before
-  calling the grain, or the command is rejected. Orleans' activity propagation sets the trace context.
+  calling the grain, or the command is rejected. Orleans' activity propagation sets the trace context, which is
+  optional: a value that can't be stored is dropped, and the command still runs.
 - **Reading** upcasts every stored event and folds it with `Apply`. Orleans retries a failed read without end, so an
   event that can't be read (an unknown type, or an upcaster that throws) keeps the aggregate from activating; the
   startup checks catch most such causes before the silo starts. Events are checked before they're raised for the
