@@ -3,9 +3,12 @@
     Test code shared by the unit and integration test projects: grains, events, and scenario drivers.
     A library, not a test project (its name doesn't end in "Tests"), so it has no test runner and no xUnit:
     the test projects that reference it write the facts and the assertions.
+    SonarQubeTestProject: the Sonar scanner classifies projects, not paths, so without it this library's files count
+    as product code, and the tests/** source exclusion then leaves them out of the analysis altogether.
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <SonarQubeTestProject>true</SonarQubeTestProject>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Orleans.EventSourcing" />
