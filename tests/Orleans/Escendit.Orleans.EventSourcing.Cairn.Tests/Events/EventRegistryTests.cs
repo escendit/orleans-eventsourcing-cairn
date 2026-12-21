@@ -172,6 +172,26 @@ public class EventRegistryTests
     }
 
     /// <summary>
+    /// Stored data that's missing a required property, or holds <see langword="null"/> for a non-nullable one, is
+    /// rejected, not read with defaults: the sample's metadata respects required constructor parameters and nullable
+    /// annotations. An optional property, added in a minor, may still be missing.
+    /// </summary>
+    /// <param name="json">The stored data.</param>
+    [Theory]
+    [InlineData("""{"amount":1.5}""")]
+    [InlineData("""{"currency":"CHF"}""")]
+    [InlineData("""{"amount":1.5,"currency":null}""")]
+    public void GivenDataMissingARequiredValueWhenDeserializingThenThrowsWithTheJsonException(string json)
+    {
+        var registry = SalesOrderRegistrations.Registry();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => registry.Deserialize(SalesOrderRegistration.PlacedType, Utf8(json)));
+
+        Assert.IsAssignableFrom<JsonException>(exception.InnerException);
+    }
+
+    /// <summary>
     /// An upcaster that throws is reported with the stored type, and its exception inside.
     /// </summary>
     [Fact]

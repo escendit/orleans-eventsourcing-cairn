@@ -16,6 +16,14 @@ public abstract record OrderEvent : IJournalEvent;
 public sealed record OrderPlaced(decimal Amount, string Currency) : OrderEvent;
 public sealed record OrderPlacedV1(decimal Amount) : IJournalEvent;
 
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true)]
+[JsonSerializable(typeof(OrderPlaced))]
+[JsonSerializable(typeof(OrderPlacedV1))]
+public sealed partial class OrderJson : JsonSerializerContext;
+
 [Aggregate("sales.order")]
 public sealed class OrderGrain : JournaledGrain<OrderState, OrderEvent> { /* … */ }
 
@@ -28,5 +36,9 @@ silo.Services.AddJournalAggregate<OrderGrain>(a => a
 
 Each major is a standalone type; only the upcasters chain them, one major per step. The registrations are checked
 when the silo starts, and a problem stops it.
+
+Turn on `RespectRequiredConstructorParameters` and `RespectNullableAnnotations` in the events' JSON context. Without
+them, a stored event that misses a required value reads with defaults, such as a `null` currency, instead of failing.
+A property added in a minor version needs a default, such as `string? Reference = null`, so older minors still read.
 
 See the [repository](https://github.com/escendit/orleans-eventsourcing-cairn) for the documentation.
