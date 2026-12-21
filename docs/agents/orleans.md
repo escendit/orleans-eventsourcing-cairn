@@ -44,8 +44,10 @@ So:
   are bounded by a configurable limit, and running out is an error the caller sees.
 - The command's decision is a pure function of the state: no I/O, no clock, no ID generation inside it. The metadata
   is created once when the event is raised and reused on every retry.
-- The journal store reports a conflict as `false` (a unique-key violation on `(organization, aggregate_id,
-  version)`), never as an exception. Every other database error throws.
+- The journal store reports a conflict as `false`, never as an exception: the stream isn't at the expected version,
+  either because another writer took one of the versions (a unique-key violation on `(organization, aggregate_id,
+  version)`) or because the stream hasn't reached it (as after an erasure). Nothing of the append is stored, and no
+  stream ever has a gap. Every other database error throws, including a duplicate event `id`.
 
 ## Events and upcasting
 
