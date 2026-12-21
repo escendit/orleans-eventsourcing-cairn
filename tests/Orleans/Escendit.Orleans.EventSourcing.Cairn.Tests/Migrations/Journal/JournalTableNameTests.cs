@@ -13,7 +13,7 @@ public class JournalTableNameTests
 {
     /// <summary>
     /// Gets aggregate types whose table name breaks the rules: not <c>^[a-z][a-z0-9_]*$</c> after <c>.</c> becomes
-    /// <c>_</c>.
+    /// <c>_</c>, or the name of an object every journal table shares.
     /// </summary>
     /// <value>The rejected aggregate types.</value>
     public static TheoryData<string> RejectedAggregateTypes { get; } = new()
@@ -33,6 +33,8 @@ public class JournalTableNameTests
         "sales.ord\u00e9r",
         "sales.order\0",
         "sales.order\n",
+        "aggregates",
+        "position",
     };
 
     /// <summary>
@@ -80,30 +82,43 @@ public class JournalTableNameTests
     }
 
     /// <summary>
-    /// A table name of exactly 63 bytes, PostgreSQL's identifier limit, is accepted.
+    /// A table name of 49 bytes is accepted: its longest constraint name, <c>&lt;table&gt;_version_check</c>, is then
+    /// exactly 63 bytes, PostgreSQL's identifier limit.
     /// </summary>
     [Fact]
-    public void GivenAggregateTypeOf63BytesWhenDerivingTheTableNameThenIsAccepted()
+    public void GivenAggregateTypeOf49BytesWhenDerivingTheTableNameThenIsAccepted()
     {
-        var aggregateType = "sales." + new string('o', 57);
+        var aggregateType = "sales." + new string('o', 43);
 
         var tableName = JournalTableName.FromAggregateType(aggregateType);
 
-        Assert.Equal("sales_" + new string('o', 57), tableName);
-        Assert.Equal(63, tableName.Length);
+        Assert.Equal("sales_" + new string('o', 43), tableName);
+        Assert.Equal(49, tableName.Length);
+        Assert.Equal(63, JournalTableName.VersionCheck(tableName).Length);
     }
 
     /// <summary>
-    /// A table name of 64 bytes would be truncated by PostgreSQL, so it's rejected.
+    /// A table name of 50 bytes is rejected: PostgreSQL would truncate its constraint names.
     /// </summary>
     [Fact]
-    public void GivenAggregateTypeOf64BytesWhenDerivingTheTableNameThenThrowsArgumentException()
+    public void GivenAggregateTypeOf50BytesWhenDerivingTheTableNameThenThrowsArgumentException()
     {
-        var aggregateType = "sales." + new string('o', 58);
+        var aggregateType = "sales." + new string('o', 44);
 
         var exception = Assert.Throws<ArgumentException>(() => JournalTableName.FromAggregateType(aggregateType));
 
         Assert.Equal("aggregateType", exception.ParamName);
-        Assert.Contains("63", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("49", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The constraint names follow PostgreSQL's own convention.
+    /// </summary>
+    [Fact]
+    public void GivenTableNameWhenNamingTheConstraintsThenFollowsPostgreSqlsConvention()
+    {
+        Assert.Equal("sales_order_pkey", JournalTableName.PrimaryKey("sales_order"));
+        Assert.Equal("sales_order_id_key", JournalTableName.IdUniqueKey("sales_order"));
+        Assert.Equal("sales_order_version_check", JournalTableName.VersionCheck("sales_order"));
     }
 }
