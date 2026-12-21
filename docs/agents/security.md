@@ -18,9 +18,10 @@ Not every check blocks a merge. Each gate has one of these states:
 | --- | --- | --- |
 | Pull request required for `main`; no force-push, deletion, or merge commits; squash through the merge queue (`main` ruleset) | Enforced | — |
 | Signed commits on `main` (`main` ruleset, see [Git → Signed commits](git.md#signed-commits)) | Enforced | — |
-| Analyzers, `TreatWarningsAsErrors`, NuGet audit, locked restore (the build) | Runs | The `ci.yml` job is a required check |
-| `ci.yml` (including the `AGENTS.md` size check), `codeql.yml`, `dependency-review.yml`, `conventional-commits.yml`, `agent-skills.yml`, `sonar.yml` (see [Build → CI](build.md#ci)) | Runs | Their jobs are required checks in the `main` ruleset (issue #6) |
-| The deny-list check that keeps deployment details out of the repository (`ci.yml` → `Lint`, see [Deployment details](#deployment-details)) | Runs | The `DENY_LIST` secret is set and `Lint` is a required check in the `main` ruleset |
+| Analyzers, `TreatWarningsAsErrors`, NuGet audit, locked restore (the build, `ci.yml` → `Build, test, pack`) | Enforced | — |
+| Required checks in the `main` ruleset: `ci.yml` (`Build, test, pack`, including the `AGENTS.md` size check, and `Secret scan`), `codeql.yml` (`Analyze (C#)`), `dependency-review.yml` (`Review dependencies`, `Licence allow-list`), `conventional-commits.yml` (`PR title`, `Commit messages`, `Checker tests`), `agent-skills.yml` (`Vendored agent skills`) (see [Build → CI](build.md#ci)) | Enforced | — |
+| `sonar.yml` (`SonarQube Cloud analysis`) | Runs | Never: it doesn't run in the merge queue, so it can't be a required check |
+| The deny-list check that keeps deployment details out of the repository (`ci.yml` → `Lint`, see [Deployment details](#deployment-details)) | Runs | `Lint` is a required check in the `main` ruleset (the `DENY_LIST` secret is set) |
 | Betterleaks and the commit message checker as local hooks (`.pre-commit-config.yaml`) | Runs locally | Never: local hooks are opt-in. CI is the gate |
 
 - The ruleset has no bypass actors. Don't ask for a bypass to get a change through.
