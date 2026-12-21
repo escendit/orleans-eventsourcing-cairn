@@ -1,4 +1,4 @@
-# Orleans
+﻿# Orleans
 
 The rules for code that touches Orleans: the `JournaledAggregate` base class, the log-consistency provider wiring,
 events and upcasters, startup validation, `Microsoft.Orleans.*` packages, and tests on
@@ -81,6 +81,10 @@ Cairn stores `data` exactly as given and never interprets it.
   `traceparent`, and `authtype` hold no white space, and `authid` and `partitionkey`, when set, aren't empty or only
   white space. `datacontenttype` (`application/json; charset=utf-8`) and `tracestate` may hold white space. The
   journal store rejects anything else with an `ArgumentException`.
+- An event's JSON is a stored format, never rewritten. Write events and their `JsonSerializerContext` as the package
+  README's "JSON for stored events" describes, and as `tests/Orleans/Shared/Sales` does: explicit
+  `[JsonPropertyName]` on every property, enums as strings, `WhenWritingNull`, and required parameters and nullable
+  annotations respected. Cairn documents these rules but doesn't enforce them.
 
 ## Time and IDs
 

@@ -1,0 +1,22 @@
+{
+  "organization": "org-01",
+  "aggregate_id": "order-0002",
+  "version": 1,
+  "id": "0194a3b2-6c00-7000-8000-000000000003",
+  "source": "urn:example:sales",
+  "type": "com.example.sales.order.placed.v2",
+  "datacontenttype": "application/json; charset=utf-8",
+  "dataschema": "https://example.com/schemas/sales/order/placed/v2.0.json",
+  "partitionkey": null,
+  "data": "{\"amount\":80.00,\"currency\":\"CHF\"}",
+  "dataref": null,
+  "correlationid": null,
+  "causationid": null,
+  "traceparent": null,
+  "tracestate": null,
+  "authtype": "service_account",
+  "authid": "svc-checkout",
+  "occurred_at": "2025-03-02T14:00:00.000001+00:00",
+  "raised_at": "2025-03-02T14:00:00.000002+00:00",
+  "recorded_at": "2025-03-02T14:00:00.000003+00:00"
+}

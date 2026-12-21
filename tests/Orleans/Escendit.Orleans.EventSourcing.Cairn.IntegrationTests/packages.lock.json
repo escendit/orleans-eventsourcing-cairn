@@ -1139,6 +1139,7 @@
       "escendit.orleans.eventsourcing.cairn.testing": {
         "type": "Project",
         "dependencies": {
+          "Escendit.Orleans.EventSourcing.Cairn": "[10.4.2, )",
           "Microsoft.Orleans.EventSourcing": "[10.4.2, )"
         }
       },

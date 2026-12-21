@@ -1,0 +1,280 @@
+﻿// Licensed to the Escendit GmbH under one or more agreements.
+// The Escendit GmbH licenses this file to you under the Apache License 2.0.
+
+namespace Escendit.Orleans.EventSourcing.Cairn.Events;
+
+using System.Reflection;
+using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
+
+/// <summary>
+/// The checks a silo runs on its journal aggregates before it becomes active. Pure: the registrations in, every
+/// problem out, so a misconfigured silo reports all of them at once.
+/// </summary>
+/// <remarks>
+/// <list type="number">
+/// <item>Each grain has <see cref="AggregateAttribute"/>, and is a <c>JournaledGrain&lt;TState, TEvent&gt;</c> whose
+/// <c>TEvent</c> implements <see cref="IJournalEvent"/>.</item>
+/// <item>Every concrete <c>TEvent</c> in <c>TEvent</c>'s assembly is registered, every registered event is a
+/// <c>TEvent</c>, and no upcaster's source is one.</item>
+/// <item>Every older major of every event has a path of upcasters to its current shape.</item>
+/// <item>No <c>type</c> is mapped to two CLR types, in any aggregate of the silo.</item>
+/// <item>No aggregate type is used by two grains, and no grain is registered twice.</item>
+/// </list>
+/// </remarks>
+internal static class JournalAggregateChecks
+{
+    private const string Silo = "Journal aggregates";
+
+    /// <summary>
+    /// Checks every registration of a silo.
+    /// </summary>
+    /// <param name="registrations">The registrations, one per <c>AddJournalAggregate</c> call.</param>
+    /// <returns>Every problem found, or none.</returns>
+    public static IReadOnlyList<string> Check(IReadOnlyList<JournalAggregateRegistration> registrations)
+    {
+        ArgumentNullException.ThrowIfNull(registrations);
+        List<string> problems = [];
+        var types = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        foreach (var registration in registrations)
+        {
+            var subject = Describe(registration.GrainType);
+            var paths = UpcasterPath.Resolve(registration);
+            problems.AddRange(CheckGrain(registration).Select(problem => $"{subject}: {problem}"));
+            problems.AddRange(CheckEvents(registration).Select(problem => $"{subject}: {problem}"));
+            problems.AddRange(CheckUpcasters(registration, paths).Select(problem => $"{subject}: {problem}"));
+            CollectTypes(registration, paths, types);
+        }
+
+        problems.AddRange(
+            types
+                .Where(type => type.Value.Count > 1)
+                .OrderBy(type => type.Key, StringComparer.Ordinal)
+                .Select(type => $"{Silo}: the type '{type.Key}' is mapped to more than one CLR type: "
+                    + string.Join(", ", type.Value)));
+        problems.AddRange(CheckGrains(registrations).Select(problem => $"{Silo}: {problem}"));
+        return problems;
+    }
+
+    /// <summary>
+    /// Finds a grain's aggregate type, from its <see cref="AggregateAttribute"/>.
+    /// </summary>
+    /// <param name="grainType">The grain.</param>
+    /// <returns>The aggregate type, or <see langword="null"/> if the grain has no attribute.</returns>
+    public static string? FindAggregateType(Type grainType) =>
+        grainType.GetCustomAttribute<AggregateAttribute>(inherit: false)?.Name;
+
+    /// <summary>
+    /// Finds a grain's event base type: the <c>TEvent</c> of the <c>JournaledGrain&lt;TState, TEvent&gt;</c> it
+    /// derives from.
+    /// </summary>
+    /// <param name="grainType">The grain.</param>
+    /// <returns>The event base type, or <see langword="null"/> if the grain isn't a journaled grain.</returns>
+    public static Type? FindEventBase(Type grainType)
+    {
+        for (var type = grainType; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType
+                && type.GetGenericTypeDefinition() == typeof(global::Orleans.EventSourcing.JournaledGrain<,>))
+            {
+                return type.GetGenericArguments()[1];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Lists the types of an assembly that load. When some fail, such as one that needs a dependency that isn't
+    /// deployed, the others are still listed: a type that fails to load may not be an event at all.
+    /// </summary>
+    /// <param name="assembly">The assembly.</param>
+    /// <returns>Its types that load.</returns>
+    internal static IReadOnlyList<Type> LoadableTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            return [.. exception.Types.OfType<Type>()];
+        }
+    }
+
+    private static string Describe(Type grainType) =>
+        FindAggregateType(grainType) is { } aggregateType
+            ? $"{grainType} (aggregate type '{aggregateType}')"
+            : $"{grainType}";
+
+    // Check 1: the grain names its aggregate type, and raises events of a type of its own.
+    private static IEnumerable<string> CheckGrain(JournalAggregateRegistration registration)
+    {
+        var aggregateType = FindAggregateType(registration.GrainType);
+        if (aggregateType is null)
+        {
+            yield return "has no [Aggregate], which names the aggregate type its events are stored under";
+        }
+        else if (string.IsNullOrWhiteSpace(aggregateType) || aggregateType.Any(char.IsWhiteSpace))
+        {
+            yield return $"the aggregate type '{aggregateType}' is empty or holds white space";
+        }
+
+        var eventBase = FindEventBase(registration.GrainType);
+        if (eventBase is null)
+        {
+            yield return "isn't a JournaledGrain<TState, TEvent>";
+        }
+        else if (eventBase == typeof(IJournalEvent))
+        {
+            yield return $"its event type is {typeof(IJournalEvent)} itself: derive from JournaledGrain<TState, TEvent> "
+                + "with an event base type of your own that implements it";
+        }
+        else if (!typeof(IJournalEvent).IsAssignableFrom(eventBase))
+        {
+            yield return $"its event type {eventBase} doesn't implement {typeof(IJournalEvent)}: derive from "
+                + "JournaledGrain<TState, TEvent> with an event base type of your own that does";
+        }
+    }
+
+    // Check 2: every event of the grain's event base type is registered, every registered event is one, and no
+    // upcaster's source is one, since an older major is never raised.
+    private static IEnumerable<string> CheckEvents(JournalAggregateRegistration registration)
+    {
+        var repeated = registration.Events
+            .GroupBy(@event => @event.ClrType)
+            .Where(clrType => clrType.Count() > 1)
+            .Select(clrType => clrType.Key);
+        foreach (var clrType in repeated)
+        {
+            yield return $"the event {clrType} is registered more than once";
+        }
+
+        var registered = registration.Events.Select(@event => @event.ClrType).ToHashSet();
+
+        var eventBase = FindEventBase(registration.GrainType);
+        if (eventBase is null || eventBase == typeof(IJournalEvent) || !typeof(IJournalEvent).IsAssignableFrom(eventBase))
+        {
+            yield break;
+        }
+
+        var foreign = registered.Where(clrType => !eventBase.IsAssignableFrom(clrType));
+        foreach (var clrType in foreign.OrderBy(Name, StringComparer.Ordinal))
+        {
+            yield return $"the event {clrType} isn't a {eventBase}";
+        }
+
+        var sources = registration.Upcasters.Select(upcaster => upcaster.From).ToHashSet();
+        foreach (var clrType in sources.Where(eventBase.IsAssignableFrom).OrderBy(Name, StringComparer.Ordinal))
+        {
+            yield return $"the upcaster source {clrType} derives from {eventBase}: an older major is only read and "
+                + "upcast, never raised, so it implements IJournalEvent on its own";
+        }
+
+        var unregistered = ConcreteTypes(eventBase)
+            .Where(clrType => !registered.Contains(clrType) && !sources.Contains(clrType));
+        foreach (var clrType in unregistered)
+        {
+            yield return $"the event type {clrType} isn't registered";
+        }
+    }
+
+    // Check 3: every upcaster leads to a current shape, and every older major of every event has one that does.
+    private static IEnumerable<string> CheckUpcasters(
+        JournalAggregateRegistration registration,
+        IReadOnlyList<UpcasterPath> paths) =>
+        CheckUpcasterSources(registration)
+            .Concat(paths.Select(path => path.Problem).OfType<string>())
+            .Concat(CheckOlderMajors(registration, paths));
+
+    // Each upcaster's source has one upcaster, and isn't also registered as an event.
+    private static IEnumerable<string> CheckUpcasterSources(JournalAggregateRegistration registration)
+    {
+        var events = registration.Events.Select(@event => @event.ClrType).ToHashSet();
+        HashSet<Type> sources = [];
+        foreach (var source in registration.Upcasters.Select(upcaster => upcaster.From))
+        {
+            if (!sources.Add(source))
+            {
+                yield return $"{source} has more than one upcaster";
+            }
+
+            if (events.Contains(source))
+            {
+                yield return $"{source} is registered both as an event and as an upcaster's source";
+            }
+        }
+    }
+
+    // Every older major of every event, from v1, has a path of upcasters to that event.
+    private static IEnumerable<string> CheckOlderMajors(
+        JournalAggregateRegistration registration,
+        IReadOnlyList<UpcasterPath> paths)
+    {
+        foreach (var @event in registration.Events.DistinctBy(@event => @event.ClrType))
+        {
+            for (var older = @event.TypeName.Previous; older is { } major; older = major.Previous)
+            {
+                if (!paths.Any(path => path.StoredType == major && path.Target == @event))
+                {
+                    yield return $"there's no upcaster path from '{major}' to '{@event.EventType}' ({@event.ClrType})";
+                }
+            }
+        }
+    }
+
+    // Check 4 collects every type a registration maps, current or older, across the silo.
+    private static void CollectTypes(
+        JournalAggregateRegistration registration,
+        IReadOnlyList<UpcasterPath> paths,
+        Dictionary<string, SortedSet<string>> types)
+    {
+        var mappings = registration.Events
+            .Select(@event => (Type: @event.EventType, ClrType: @event.ClrType))
+            .Concat(paths
+                .Where(path => path.StoredType is not null)
+                .Select(path => (Type: path.StoredType!.Value.ToString(), ClrType: path.Steps[0].From)));
+        foreach (var (type, clrType) in mappings)
+        {
+            if (!types.TryGetValue(type, out var clrTypes))
+            {
+                clrTypes = new SortedSet<string>(StringComparer.Ordinal);
+                types.Add(type, clrTypes);
+            }
+
+            clrTypes.Add(Name(clrType));
+        }
+    }
+
+    // Check 5: one registration per grain, and one grain per aggregate type.
+    private static IEnumerable<string> CheckGrains(IReadOnlyList<JournalAggregateRegistration> registrations)
+    {
+        var repeated = registrations.GroupBy(registration => registration.GrainType).Where(grain => grain.Count() > 1);
+        foreach (var grain in repeated)
+        {
+            yield return $"the grain {grain.Key} is registered more than once";
+        }
+
+        var aggregates = registrations
+            .Select(registration => registration.GrainType)
+            .Distinct()
+            .Select(grainType => (GrainType: grainType, AggregateType: FindAggregateType(grainType)))
+            .Where(grain => grain.AggregateType is not null)
+            .GroupBy(grain => grain.AggregateType!, StringComparer.Ordinal)
+            .Where(aggregate => aggregate.Count() > 1)
+            .OrderBy(aggregate => aggregate.Key, StringComparer.Ordinal);
+        foreach (var aggregate in aggregates)
+        {
+            yield return $"the aggregate type '{aggregate.Key}' is used by more than one grain: "
+                + string.Join(", ", aggregate.Select(grain => Name(grain.GrainType)).Order(StringComparer.Ordinal));
+        }
+    }
+
+    // The concrete types of an event base type in its own assembly, in name order.
+    private static IEnumerable<Type> ConcreteTypes(Type eventBase) =>
+        LoadableTypes(eventBase.Assembly)
+            .Where(type => type is { IsAbstract: false, IsInterface: false, ContainsGenericParameters: false })
+            .Where(eventBase.IsAssignableFrom)
+            .OrderBy(Name, StringComparer.Ordinal);
+
+    private static string Name(Type type) => type.ToString();
+}
