@@ -19,6 +19,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Escendit.Orleans.EventSourcing.Cairn.Tests" />
+    <!-- The upcasting micro-benchmark reads stored events through the internal EventRegistry. Never packed. -->
+    <InternalsVisibleTo Include="Escendit.Orleans.EventSourcing.Cairn.Benchmarks" />
   </ItemGroup>
   <ItemGroup>
     <!-- The package README: short and nuget.org-safe. The repository README holds the full documentation. -->

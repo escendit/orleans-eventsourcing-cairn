@@ -90,6 +90,17 @@ dotnet run -c Release --project benchmarks/Orleans/Escendit.Orleans.EventSourcin
 ```
 
 Benchmarks only run when [Performance](performance.md) asks for them. Their results stay outside the repository.
+They start PostgreSQL with Testcontainers, so they need a container runtime, as the integration tests do. With rootless
+Podman:
+
+```sh
+DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true \
+  dotnet run -c Release --project benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks -- \
+  --filter '*' --artifacts "$(mktemp -d)"
+```
+
+Use `--filter '*ActivationBenchmarks*'` for one class, and `--job dry` to check that they all run. What each one
+measures, and the baseline results, are in [Benchmarks](../benchmarks.md).
 
 ## Scripts
 
