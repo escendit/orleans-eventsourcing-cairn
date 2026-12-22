@@ -24,6 +24,7 @@ on every change.
 - Benchmarks live in `benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks`, not under `tests/`, and
   aren't test projects. CI builds them and never runs them.
 - Benchmarks that need PostgreSQL start it with Testcontainers, using the image pinned in the integration tests.
+- [Benchmarks](../benchmarks.md) describes what each benchmark measures, and holds a first set of results.
 - BenchmarkDotNet and diagnostic tools are pinned like every other dependency (see [Dependencies](dependencies.md)).
   Never download and run an unpinned profiler.
 - Results, traces, and dumps go to a `mktemp -d` directory outside the repository, are never committed, and are
