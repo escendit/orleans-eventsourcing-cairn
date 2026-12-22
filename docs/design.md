@@ -271,7 +271,8 @@ ever edited. An edited upcaster would change what an old event means.
 
 **Why upcast on read, not migrate.** Rewriting stored events would break the rule that they're never rewritten, take
 a long transaction over every row, and leave old and new silos disagreeing during a rolling deployment. Upcasting on
-read costs about a quarter of a microsecond per event (see [Benchmarks](benchmarks.md#upcasting-cost-per-event)).
+read costs a few nanoseconds per step, next to the quarter of a microsecond it takes to deserialize an event (see
+[Benchmarks](benchmarks.md#upcasting-cost-per-event)).
 
 **Why the checks stop the silo.** An event that can't be read keeps its aggregate from activating, and Orleans
 retries a failed read without end. A silo that starts with a missing upcaster fails later, on a live request.

@@ -26,8 +26,10 @@ it's built, and why, is in the [design](docs/design.md).
 - [Erasing an organization](#erasing-an-organization)
 - [Limits](#limits)
 - [Versioning](#versioning)
+- [Design, decisions, and benchmarks](#design-decisions-and-benchmarks)
 - [Contributing](#contributing)
 - [Security](#security)
+- [Licence](#licence)
 
 ## Packages
 
@@ -468,7 +470,6 @@ An event's stored identity is its CloudEvent `type`, which ends in its major ver
   that skips a version, and never change one that's released: a stored event must always upcast the same way.
 - **An upcaster is pure**: the stored event in, the next major out. No I/O, no clock, no services, and no exceptions
   for a valid event.
-
 - **A build can't read a newer major** than its own current one: the read fails, and the aggregate doesn't activate.
   During a rolling deployment, an older silo that activates an aggregate after a newer silo raised a new major fails
   to activate it. Plan the rollout of a new major with that in mind.
