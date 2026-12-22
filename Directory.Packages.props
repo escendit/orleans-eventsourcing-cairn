@@ -55,6 +55,14 @@
     <PackageVersion Include="coverlet.MTP" Version="10.1.1" />
     <!-- PostgreSQL in Docker for the integration tests and benchmarks (MIT). -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!--
+      A host's OpenTelemetry setup in the integration tests only, to check that Npgsql's spans nest under Cairn's: the
+      SDK and its in-memory exporter (Apache-2.0), and AddNpgsql() (PostgreSQL), at the same version as Npgsql. The
+      packages never reference OpenTelemetry.
+    -->
+    <PackageVersion Include="Npgsql.OpenTelemetry" Version="11.0.0" />
+    <PackageVersion Include="OpenTelemetry" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.22.0" />
   </ItemGroup>
   <!-- Benchmarks -->
   <ItemGroup>

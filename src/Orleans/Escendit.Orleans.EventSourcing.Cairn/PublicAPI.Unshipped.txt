@@ -169,3 +169,6 @@ Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck.Fail = 2 -> Escendit.
 Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck.Off = 0 -> Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck
 Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck.Warn = 1 -> Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck
 static readonly Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultStartupRetryTimeout -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry
+const Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry.ActivitySourceName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry.MeterName = "Escendit.Orleans.EventSourcing.Cairn" -> string!

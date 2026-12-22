@@ -77,3 +77,7 @@ The same goes for a qualified name in code: `typeof(global::Orleans.EventSourcin
   [Security → Rules for agents](security.md#rules-for-agents).
 - **Logging** uses `LoggerMessage` source generation, and never logs event `data`, connection strings, or other
   personal data.
+- **Telemetry** goes through `Diagnostics/JournalTelemetry`: spans from its `ActivitySource`, metrics from a `Meter`
+  made by the silo's `IMeterFactory`, both named by `CairnTelemetry`. Tags hold the aggregate type and other values
+  with few distinct values, never the organization, the aggregate id, `data`, or an exception's message. A new span,
+  instrument, or tag is documented in the core package README.

@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 
 using System.Runtime.CompilerServices;
+using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 
@@ -19,7 +20,12 @@ using Escendit.Orleans.EventSourcing.Cairn.Journal;
 /// <param name="stream">The aggregate's stream.</param>
 /// <param name="registry">The aggregate's event registry.</param>
 /// <param name="source">The CloudEvent <c>source</c> of the events it raises.</param>
-internal sealed class AggregateJournal<TState, TEvent>(JournalStreamId stream, EventRegistry registry, string source)
+/// <param name="telemetry">The spans, metrics, and logs of its appends and reads.</param>
+internal sealed class AggregateJournal<TState, TEvent>(
+    JournalStreamId stream,
+    EventRegistry registry,
+    string source,
+    JournalTelemetry telemetry)
     where TState : class, new()
     where TEvent : class, IJournalEvent
 {
@@ -93,6 +99,10 @@ internal sealed class AggregateJournal<TState, TEvent>(JournalStreamId stream, E
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="false"/> if another writer appended first; nothing was stored then.</returns>
     /// <exception cref="InvalidOperationException">An event can't be stored (see <see cref="Prepare"/>).</exception>
+    /// <remarks>
+    /// Only the store's append is traced, timed, and counted: an event that can't be stored fails the command before
+    /// it reaches the store.
+    /// </remarks>
     public Task<bool> AppendAsync(
         IJournalStore store,
         IReadOnlyList<Recorded<TEvent>> updates,
@@ -113,7 +123,7 @@ internal sealed class AggregateJournal<TState, TEvent>(JournalStreamId stream, E
             events.Add(_prepared.TryGetValue(recorded, out var prepared) ? prepared : Prepare(recorded));
         }
 
-        return store.AppendAsync(stream, expectedVersion, events, cancellationToken);
+        return AppendCoreAsync(store, events, expectedVersion, cancellationToken);
     }
 
     /// <summary>
@@ -121,6 +131,7 @@ internal sealed class AggregateJournal<TState, TEvent>(JournalStreamId stream, E
     /// </summary>
     /// <param name="store">The journal store.</param>
     /// <param name="apply">Folds one event into the state.</param>
+    /// <param name="reason">Why the state is read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The version, the number of events, and the state.</returns>
     /// <exception cref="InvalidOperationException">
@@ -129,29 +140,72 @@ internal sealed class AggregateJournal<TState, TEvent>(JournalStreamId stream, E
     public async Task<KeyValuePair<int, TState>> ReadAsync(
         IJournalStore store,
         Action<TState, TEvent> apply,
+        JournalReadReason reason,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(apply);
+        var operation = telemetry.StartRead(stream.AggregateType, reason);
         var state = new TState();
         var version = 0;
-        await foreach (var recorded in store.ReadAsync(stream, cancellationToken))
+        try
         {
-            if (recorded.Version != version + 1)
+            await foreach (var recorded in store.ReadAsync(stream, cancellationToken))
             {
-                throw new InvalidOperationException(
-                    $"The stream {Describe()} has version {recorded.Version} after version {version}: a gap.");
-            }
+                if (recorded.Version != version + 1)
+                {
+                    throw new InvalidOperationException(
+                        $"The stream {Describe()} has version {recorded.Version} after version {version}: a gap.");
+                }
 
-            var @event = registry.Deserialize(recorded.Event.Type, recorded.Event.Data) as TEvent
-                ?? throw new InvalidOperationException(
-                    $"The stored event of type '{recorded.Event.Type}' in the stream {Describe()} isn't a "
-                    + $"{typeof(TEvent)}.");
-            apply(state, @event);
-            version = recorded.Version;
+                var @event = registry.Deserialize(recorded.Event.Type, recorded.Event.Data) as TEvent
+                    ?? throw new InvalidOperationException(
+                        $"The stored event of type '{recorded.Event.Type}' in the stream {Describe()} isn't a "
+                        + $"{typeof(TEvent)}.");
+                apply(state, @event);
+                version = recorded.Version;
+            }
+        }
+        catch (Exception exception)
+        {
+            telemetry.FailRead(operation, exception);
+            throw;
         }
 
+        // Outside the try, so a read is reported once, as completed or as failed. The versions have no gap, so the
+        // version is the number of events read.
+        telemetry.CompleteRead(operation, version);
         return new KeyValuePair<int, TState>(version, state);
+    }
+
+    /// <summary>
+    /// Reports a command that lost a conflict on each of its attempts.
+    /// </summary>
+    /// <param name="attempts">The number of attempts.</param>
+    public void ReportConflictsExhausted(int attempts) =>
+        telemetry.ConflictsExhausted(stream.AggregateType, attempts);
+
+    private async Task<bool> AppendCoreAsync(
+        IJournalStore store,
+        List<JournalEvent> events,
+        int expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var operation = telemetry.StartAppend(stream.AggregateType, events.Count);
+        bool appended;
+        try
+        {
+            appended = await store.AppendAsync(stream, expectedVersion, events, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            telemetry.FailAppend(operation, exception);
+            throw;
+        }
+
+        // Outside the try, so an append is reported once, as answered or as failed.
+        telemetry.CompleteAppend(operation, events.Count, expectedVersion, appended);
+        return appended;
     }
 
     private void CheckOrganization(Recorded<TEvent> recorded)
