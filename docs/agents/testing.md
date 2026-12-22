@@ -84,6 +84,9 @@ journal, and check that today's code still reads it.
   fixture, the code is wrong.
 - The tests upcast each fixture from its version to the current one, and fold every fixture of an aggregate type
   through the upcasters and `Apply`.
+- The integration tests also seed each fixture's stream as rows, in SQL, then activate the grain on them, run a
+  command, and check that the old rows are unchanged byte for byte. They read the same files, linked into their
+  output, through the shared loader `EventFixture` in `tests/Orleans/Shared/Fixtures`.
 - Fixtures use neutral values (`org-01`, `com.example.…`), and never data copied from a real database.
 
 ## Test doubles
