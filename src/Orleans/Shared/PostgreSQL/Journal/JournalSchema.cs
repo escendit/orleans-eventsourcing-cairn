@@ -32,4 +32,15 @@ internal static class JournalSchema
     /// The <c>bigint</c> sequence every journal table takes <c>position</c> from.
     /// </summary>
     public const string PositionSequence = "position";
+
+    /// <summary>
+    /// The view that reports Cairn's schema version, the highest version in Cairn's own version table, to every role
+    /// granted a journal table.
+    /// </summary>
+    public const string SchemaVersionView = "schema_version";
+
+    /// <summary>
+    /// The schema version the journal store needs: the version of Cairn's latest migration. A newer schema is fine.
+    /// </summary>
+    public const long RequiredVersion = 20261222080453;
 }

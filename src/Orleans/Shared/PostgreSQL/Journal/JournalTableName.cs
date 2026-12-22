@@ -24,7 +24,7 @@ internal static class JournalTableName
     /// <summary>
     /// Returns the table name for an aggregate type: each <c>.</c> becomes <c>_</c>, and the result must match
     /// <c>^[a-z][a-z0-9_]*$</c>, be at most <see cref="MaxBytes"/> bytes long, and not be the name of an object every
-    /// journal table shares (<c>aggregates</c>, <c>position</c>).
+    /// journal table shares (<c>aggregates</c>, <c>position</c>, <c>schema_version</c>).
     /// </summary>
     /// <param name="aggregateType">The aggregate type, such as <c>sales.order</c>.</param>
     /// <returns>The table name, such as <c>sales_order</c>.</returns>
@@ -44,7 +44,7 @@ internal static class JournalTableName
                 nameof(aggregateType));
         }
 
-        if (tableName is JournalSchema.Catalog or JournalSchema.PositionSequence)
+        if (tableName is JournalSchema.Catalog or JournalSchema.PositionSequence or JournalSchema.SchemaVersionView)
         {
             throw new ArgumentException(
                 $"The aggregate type '{aggregateType}' gives the table name '{tableName}', which every journal table "
