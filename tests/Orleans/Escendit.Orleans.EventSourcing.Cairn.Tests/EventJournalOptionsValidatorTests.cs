@@ -70,6 +70,47 @@ public class EventJournalOptionsValidatorTests
     }
 
     /// <summary>
+    /// The startup checks warn on excess rights, and retry an unavailable journal for a minute, by default.
+    /// </summary>
+    [Fact]
+    public void GivenNewOptionsWhenReadingTheStartupDefaultsThenWarnAndRetryForAMinute()
+    {
+        var options = new EventJournalOptions();
+
+        Assert.Equal(JournalPrivilegeCheck.Warn, options.PrivilegeCheck);
+        Assert.Equal(TimeSpan.FromMinutes(1), options.StartupRetryTimeout);
+        Assert.False(Validate(new EventJournalOptions { Source = "/sales" }).Failed);
+    }
+
+    /// <summary>
+    /// A privilege check that isn't one of the defined values is rejected.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(3)]
+    public void GivenUndefinedPrivilegeCheckWhenValidatingThenFailsNamingIt(int value)
+    {
+        var result = Validate(new EventJournalOptions { Source = "/sales", PrivilegeCheck = (JournalPrivilegeCheck)value });
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(EventJournalOptions.PrivilegeCheck), result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The retry timeout can be zero, to try once, but not negative.
+    /// </summary>
+    [Fact]
+    public void GivenNegativeRetryTimeoutWhenValidatingThenFailsNamingIt()
+    {
+        var result = Validate(new EventJournalOptions { Source = "/sales", StartupRetryTimeout = TimeSpan.FromTicks(-1) });
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(EventJournalOptions.StartupRetryTimeout), result.FailureMessage, StringComparison.Ordinal);
+        Assert.False(Validate(new EventJournalOptions { Source = "/sales", StartupRetryTimeout = TimeSpan.Zero }).Failed);
+    }
+
+    /// <summary>
     /// Every problem is reported at once.
     /// </summary>
     [Fact]

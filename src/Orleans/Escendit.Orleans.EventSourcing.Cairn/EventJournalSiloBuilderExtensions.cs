@@ -4,7 +4,10 @@
 namespace Escendit.Orleans.EventSourcing.Cairn;
 
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
+using Escendit.Orleans.EventSourcing.Cairn.Hosting;
+using global::Orleans;
 using global::Orleans.Hosting;
+using global::Orleans.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -15,7 +18,8 @@ using Microsoft.Extensions.Options;
 public static class EventJournalSiloBuilderExtensions
 {
     /// <summary>
-    /// Registers what every journal aggregate of the silo shares: the options, the clock, and the event id generator.
+    /// Registers what every journal aggregate of the silo shares: the options, the clock, the event id generator, and
+    /// the journal validation at startup.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -27,6 +31,12 @@ public static class EventJournalSiloBuilderExtensions
     /// <para>
     /// The clock is <see cref="TimeProvider.System"/>, and ids are UUIDv7s, unless a <see cref="TimeProvider"/> or an
     /// <see cref="IJournalEventIdGenerator"/> is registered already. The options are validated when the silo starts.
+    /// </para>
+    /// <para>
+    /// When the silo starts, the journal is validated too: the aggregate registrations, and, for the aggregates under
+    /// <c>CustomStorage</c>, the journal itself, through the store's <see cref="Journal.IJournalValidator"/>. A
+    /// problem stops the silo; see <see cref="EventJournalOptions.PrivilegeCheck"/> and
+    /// <see cref="EventJournalOptions.StartupRetryTimeout"/>.
     /// </para>
     /// </remarks>
     /// <param name="silo">The silo.</param>
@@ -42,6 +52,9 @@ public static class EventJournalSiloBuilderExtensions
             ServiceDescriptor.Singleton<IValidateOptions<EventJournalOptions>, EventJournalOptionsValidator>());
         silo.Services.TryAddSingleton(TimeProvider.System);
         silo.Services.TryAddSingleton<IJournalEventIdGenerator, UuidV7JournalEventIdGenerator>();
+        silo.Services.TryAddSingleton<JournalValidationState>();
+        silo.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, JournalStartupValidator>());
         return silo;
     }
 }

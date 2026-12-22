@@ -27,6 +27,19 @@ internal sealed class EventJournalOptionsValidator : IValidateOptions<EventJourn
                 $"{nameof(EventJournalOptions.MaxExecuteAttempts)} must be at least 1, not {options.MaxExecuteAttempts}.");
         }
 
+        if (!Enum.IsDefined(options.PrivilegeCheck))
+        {
+            failures.Add(
+                $"{nameof(EventJournalOptions.PrivilegeCheck)} must be Off, Warn, or Fail, not {options.PrivilegeCheck}.");
+        }
+
+        if (options.StartupRetryTimeout < TimeSpan.Zero)
+        {
+            failures.Add(
+                $"{nameof(EventJournalOptions.StartupRetryTimeout)} must be zero or more, not "
+                + $"{options.StartupRetryTimeout}.");
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 

@@ -160,3 +160,12 @@ override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.G
 override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.ToString() -> string!
 static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? right) -> bool
 static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? right) -> bool
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.PrivilegeCheck.get -> Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.PrivilegeCheck.set -> void
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.StartupRetryTimeout.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.StartupRetryTimeout.set -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck.Fail = 2 -> Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck.Off = 0 -> Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck.Warn = 1 -> Escendit.Orleans.EventSourcing.Cairn.JournalPrivilegeCheck
+static readonly Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultStartupRetryTimeout -> System.TimeSpan

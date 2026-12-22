@@ -48,7 +48,7 @@ public class JournalAggregateServiceCollectionExtensionsTests
 
         using var provider = services.BuildServiceProvider();
 
-        Assert.IsType<JournalAggregateStartupValidator>(Assert.Single(provider.GetServices<ILifecycleParticipant<ISiloLifecycle>>()));
+        Assert.IsType<JournalStartupValidator>(Assert.Single(provider.GetServices<ILifecycleParticipant<ISiloLifecycle>>()));
         var catalog = provider.GetRequiredService<JournalAggregateCatalog>();
         Assert.Equal(SalesOrderRegistration.AggregateType, catalog.GetRegistry(typeof(SalesOrderGrain)).AggregateType);
         Assert.Equal("catalog.widget", catalog.GetRegistry(typeof(WidgetGrain)).AggregateType);
