@@ -3,14 +3,19 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Aggregates;
 
+using System.Diagnostics;
 using System.Text;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
+using Npgsql;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 using Xunit;
 
 /// <summary>
-/// Tests the journal's metrics on a silo: under <c>CustomStorage</c> on PostgreSQL, appends, a replay, and a lost
-/// conflict are measured; under <c>LogStorage</c>, the journal isn't used, and nothing is.
+/// Tests the journal's telemetry on a silo: under <c>CustomStorage</c> on PostgreSQL, appends, a replay, and a lost
+/// conflict are measured, and Npgsql's spans nest under the journal's; under <c>LogStorage</c>, the journal isn't
+/// used, and nothing is measured.
 /// </summary>
 /// <param name="postgres">The PostgreSQL server.</param>
 public class JournalTelemetryTests(PostgreSqlContainerFixture postgres)
@@ -92,6 +97,61 @@ public class JournalTelemetryTests(PostgreSqlContainerFixture postgres)
         Assert.NotEmpty(reads.Skip(1));
         Assert.All(reads.Skip(1), read => Assert.Equal("reload", read.Tags["cairn.read.reason"]));
         Assert.Contains(reads, read => read.Value == 2);
+    }
+
+    /// <summary>
+    /// With a host's OpenTelemetry setup, as the README shows it with <c>AddNpgsql()</c>, every query Npgsql runs for
+    /// the journal is a span under the journal's read or append.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenOpenTelemetryWithNpgsqlWhenCommandsRunOnPostgreSqlThenTheQueriesNestUnderTheJournalSpans()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var silo = await AggregateSilo.StartAsync(
+            postgres,
+            JournalProvider.CustomStorage,
+            "telemetry_spans",
+            cancellationToken);
+        var database = new NpgsqlConnectionStringBuilder(silo.Database.ConnectionString).Database;
+        List<Activity> spans = [];
+        var order = silo.Order("org-01/order-telemetry-spans");
+        JournalRequestContext.SetActor("app_user", "user-01");
+
+        using (var tracing = Sdk.CreateTracerProviderBuilder()
+            .AddSource(CairnTelemetry.ActivitySourceName)
+            .AddNpgsql()
+            .AddInMemoryExporter(spans)
+            .Build())
+        {
+            await order.Place(80.00m, "CHF", cancellationToken);
+            await order.AddLine("sku-1", 2, cancellationToken);
+            tracing.ForceFlush();
+        }
+
+        // The provider is disposed, so the list is complete. Other tests share the process: only the queries on this
+        // test's database are this test's.
+        Dictionary<ActivitySpanId, Activity> journal = [];
+        List<Activity> queries = [];
+        foreach (var span in spans)
+        {
+            if (span.Source.Name == CairnTelemetry.ActivitySourceName)
+            {
+                journal[span.SpanId] = span;
+            }
+            else if (Equals(span.GetTagItem("db.namespace"), database))
+            {
+                queries.Add(span);
+            }
+        }
+
+        Assert.NotEmpty(queries);
+        Assert.All(queries, query => Assert.True(
+            journal.ContainsKey(query.ParentSpanId),
+            $"The query span '{query.DisplayName}' isn't under a journal span."));
+        Assert.Equal(
+            ["cairn.journal.append", "cairn.journal.read"],
+            queries.Select(query => journal[query.ParentSpanId].OperationName).Distinct().Order());
     }
 
     /// <summary>
