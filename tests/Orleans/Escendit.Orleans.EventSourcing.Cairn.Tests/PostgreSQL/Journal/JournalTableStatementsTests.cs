@@ -88,6 +88,26 @@ public class JournalTableStatementsTests
     }
 
     /// <summary>
+    /// The probe selects every column the store writes or reads, each once, and no rows, so it fails on a missing
+    /// column or a missing <c>SELECT</c> without reading the journal.
+    /// </summary>
+    [Fact]
+    public void GivenProbeWhenBuildingThenSelectsEveryColumnTheStoreUsesWithoutRows()
+    {
+        var statements = JournalTableStatements.For("sales.order");
+        string[] columns =
+        [
+            "organization", "aggregate_id", "version", "id", "source", "type", "datacontenttype", "dataschema",
+            "partitionkey", "data", "dataref", "correlationid", "causationid", "traceparent", "tracestate", "authtype",
+            "authid", "occurred_at", "raised_at", "recorded_at",
+        ];
+
+        Assert.Equal(
+            $"SELECT {string.Join(", ", columns)} FROM journal.\"sales_order\" LIMIT 0",
+            statements.Probe);
+    }
+
+    /// <summary>
     /// The store writes every column but <c>position</c> and <c>recorded_at</c>, which come from the database, and
     /// reads every column but <c>position</c>, which is never exposed, and the stream's own columns.
     /// </summary>

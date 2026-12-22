@@ -78,6 +78,28 @@ public class PostgreSqlJournalServiceCollectionExtensionsTests
     }
 
     /// <summary>
+    /// The validator is registered with the store and checks the journal through the store's data source, so it
+    /// connects as the silo's role.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRegisteredStoreWhenResolvingTheValidatorThenUsesTheStoresDataSource()
+    {
+        await using var unkeyed = NpgsqlDataSource.Create(ConnectionString);
+        await using var keyed = NpgsqlDataSource.Create(ConnectionString);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(unkeyed)
+            .AddKeyedSingleton("journal", keyed)
+            .AddCairnPostgreSqlJournal(options => options.DataSourceKey = "journal")
+            .BuildServiceProvider();
+
+        var validator = Assert.IsType<PostgreSqlJournalValidator>(provider.GetRequiredService<IJournalValidator>());
+
+        Assert.Same(keyed, validator.DataSource);
+        Assert.Same(validator, provider.GetRequiredService<IJournalValidator>());
+    }
+
+    /// <summary>
     /// The options are validated: a blank key fails when the options are read.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>

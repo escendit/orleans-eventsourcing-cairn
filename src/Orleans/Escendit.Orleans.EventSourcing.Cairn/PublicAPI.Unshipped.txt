@@ -134,3 +134,29 @@ abstract Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ApplyUpdatesToStorage(System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent!>!>! updates, int expectedVersion) -> System.Threading.Tasks.Task<bool>!
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ClearStoredState() -> System.Threading.Tasks.Task!
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ReadStateFromStorage() -> System.Threading.Tasks.Task<System.Collections.Generic.KeyValuePair<int, TState!>>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalValidator
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalValidator.ValidateAsync(System.Collections.Generic.IReadOnlyList<string!>! aggregateTypes, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding!>!>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind.ExcessPrivilege = 1 -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind.Missing = 0 -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind.UnknownAggregate = 2 -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalUnavailableException
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalUnavailableException.JournalUnavailableException(string! message, System.Exception! innerException) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalUnavailableException.JournalUnavailableException(string! message) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalUnavailableException.JournalUnavailableException() -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.AggregateType.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.AggregateType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.Deconstruct(out string? AggregateType, out Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind Kind, out string! Message) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.Equals(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.JournalValidationFinding(string? AggregateType, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind Kind, string! Message) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.Kind.get -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalFindingKind
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.Kind.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.Message.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.Message.init -> void
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.ToString() -> string!
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding? right) -> bool

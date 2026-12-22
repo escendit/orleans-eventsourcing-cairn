@@ -30,6 +30,9 @@ internal sealed class JournalTableStatements
             $"SELECT {string.Join(", ", JournalColumns.Read)} FROM {table} "
             + "WHERE organization = $1 AND aggregate_id = $2 ORDER BY version";
         DeleteOrganization = $"DELETE FROM {table} WHERE organization = $1";
+        Probe =
+            $"SELECT {string.Join(", ", JournalColumns.Written.Concat(JournalColumns.Read).Distinct(StringComparer.Ordinal))} "
+            + $"FROM {table} LIMIT 0";
     }
 
     /// <summary>
@@ -62,6 +65,13 @@ internal sealed class JournalTableStatements
     /// </summary>
     /// <value>The statement.</value>
     public string DeleteOrganization { get; }
+
+    /// <summary>
+    /// Gets the statement that selects every column the store writes or reads, each once, and no rows: it fails on a
+    /// missing column or a missing <c>SELECT</c> without reading any event.
+    /// </summary>
+    /// <value>The statement.</value>
+    public string Probe { get; }
 
     /// <summary>
     /// Builds the statements for an aggregate type's journal table.
