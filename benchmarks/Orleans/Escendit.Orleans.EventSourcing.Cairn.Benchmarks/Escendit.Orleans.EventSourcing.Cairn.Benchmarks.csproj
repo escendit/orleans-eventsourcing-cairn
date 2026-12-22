@@ -10,5 +10,12 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
+    <!-- Runs Cairn's migrations and the benchmark journal's on PostgreSQL. -->
+    <PackageReference Include="FluentMigrator.Runner.Postgres" />
+    <!-- The benchmark aggregate's grain, its Orleans code generation, and a one-silo cluster to activate it in. -->
+    <PackageReference Include="Microsoft.Orleans.EventSourcing" />
+    <PackageReference Include="Microsoft.Orleans.TestingHost" />
+    <!-- PostgreSQL in Docker, with the image the integration tests pin. -->
+    <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 </Project>
