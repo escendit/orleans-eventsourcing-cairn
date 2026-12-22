@@ -197,6 +197,27 @@ public class JournalTelemetryTests
     }
 
     /// <summary>
+    /// The store is called under the append's and the read's spans, so a database client's spans nest under them, and
+    /// each span ends before the call returns: the caller's span is current again.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAnAppendAndAReadWhenTheStoreIsCalledThenItRunsUnderTheirSpans()
+    {
+        using var capture = new TelemetryCapture();
+        var caller = Activity.Current;
+        var store = new ObservingJournalStore();
+
+        await AppendAsync(capture, store, 0, 1);
+        await ReadAsync(capture, store, JournalReadReason.Activation);
+
+        Assert.Equal(capture.Activities, store.Spans);
+        Assert.Equal(["cairn.journal.append", "cairn.journal.read"], store.Spans.Select(span => span!.OperationName));
+        Assert.All(store.Spans, span => Assert.Same(caller, span!.Parent));
+        Assert.Same(caller, Activity.Current);
+    }
+
+    /// <summary>
     /// A read, with its upcasting and folding, is timed in seconds by the injected clock, and logged at debug level.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>

@@ -55,6 +55,34 @@ public class JournaledAggregateTests
     }
 
     /// <summary>
+    /// A read that fails before the state was first loaded is the activation's, and so is the read Orleans retries it
+    /// with: the state isn't loaded until a read succeeds.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAFirstReadThatFailsWhenOrleansRetriesItThenBothReadsAreTaggedActivation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new ObservingJournalStore(failingReads: 1);
+        using var logs = new RecordingLoggerProvider();
+        await using var cluster = await StartAsync(store, logs, cancellationToken);
+        using var capture = Capture(cluster);
+        var order = cluster.Client.GetGrain<ISalesOrderGrain>("org-01/order-retried");
+        JournalRequestContext.SetActor("app_user", "user-01");
+
+        await order.Place(80.00m, "CHF", cancellationToken);
+
+        Assert.Equal(new SalesOrderSnapshot(1, true, 80.00m, "CHF", 0), await order.GetSnapshot(cancellationToken));
+        var reads = capture.Of("cairn.journal.read.duration");
+        Assert.Equal(2, reads.Count);
+        Assert.All(reads, read => Assert.Equal("activation", read.Tags["cairn.read.reason"]));
+        Assert.Equal(typeof(TimeoutException).FullName, reads[0].Tags["error.type"]);
+        Assert.False(reads[1].Tags.ContainsKey("error.type"));
+        var replay = Assert.Single(capture.Of("cairn.journal.read.events"));
+        Assert.Equal((0d, "activation"), (replay.Value, replay.Tags["cairn.read.reason"]));
+    }
+
+    /// <summary>
     /// A command that loses a conflict on each of its attempts is logged as a warning, with the aggregate type and the
     /// number of attempts, and every lost conflict is counted.
     /// </summary>
