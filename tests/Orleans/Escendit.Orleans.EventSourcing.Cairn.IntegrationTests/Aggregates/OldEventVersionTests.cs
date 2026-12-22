@@ -21,30 +21,43 @@ public class OldEventVersionTests(PostgreSqlContainerFixture postgres)
     private const string OlderMajor = "order-0001";
 
     /// <summary>
-    /// Gets every stream the fixtures record, with the snapshot it activates to: an older major (<c>placed.v1</c>,
-    /// upcast to <see cref="SalesOrderUpcasters.DefaultCurrency"/>), an older minor (<c>placed.v2.0</c>), and the
-    /// current version (<c>placed.v2.1</c>).
+    /// Gets every stream the fixtures record, with the placed order's snapshot it activates to, field by field so
+    /// each row stays serializable: an older major (<c>placed.v1</c>, upcast to
+    /// <see cref="SalesOrderUpcasters.DefaultCurrency"/>), an older minor (<c>placed.v2.0</c>), and the current version
+    /// (<c>placed.v2.1</c>).
     /// </summary>
-    /// <value>The aggregate ids, in <c>org-01</c>, and their snapshots.</value>
-    public static TheoryData<string, SalesOrderSnapshot> Streams { get; } = new()
+    /// <value>The aggregate ids, in <c>org-01</c>, with their version, amount, currency, and quantity.</value>
+    public static TheoryData<string, int, decimal, string, int> Streams { get; } = new()
     {
-        { OlderMajor, new SalesOrderSnapshot(2, true, 120.50m, SalesOrderUpcasters.DefaultCurrency, 3) },
-        { "order-0002", new SalesOrderSnapshot(1, true, 80.00m, "CHF", 0) },
-        { "order-0003", new SalesOrderSnapshot(1, true, 42.10m, "USD", 0) },
+        { OlderMajor, 2, 120.50m, SalesOrderUpcasters.DefaultCurrency, 3 },
+        { "order-0002", 1, 80.00m, "CHF", 0 },
+        { "order-0003", 1, 42.10m, "USD", 0 },
     };
+
+    /// <summary>
+    /// Gets the aggregate id of every stream the fixtures record.
+    /// </summary>
+    /// <value>The aggregate ids, in <c>org-01</c>.</value>
+    public static TheoryData<string> AggregateIds { get; } = [OlderMajor, "order-0002", "order-0003"];
 
     /// <summary>
     /// The aggregate activates on a stream's fixture rows to the state they record, through the upcasters where
     /// they're of an older major.
     /// </summary>
     /// <param name="aggregateId">The stream's aggregate id.</param>
-    /// <param name="expected">The snapshot the stream activates to.</param>
+    /// <param name="version">The version it activates to.</param>
+    /// <param name="amount">The amount it activates to.</param>
+    /// <param name="currency">The currency it activates to.</param>
+    /// <param name="quantity">The total quantity of its lines.</param>
     /// <returns>A task that completes when the test has run.</returns>
     [Theory]
     [MemberData(nameof(Streams))]
     public async Task GivenEveryFixtureStreamWhenActivatingThenTheStateMatches(
         string aggregateId,
-        SalesOrderSnapshot expected)
+        int version,
+        decimal amount,
+        string currency,
+        int quantity)
     {
         ArgumentException.ThrowIfNullOrEmpty(aggregateId);
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -52,7 +65,7 @@ public class OldEventVersionTests(PostgreSqlContainerFixture postgres)
 
         var snapshot = await silo.Order($"org-01/{aggregateId}").GetSnapshot(cancellationToken);
 
-        Assert.Equal(expected, snapshot);
+        Assert.Equal(new SalesOrderSnapshot(version, true, amount, currency, quantity), snapshot);
     }
 
     /// <summary>
@@ -60,16 +73,13 @@ public class OldEventVersionTests(PostgreSqlContainerFixture postgres)
     /// <c>position</c> and <c>recorded_at</c> included, and <c>data</c> the fixture's text. The command added one row.
     /// </summary>
     /// <param name="aggregateId">The stream's aggregate id.</param>
-    /// <param name="expected">The snapshot the stream activates to.</param>
     /// <returns>A task that completes when the test has run.</returns>
     [Theory]
-    [MemberData(nameof(Streams))]
+    [MemberData(nameof(AggregateIds))]
     public async Task GivenRowsOfAnOlderVersionWhenACommandRunsThenTheOldRowsAreUnchangedByteForByte(
-        string aggregateId,
-        SalesOrderSnapshot expected)
+        string aggregateId)
     {
         ArgumentException.ThrowIfNullOrEmpty(aggregateId);
-        ArgumentNullException.ThrowIfNull(expected);
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var silo = await SeededSiloAsync("bytes", aggregateId, cancellationToken);
         var seeded = await JournalRows.ReadAsync(silo.Database, "org-01", aggregateId, cancellationToken);
@@ -78,7 +88,8 @@ public class OldEventVersionTests(PostgreSqlContainerFixture postgres)
         await silo.Order($"org-01/{aggregateId}").AddLine("sku-9", 4, cancellationToken);
 
         var after = await JournalRows.ReadAsync(silo.Database, "org-01", aggregateId, cancellationToken);
-        Assert.Equal(expected.Version + 1, after.Count);
+        Assert.Equal(Fixtures(aggregateId).Count(), seeded.Count);
+        Assert.Equal(seeded.Count + 1, after.Count);
         Assert.Equal(seeded, after.Take(seeded.Count));
         Assert.Equal(
             Fixtures(aggregateId).Select(fixture => Encoding.UTF8.GetString(fixture.Recorded.Event.Data!.Value.Span)),
