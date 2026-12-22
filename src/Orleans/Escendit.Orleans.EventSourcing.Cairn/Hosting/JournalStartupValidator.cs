@@ -140,7 +140,7 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
         EventId = 5,
         Level = LogLevel.Information,
         Message = "The journal can serve the aggregate type(s) {AggregateTypes}.")]
-    private static partial void LogPassed(ILogger logger, string aggregateTypes);
+    private static partial void LogPassed(ILogger logger, IReadOnlyList<string> aggregateTypes);
 
     private async Task Validate(CancellationToken cancellationToken)
     {
@@ -237,14 +237,9 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
             }
         }
 
-        if (failures.Count > 0)
+        if (failures.Count == 0)
         {
-            return (warnings, failures);
-        }
-
-        if (logger.IsEnabled(LogLevel.Information))
-        {
-            LogPassed(logger, Quote(aggregateTypes));
+            LogPassed(logger, aggregateTypes);
         }
 
         return (warnings, failures);
