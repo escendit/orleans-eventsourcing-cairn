@@ -146,10 +146,10 @@ internal sealed class AggregateJournal<TState, TEvent>(
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(apply);
         var operation = telemetry.StartRead(stream.AggregateType, reason);
+        var state = new TState();
+        var version = 0;
         try
         {
-            var state = new TState();
-            var version = 0;
             await foreach (var recorded in store.ReadAsync(stream, cancellationToken))
             {
                 if (recorded.Version != version + 1)
@@ -165,16 +165,17 @@ internal sealed class AggregateJournal<TState, TEvent>(
                 apply(state, @event);
                 version = recorded.Version;
             }
-
-            // The versions have no gap, so the version is the number of events read.
-            telemetry.CompleteRead(operation, version);
-            return new KeyValuePair<int, TState>(version, state);
         }
         catch (Exception exception)
         {
             telemetry.FailRead(operation, exception);
             throw;
         }
+
+        // Outside the try, so a read is reported once, as completed or as failed. The versions have no gap, so the
+        // version is the number of events read.
+        telemetry.CompleteRead(operation, version);
+        return new KeyValuePair<int, TState>(version, state);
     }
 
     /// <summary>
@@ -191,17 +192,20 @@ internal sealed class AggregateJournal<TState, TEvent>(
         CancellationToken cancellationToken)
     {
         var operation = telemetry.StartAppend(stream.AggregateType, events.Count);
+        bool appended;
         try
         {
-            var appended = await store.AppendAsync(stream, expectedVersion, events, cancellationToken);
-            telemetry.CompleteAppend(operation, events.Count, expectedVersion, appended);
-            return appended;
+            appended = await store.AppendAsync(stream, expectedVersion, events, cancellationToken);
         }
         catch (Exception exception)
         {
             telemetry.FailAppend(operation, exception);
             throw;
         }
+
+        // Outside the try, so an append is reported once, as answered or as failed.
+        telemetry.CompleteAppend(operation, events.Count, expectedVersion, appended);
+        return appended;
     }
 
     private void CheckOrganization(Recorded<TEvent> recorded)
