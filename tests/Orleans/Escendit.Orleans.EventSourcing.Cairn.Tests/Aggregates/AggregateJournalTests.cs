@@ -5,6 +5,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Aggregates;
 
 using System.Text;
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
+using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fixtures;
@@ -173,7 +174,7 @@ public class AggregateJournalTests
             store.Seed(fixture.Stream, fixture.Recorded);
         }
 
-        var (version, state) = await Journal().ReadAsync(store, Apply, TestContext.Current.CancellationToken);
+        var (version, state) = await Journal().ReadAsync(store, Apply, JournalReadReason.Activation, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, version);
         Assert.True(state.Placed);
@@ -190,6 +191,7 @@ public class AggregateJournalTests
         var (version, state) = await Journal().ReadAsync(
             new InMemoryJournalStore(),
             Apply,
+            JournalReadReason.Activation,
             TestContext.Current.CancellationToken);
 
         Assert.Equal(0, version);
@@ -208,7 +210,7 @@ public class AggregateJournalTests
         store.Seed(line.Stream, line.Recorded);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => Journal().ReadAsync(store, Apply, TestContext.Current.CancellationToken));
+            () => Journal().ReadAsync(store, Apply, JournalReadReason.Activation, TestContext.Current.CancellationToken));
 
         Assert.Contains("version 2", exception.Message, StringComparison.Ordinal);
     }
@@ -219,7 +221,7 @@ public class AggregateJournalTests
 
     private static AggregateJournal<SalesOrderState, SalesOrderEvent> Journal(
         Action<JournalAggregateBuilder>? configure = null) =>
-        new(Stream, SalesOrderRegistrations.Registry(configure), Source);
+        new(Stream, SalesOrderRegistrations.Registry(configure), Source, DiscardedTelemetry.Instance);
 
     private static Recorded<SalesOrderEvent> Record(
         SalesOrderEvent @event,

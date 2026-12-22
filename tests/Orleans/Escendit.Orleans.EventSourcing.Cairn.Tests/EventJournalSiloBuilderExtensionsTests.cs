@@ -3,7 +3,9 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests;
 
+using System.Diagnostics.Metrics;
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
+using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,6 +92,26 @@ public class EventJournalSiloBuilderExtensionsTests
 
         Assert.Single(provider.GetServices<IValidateOptions<EventJournalOptions>>());
         Assert.Equal(2, provider.GetRequiredService<IOptions<EventJournalOptions>>().Value.MaxExecuteAttempts);
+    }
+
+    /// <summary>
+    /// The journal's telemetry is registered once, however often the journal is added, with its meter from the
+    /// silo's meter factory.
+    /// </summary>
+    [Fact]
+    public void GivenTwoCallsWhenAddingThenTheTelemetryIsRegisteredOnceOnTheSilosMeterFactory()
+    {
+        var silo = new ServiceSiloBuilder();
+        silo.AddEventJournal(options => options.Source = "/sales").AddEventJournal(_ => { });
+        using var provider = silo.Services.BuildServiceProvider();
+        using var capture = new TelemetryCapture(provider.GetRequiredService<IMeterFactory>());
+
+        var telemetry = provider.GetRequiredService<JournalTelemetry>();
+        telemetry.CompleteRead(telemetry.StartRead("sales.order", JournalReadReason.Activation), 0);
+
+        Assert.Single(silo.Services, service => service.ServiceType == typeof(JournalTelemetry));
+        Assert.Same(telemetry, provider.GetRequiredService<JournalTelemetry>());
+        Assert.Single(capture.Of("cairn.journal.read.events"));
     }
 
     /// <summary>

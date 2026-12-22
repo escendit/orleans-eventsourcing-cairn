@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn;
 
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
+using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Hosting;
 using global::Orleans;
 using global::Orleans.Hosting;
@@ -44,6 +45,12 @@ public static class EventJournalSiloBuilderExtensions
     /// unhealthy until the journal has been validated or when it failed, degraded when it passed with warnings, and
     /// healthy otherwise. It reports what the silo found when it started, and doesn't query the journal on each probe.
     /// </para>
+    /// <para>
+    /// The journal's appends and reads are traced by the <c>ActivitySource</c>
+    /// <see cref="CairnTelemetry.ActivitySourceName"/>, measured by the <c>Meter</c> <see cref="CairnTelemetry.MeterName"/>
+    /// (created through the silo's <c>IMeterFactory</c>), and logged. None of them carries the organization, the
+    /// aggregate id, or an event's data.
+    /// </para>
     /// </remarks>
     /// <param name="silo">The silo.</param>
     /// <param name="configure">Configures the options; <see cref="EventJournalOptions.Source"/> is required.</param>
@@ -58,6 +65,9 @@ public static class EventJournalSiloBuilderExtensions
             ServiceDescriptor.Singleton<IValidateOptions<EventJournalOptions>, EventJournalOptionsValidator>());
         silo.Services.TryAddSingleton(TimeProvider.System);
         silo.Services.TryAddSingleton<IJournalEventIdGenerator, UuidV7JournalEventIdGenerator>();
+        silo.Services.AddMetrics();
+        silo.Services.AddLogging();
+        silo.Services.TryAddSingleton<JournalTelemetry>();
         silo.Services.TryAddSingleton<JournalValidationState>();
         silo.Services.TryAddEnumerable(
             ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, JournalStartupValidator>());

@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn;
 
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
+using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using global::Orleans;
@@ -53,6 +54,7 @@ public abstract class JournaledAggregate<TState, TEvent>
 {
     private AggregateKey? _key;
     private AggregateJournal<TState, TEvent>? _journal;
+    private bool _stateLoaded;
 
     /// <summary>
     /// Gets the organization the aggregate belongs to, from its grain key.
@@ -88,8 +90,14 @@ public abstract class JournaledAggregate<TState, TEvent>
     /// Called by the <c>CustomStorage</c> log-consistency provider; grain code never calls it.
     /// </remarks>
     /// <returns>The aggregate's version and state.</returns>
-    public Task<KeyValuePair<int, TState>> ReadStateFromStorage() =>
-        Journal.ReadAsync(GetStore(), Apply, CancellationToken.None);
+    public async Task<KeyValuePair<int, TState>> ReadStateFromStorage()
+    {
+        // Until the state is loaded once, a read is the activation's; every read after it reloads.
+        var reason = _stateLoaded ? JournalReadReason.Reload : JournalReadReason.Activation;
+        var state = await Journal.ReadAsync(GetStore(), Apply, reason, CancellationToken.None);
+        _stateLoaded = true;
+        return state;
+    }
 
     /// <summary>
     /// Appends raised events to the journal, after the aggregate's version.
@@ -147,13 +155,13 @@ public abstract class JournaledAggregate<TState, TEvent>
         var ids = ServiceProvider.GetService<IJournalEventIdGenerator>() ?? throw NotRegistered("AddEventJournal");
         var timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
         var options = ServiceProvider.GetRequiredService<IOptions<EventJournalOptions>>().Value;
-        return ConditionalExecution.RunAsync<TState, TEvent, Recorded<TEvent>>(
+        return ReportConflictsExhaustedAsync(ConditionalExecution.RunAsync<TState, TEvent, Recorded<TEvent>>(
             () => State,
             decide,
             events => Record(events, timeProvider, ids),
             recorded => RaiseConditionalEvents(recorded),
             RefreshNow,
-            options.MaxExecuteAttempts);
+            options.MaxExecuteAttempts));
     }
 
     /// <summary>
@@ -176,6 +184,19 @@ public abstract class JournaledAggregate<TState, TEvent>
 
     private static InvalidOperationException NotRegistered(string call) =>
         new($"The event journal isn't registered on the silo: call {call}.");
+
+    private async Task ReportConflictsExhaustedAsync(Task execution)
+    {
+        try
+        {
+            await execution;
+        }
+        catch (AggregateConflictException exception)
+        {
+            Journal.ReportConflictsExhausted(exception.Attempts);
+            throw;
+        }
+    }
 
     private Task CheckKey(CancellationToken cancellationToken)
     {
@@ -201,7 +222,12 @@ public abstract class JournaledAggregate<TState, TEvent>
             ?? throw NotRegistered($"AddJournalAggregate<{GetType().Name}>");
         var registry = catalog.GetRegistry(GetType());
         var options = ServiceProvider.GetRequiredService<IOptions<EventJournalOptions>>().Value;
-        return new AggregateJournal<TState, TEvent>(Key.ToStream(registry.AggregateType), registry, options.Source);
+        var telemetry = ServiceProvider.GetService<JournalTelemetry>() ?? throw NotRegistered("AddEventJournal");
+        return new AggregateJournal<TState, TEvent>(
+            Key.ToStream(registry.AggregateType),
+            registry,
+            options.Source,
+            telemetry);
     }
 
     private IJournalStore GetStore() =>
