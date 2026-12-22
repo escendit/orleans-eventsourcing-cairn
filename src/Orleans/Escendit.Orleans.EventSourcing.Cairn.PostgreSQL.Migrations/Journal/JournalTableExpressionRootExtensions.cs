@@ -61,7 +61,7 @@ public static class JournalTableExpressionRootExtensions
     /// The table name is derived from the aggregate type: each <c>.</c> becomes <c>_</c>, so <c>sales.order</c> gets
     /// <c>journal.sales_order</c>. It must match <c>^[a-z][a-z0-9_]*$</c>, be at most 49 bytes long, so its
     /// constraint names (<c>sales_order_pkey</c>, <c>sales_order_id_key</c>, <c>sales_order_version_check</c>) fit
-    /// PostgreSQL's 63-byte limit, and not be <c>aggregates</c> or <c>position</c>.
+    /// PostgreSQL's 63-byte limit, and not be <c>aggregates</c>, <c>position</c>, or <c>schema_version</c>.
     /// </para>
     /// <para>
     /// When the migration runs, it first checks that nothing in the <c>journal</c> schema already takes a name it
@@ -74,7 +74,9 @@ public static class JournalTableExpressionRootExtensions
     /// <para>
     /// With a <paramref name="role"/>, that role gets <c>SELECT</c> and <c>INSERT</c> on the table, and what it needs
     /// to use it: <c>USAGE</c> on the <c>journal</c> schema and the <c>journal.position</c> sequence, and
-    /// <c>SELECT</c> on the catalog. With none, nothing is granted.
+    /// <c>SELECT</c> on the catalog and on <c>journal.schema_version</c>, which the startup validation reads. The view
+    /// is granted only if it exists; Cairn's migration that creates it grants it to the roles granted before. With
+    /// none, nothing is granted.
     /// </para>
     /// </remarks>
     /// <param name="root">The migration's <c>Create</c>.</param>
@@ -238,7 +240,19 @@ public static class JournalTableExpressionRootExtensions
         GRANT USAGE ON SCHEMA {JournalSchema.Name} TO {grantee};
         GRANT USAGE ON SEQUENCE {JournalSchema.Name}.{JournalSchema.PositionSequence} TO {grantee};
         GRANT SELECT ON TABLE {JournalSchema.Name}.{JournalSchema.Catalog} TO {grantee};
+        {GrantSchemaVersion(grantee)}
         """;
+
+    // The view comes with a later Cairn migration than the catalog, so an application's migration may run before it.
+    // Then the view isn't granted here; that migration grants it to every role that reads the catalog. The block's
+    // body is a quoted string, so every quote in it, the role's included, is doubled.
+    private static string GrantSchemaVersion(string grantee)
+    {
+        const string View = $"{JournalSchema.Name}.{JournalSchema.SchemaVersionView}";
+        var body =
+            $"BEGIN IF to_regclass('{View}') IS NOT NULL THEN GRANT SELECT ON TABLE {View} TO {grantee}; END IF; END";
+        return $"DO '{body.Replace("'", "''", StringComparison.Ordinal)}';";
+    }
 
     private static void EnsureNamesAreFree(
         IDbConnection connection,

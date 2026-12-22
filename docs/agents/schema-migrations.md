@@ -13,8 +13,8 @@ role that may change the schema. The silo's role only reads and appends (see
 Two kinds of migrations change the journal:
 
 - **Cairn's own migrations**, in this package: the `journal` schema, the catalog table
-  `journal.aggregates (aggregate_type, table_name, created_at)`, the shared `bigint` sequence for `position`, and
-  every later change to the shape of the journal tables.
+  `journal.aggregates (aggregate_type, table_name, created_at)`, the shared `bigint` sequence for `position`, the
+  view `journal.schema_version`, and every later change to the shape of the journal tables.
 - **The application's migrations**, in the application: one `Create.JournalTable("sales.order")` per aggregate type.
   It creates the table in the current shape and records it in the catalog.
 
@@ -43,8 +43,15 @@ application's table, or the other way round.
 - Cairn's migrations are `internal`, so they aren't API surface. `AddCairnJournal` lists them through an
   `IMigrationSourceItem`, because FluentMigrator's assembly scan only sees public types.
 
-The startup validation compares the version in Cairn's table with the one the build needs. A newer schema is fine; an
+The startup validation compares Cairn's schema version with the one the build needs. A newer schema is fine; an
 older one stops the silo.
+
+- The silo's role reads the version from the view `journal.schema_version`, `SELECT max(version)` over Cairn's
+  version table, and has no right on the version table itself (see
+  [ADR 0003](../decisions/0003-expose-the-schema-version-to-the-silo-role.md)). The view reads the table live, so a
+  later Cairn migration raises the version it reports without changing the view.
+- The version the build needs is `JournalSchema.RequiredVersion`, the version of Cairn's latest migration. A unit test
+  keeps the two equal, so a new Cairn migration must raise it.
 
 ## Names
 
@@ -84,8 +91,8 @@ and the migration's transaction rolls back with nothing created.
 has a row for the aggregate type that names the derived table, and that the table exists. Only then does it delete the
 catalog row and drop the table with its event data. If a check fails, it throws and the migration's transaction rolls
 back, so it never drops a table that isn't this aggregate type's journal table (`sales_order` derives the same table
-name as `sales.order`). The grants on the shared schema, sequence, and catalog stay, since other journal tables still
-need them.
+name as `sales.order`). The grants on the shared schema, sequence, catalog, and version view stay, since other journal
+tables still need them.
 
 Cairn's migrations and `Create.JournalTable` use FluentMigrator's builders (`Create.Schema`, `Create.Table`,
 `Create.UniqueConstraint`, `Create.Sequence`, and their `Delete` counterparts) wherever FluentMigrator has one. Raw SQL
@@ -99,10 +106,14 @@ Rolling Cairn's migrations back to before `M20261221120000CreateJournal` fails w
 - **Table names** are derived from the aggregate type (`sales.order` → `sales_order`), checked against
   `^[a-z][a-z0-9_]*$`, and quoted. Never build a table name from anything else. A table name is at most 49 bytes, so
   every name derived from it, up to `<table>_version_check`, fits PostgreSQL's 63-byte identifier limit and is never
-  truncated. `aggregates` and `position`, the shared catalog and sequence, are rejected.
-- **Grants are parameters.** The caller names the role that gets `SELECT` and `INSERT`. No role name is built in, and
-  with no role given, nothing is granted. `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every
-  role.
+  truncated. `aggregates`, `position`, and `schema_version`, the shared catalog, sequence, and version view, are
+  rejected.
+- **Grants are parameters.** The caller names the role that gets `SELECT` and `INSERT` on the table, and what it needs
+  to use it: `USAGE` on the `journal` schema and the `position` sequence, and `SELECT` on `journal.aggregates` and
+  `journal.schema_version`, which the startup validation reads. The view is granted only if it exists, since an
+  application's migration may run against an older Cairn schema; the Cairn migration that creates it grants it to
+  every role that already reads the catalog. No role name is built in, and with no role given, nothing is granted.
+  `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every role.
 - Examples use neutral aggregate types, such as `sales.order`.
 
 ## Changing every journal table

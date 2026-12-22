@@ -35,6 +35,8 @@ public class JournalTableNameTests
         "sales.order\n",
         "aggregates",
         "position",
+        "schema.version",
+        "schema_version",
     ];
 
     /// <summary>

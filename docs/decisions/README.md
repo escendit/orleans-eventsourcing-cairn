@@ -8,6 +8,8 @@ One record per decision that shaped Cairn. When and how to write one is in
 | Number | Title | Status |
 | --- | --- | --- |
 | [0001](0001-allow-the-postgresql-licence.md) | Allow the PostgreSQL licence | Accepted |
+| [0002](0002-ship-a-journal-health-check.md) | Ship a journal health check | Accepted |
+| [0003](0003-expose-the-schema-version-to-the-silo-role.md) | Expose the schema version to the silo role | Accepted |
 
 ## Template
 

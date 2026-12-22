@@ -94,8 +94,28 @@ public class JournalTableExpressionRootExtensionsTests
             GRANT USAGE ON SCHEMA journal TO "journal ""writer""";
             GRANT USAGE ON SEQUENCE journal.position TO "journal ""writer""";
             GRANT SELECT ON TABLE journal.aggregates TO "journal ""writer""";
+            DO 'BEGIN IF to_regclass(''journal.schema_version'') IS NOT NULL THEN GRANT SELECT ON TABLE journal.schema_version TO "journal ""writer"""; END IF; END';
             """",
             grants);
+    }
+
+    /// <summary>
+    /// The view is granted in a quoted block, so a role with a quote in its name can't end the block early.
+    /// </summary>
+    [Fact]
+    public void GivenRoleWithAQuoteWhenCreatingAJournalTableThenEscapesItInTheViewGrant()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order", "journal'writer");
+
+        var grants = Assert.Single(Sql(context), sql => sql.Contains("GRANT", StringComparison.Ordinal));
+        Assert.EndsWith(
+            """
+            DO 'BEGIN IF to_regclass(''journal.schema_version'') IS NOT NULL THEN GRANT SELECT ON TABLE journal.schema_version TO "journal''writer"; END IF; END';
+            """,
+            grants,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

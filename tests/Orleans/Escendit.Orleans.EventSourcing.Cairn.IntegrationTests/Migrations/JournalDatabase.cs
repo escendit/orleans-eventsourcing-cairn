@@ -169,7 +169,17 @@ public sealed partial class JournalDatabase : IAsyncDisposable
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => DataSource.DisposeAsync();
+    /// <remarks>
+    /// The migration runners connect with the connection string, through Npgsql's global pool, which would keep their
+    /// connections to this database open after the test. They're closed here too, so the tests together don't run
+    /// the server out of connections.
+    /// </remarks>
+    public async ValueTask DisposeAsync()
+    {
+        await DataSource.DisposeAsync();
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        NpgsqlConnection.ClearPool(connection);
+    }
 
     [GeneratedRegex(@"^[a-z][a-z0-9_]{0,62}\z", RegexOptions.CultureInvariant)]
     private static partial Regex SimpleIdentifier();

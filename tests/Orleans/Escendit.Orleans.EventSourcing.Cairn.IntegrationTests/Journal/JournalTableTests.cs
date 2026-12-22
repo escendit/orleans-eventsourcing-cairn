@@ -242,6 +242,31 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
+    /// Acting as the role, Cairn's schema version can be read through <c>journal.schema_version</c>, which
+    /// <c>Create.JournalTable</c> grants, though the role has no right on the version table itself.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRoleWhenCreatingAJournalTableThenTheRoleCanReadTheSchemaVersion()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_schema_version", cancellationToken);
+        await using var connection = await database.DataSource.OpenConnectionAsync(cancellationToken);
+        await using (var setRole = new NpgsqlCommand($"SET ROLE {M20261221130000CreateSalesOrderJournal.Role}", connection))
+        {
+            await setRole.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var read = new NpgsqlCommand("SELECT version FROM journal.schema_version", connection);
+        var version = await read.ExecuteScalarAsync(cancellationToken);
+        await using var readTable = new NpgsqlCommand("SELECT version FROM public.cairn_version_info", connection);
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => readTable.ExecuteScalarAsync(cancellationToken));
+
+        Assert.Equal(20261222080453L, version);
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
+    }
+
+    /// <summary>
     /// Acting as the role, an append and a read succeed, and an update is denied.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
@@ -293,7 +318,10 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         database.MigrateApplicationDown(Applications, 0);
 
         Assert.False(await database.ExistsAsync(
-            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'journal' AND table_name <> 'aggregates'",
+            """
+            SELECT 1 FROM information_schema.tables
+            WHERE table_schema = 'journal' AND table_type = 'BASE TABLE' AND table_name <> 'aggregates'
+            """,
             cancellationToken));
         Assert.False(await database.ExistsAsync("SELECT 1 FROM journal.aggregates", cancellationToken));
     }
@@ -308,7 +336,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         const string tables =
             """
             SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables
-            WHERE table_schema = 'journal'
+            WHERE table_schema = 'journal' AND table_type = 'BASE TABLE'
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_up_again", cancellationToken);

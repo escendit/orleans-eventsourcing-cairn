@@ -49,7 +49,7 @@ public static class JournalAggregateServiceCollectionExtensions
         services.TryAddSingleton(provider =>
             JournalAggregateCatalog.Create(provider.GetServices<JournalAggregateRegistration>()));
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, JournalAggregateStartupValidator>());
+            ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, JournalStartupValidator>());
         return services;
     }
 }

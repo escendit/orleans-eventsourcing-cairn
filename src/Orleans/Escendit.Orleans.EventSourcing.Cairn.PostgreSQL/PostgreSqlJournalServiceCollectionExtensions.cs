@@ -16,7 +16,8 @@ using Npgsql;
 public static class PostgreSqlJournalServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the PostgreSQL journal store as the <see cref="IJournalStore"/>, a singleton.
+    /// Registers the PostgreSQL journal store as the <see cref="IJournalStore"/>, and its checks as the
+    /// <see cref="IJournalValidator"/>, both singletons.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -24,6 +25,10 @@ public static class PostgreSqlJournalServiceCollectionExtensions
     /// <see cref="PostgreSqlJournalOptions.DataSourceKey"/>, or the unkeyed one. Register it yourself, with the
     /// connection string and credentials of the role the silo runs as. That role needs <c>SELECT</c> and
     /// <c>INSERT</c> on the journal tables, which <c>Create.JournalTable</c> grants, and nothing more.
+    /// </para>
+    /// <para>
+    /// The validator connects through the same data source, so it checks the rights of the same role. It only reads:
+    /// the schema version, the catalog, and each journal table's rights and columns.
     /// </para>
     /// <para>
     /// The options are validated when the host starts.
@@ -48,6 +53,9 @@ public static class PostgreSqlJournalServiceCollectionExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<PostgreSqlJournalOptions>, PostgreSqlJournalOptionsValidator>());
         services.TryAddSingleton<IJournalStore>(provider => new PostgreSqlJournalStore(GetDataSource(
+            provider,
+            provider.GetRequiredService<IOptions<PostgreSqlJournalOptions>>().Value.DataSourceKey)));
+        services.TryAddSingleton<IJournalValidator>(provider => new PostgreSqlJournalValidator(GetDataSource(
             provider,
             provider.GetRequiredService<IOptions<PostgreSqlJournalOptions>>().Value.DataSourceKey)));
 
