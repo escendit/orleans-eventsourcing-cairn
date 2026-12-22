@@ -11,9 +11,16 @@ using Escendit.Orleans.EventSourcing.Cairn.Benchmarks.Ledger;
 /// Activation time against journal length: a call on a deactivated grain, which reads and folds its whole stream, as
 /// every activation does while Cairn has no snapshots. A call on the active grain is the baseline.
 /// </summary>
+/// <remarks>
+/// A cold call needs an iteration setup, so it runs one invocation per iteration. The warm call runs the same job,
+/// with many calls in its one invocation, so BenchmarkDotNet compares the two and reports the cold call's ratio.
+/// </remarks>
 [MemoryDiagnoser]
+[InvocationCount(1)]
 public class ActivationBenchmarks
 {
+    private const int WarmCallsPerInvoke = 1_000;
+
     private ColdActivation? _activation;
 
     /// <summary>
@@ -45,11 +52,20 @@ public class ActivationBenchmarks
     public void Deactivate() => Activation.DeactivateAsync(CancellationToken.None).GetAwaiter().GetResult();
 
     /// <summary>
-    /// Calls the active grain: the call's own cost.
+    /// Calls the active grain, one call after another: the call's own cost. The result is per call.
     /// </summary>
     /// <returns>The grain's version.</returns>
-    [Benchmark(Baseline = true)]
-    public Task<int> WarmCall() => Activation.ActivateAsync(CancellationToken.None);
+    [Benchmark(Baseline = true, OperationsPerInvoke = WarmCallsPerInvoke)]
+    public async Task<int> WarmCall()
+    {
+        var version = 0;
+        for (var i = 0; i < WarmCallsPerInvoke; i++)
+        {
+            version = await Activation.ActivateAsync(CancellationToken.None);
+        }
+
+        return version;
+    }
 
     /// <summary>
     /// Calls the deactivated grain: the call, and the activation that reads and folds the stream.

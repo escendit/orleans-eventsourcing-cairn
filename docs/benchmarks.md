@@ -25,7 +25,7 @@ The benchmark aggregate, `bench.ledger` (`Ledger/`), is built for measuring:
 
 | Class | What one operation is | Parameters |
 | --- | --- | --- |
-| `ActivationBenchmarks` | `ColdCall`: a call on a deactivated grain, which activates it: it reads, deserializes, and folds every event of its stream. `WarmCall`, the baseline: the same call on the active grain. | `Events`: 10, 100, 1,000, 10,000 |
+| `ActivationBenchmarks` | `ColdCall`: a call on a deactivated grain, which activates it: it reads, deserializes, and folds every event of its stream. `WarmCall`, the baseline: the same call on the active grain, timed over 1,000 calls in a row and reported per call. | `Events`: 10, 100, 1,000, 10,000 |
 | `UpcastingActivationBenchmarks` | `ColdCall` on a stream whose events are stored 0, 1, or 3 majors back, so every read upcasts them. | `Steps`: 0, 1, 3; `Events`: 1,000 |
 | `UpcastingBenchmarks` | Reading one stored event into its current shape with the aggregate's event registry, as an activation does for each event, with no database. Results are per event. | 0 (baseline), 1, and 3 steps |
 | `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. | `BatchSize`: 1, 10, 100 |
@@ -34,7 +34,9 @@ The benchmark aggregate, `bench.ledger` (`Ledger/`), is built for measuring:
 Some details matter when you read the results:
 
 - A cold call deactivates the grain in an iteration setup, outside the measured time, so each iteration is one call.
-  BenchmarkDotNet warns that such iterations are short. That's expected.
+  BenchmarkDotNet warns that such iterations are short. That's expected. The warm call runs the same job (one
+  invocation per iteration, with 1,000 calls in it), so BenchmarkDotNet reports the cold call's ratio to it. The ratio
+  is noisy, because the warm call's own spread goes into it: read the means.
 - The append benchmarks append to one stream that grows through the run, as a busy aggregate's stream does. The
   store benchmark builds its batch of `JournalEvent`s (ids and times) inside the measured call.
 - The append results are per write. Divide by the batch size for the cost per event.
