@@ -7,9 +7,9 @@ using System.Text;
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
+using Escendit.Orleans.EventSourcing.Cairn.Testing.Fixtures;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Fakes;
-using Escendit.Orleans.EventSourcing.Cairn.Tests.Fixtures;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
 using Xunit;
 

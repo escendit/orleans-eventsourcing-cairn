@@ -10,4 +10,11 @@
     <PackageReference Include="Microsoft.Orleans.TestingHost" />
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
+  <ItemGroup>
+    <!--
+      The committed event fixtures of the unit tests, linked at the same path in the output, so the old-version tests
+      seed exactly the rows they record. They stay where they are, and are never edited (see docs/agents/testing.md).
+    -->
+    <None Include="../Escendit.Orleans.EventSourcing.Cairn.Tests/Fixtures/Events/**/*.json" Link="Fixtures/Events/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -61,6 +61,13 @@ public sealed class AggregateSilo : IAsyncDisposable
     public InProcessTestCluster Cluster { get; }
 
     /// <summary>
+    /// Gets the silo's journal database, reached as its owner: to write and read rows in SQL, past the journal store.
+    /// </summary>
+    /// <value>The database.</value>
+    public JournalDatabase Database =>
+        _database ?? throw new InvalidOperationException("Only a CustomStorage silo has a journal.");
+
+    /// <summary>
     /// Gets a journal store on the silo's database, as its owner: to read what the silo stored, or to append behind
     /// the grain's back as another writer would.
     /// </summary>
