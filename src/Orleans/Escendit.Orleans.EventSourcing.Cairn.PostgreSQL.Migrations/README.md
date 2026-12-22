@@ -30,4 +30,5 @@ the `journal` schema and sequence, and `SELECT` on `journal.aggregates` and `jou
 reports Cairn's schema version. Run Cairn's migrations before you deploy a silo that needs them: a silo stops when
 Cairn's schema is older than it needs.
 
-See the [repository](https://github.com/escendit/orleans-eventsourcing-cairn) for the documentation.
+The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see [Quick start](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#quick-start),
+[Database roles](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#database-roles), and [Configuration](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#journalmigrationoptions).

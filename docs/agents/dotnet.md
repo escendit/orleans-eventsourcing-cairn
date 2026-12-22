@@ -80,4 +80,4 @@ The same goes for a qualified name in code: `typeof(global::Orleans.EventSourcin
 - **Telemetry** goes through `Diagnostics/JournalTelemetry`: spans from its `ActivitySource`, metrics from a `Meter`
   made by the silo's `IMeterFactory`, both named by `CairnTelemetry`. Tags hold the aggregate type and other values
   with few distinct values, never the organization, the aggregate id, `data`, or an exception's message. A new span,
-  instrument, or tag is documented in the core package README.
+  instrument, or tag is documented in the README's [Telemetry](../../README.md#telemetry) section.
