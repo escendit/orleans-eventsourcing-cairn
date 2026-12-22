@@ -26,7 +26,8 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
     private const string CatalogQuery =
         $"SELECT {JournalSchema.AggregateTypeColumn}, {JournalSchema.TableNameColumn} FROM {Catalog}";
 
-    // Constant: the table names are a parameter, and to_regclass gives NULL for a table that doesn't exist.
+    // Constant: the table names are a parameter. The tables are looked up in pg_class by name, not with to_regclass,
+    // which fails for a role without USAGE on the schema; the column probe then reports that.
     private const string TablesQuery =
         $"""
         SELECT expected.table_name,
@@ -39,7 +40,10 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
                coalesce(pg_has_role(relation.relowner, 'USAGE'), false)
         FROM unnest($1::text[]) WITH ORDINALITY AS expected(table_name, ordinal)
         LEFT JOIN pg_catalog.pg_class AS relation
-            ON relation.oid = to_regclass('{JournalSchema.Name}.' || quote_ident(expected.table_name))
+            ON relation.relname = expected.table_name
+           AND relation.relnamespace =
+               (SELECT namespace.oid FROM pg_catalog.pg_namespace AS namespace
+                WHERE namespace.nspname = '{JournalSchema.Name}')
         ORDER BY expected.ordinal
         """;
 

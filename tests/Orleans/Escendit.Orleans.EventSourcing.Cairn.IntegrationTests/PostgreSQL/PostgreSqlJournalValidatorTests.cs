@@ -42,6 +42,7 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
         { "ALTER TABLE journal.sales_order DROP COLUMN tracestate", "validator_no_column", "tracestate" },
         { $"REVOKE INSERT ON journal.sales_order FROM {Role}", "validator_no_insert", "INSERT" },
         { $"REVOKE SELECT ON journal.sales_order FROM {Role}", "validator_no_select", "SELECT" },
+        { $"REVOKE USAGE ON SCHEMA journal FROM {Role}", "validator_no_schema_usage", "schema journal" },
     };
 
     /// <summary>
