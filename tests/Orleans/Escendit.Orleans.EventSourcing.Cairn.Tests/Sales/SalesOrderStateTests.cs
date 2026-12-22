@@ -3,8 +3,8 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
 
+using Escendit.Orleans.EventSourcing.Cairn.Testing.Fixtures;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
-using Escendit.Orleans.EventSourcing.Cairn.Tests.Fixtures;
 using Xunit;
 
 /// <summary>
