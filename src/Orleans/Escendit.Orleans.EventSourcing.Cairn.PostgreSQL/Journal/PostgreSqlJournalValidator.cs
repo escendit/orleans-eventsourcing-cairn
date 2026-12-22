@@ -27,7 +27,8 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         $"SELECT {JournalSchema.AggregateTypeColumn}, {JournalSchema.TableNameColumn} FROM {Catalog}";
 
     // Constant: the table names are a parameter. The tables are looked up in pg_class by name, not with to_regclass,
-    // which fails for a role without USAGE on the schema; the column probe then reports that.
+    // which fails for a role without USAGE on the schema; the column probe then reports that. The role owns a table
+    // when it's a member of the owner at all: without inheriting its rights, it can still SET ROLE to it.
     private const string TablesQuery =
         $"""
         SELECT expected.table_name,
@@ -37,7 +38,7 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
                coalesce(has_table_privilege(relation.oid, 'UPDATE'), false),
                coalesce(has_table_privilege(relation.oid, 'DELETE'), false),
                coalesce(has_table_privilege(relation.oid, 'TRUNCATE'), false),
-               coalesce(pg_has_role(relation.relowner, 'USAGE'), false)
+               coalesce(pg_has_role(relation.relowner, 'MEMBER'), false)
         FROM unnest($1::text[]) WITH ORDINALITY AS expected(table_name, ordinal)
         LEFT JOIN pg_catalog.pg_class AS relation
             ON relation.relname = expected.table_name

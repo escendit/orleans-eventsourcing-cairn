@@ -56,6 +56,15 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
         { $"GRANT DELETE ON journal.sales_order TO {Role}", "validator_delete", "DELETE" },
         { $"GRANT TRUNCATE ON journal.sales_order TO {Role}", "validator_truncate", "TRUNCATE" },
         { $"ALTER TABLE journal.sales_order OWNER TO {Role}", "validator_owner", "owns" },
+        {
+            // A member that doesn't inherit the owner's rights can still SET ROLE to it, and so delete events.
+            "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'validator_table_owner') "
+            + "THEN CREATE ROLE validator_table_owner; END IF; END $$; "
+            + "ALTER TABLE journal.sales_order OWNER TO validator_table_owner; "
+            + $"GRANT validator_table_owner TO {Role} WITH INHERIT FALSE, SET TRUE",
+            "validator_owner_member",
+            "owns"
+        },
     };
 
     /// <summary>
