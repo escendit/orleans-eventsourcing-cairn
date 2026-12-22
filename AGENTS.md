@@ -40,7 +40,7 @@ Examples use neutral names, such as the event type `com.example.sales.order.plac
 5. **Precedence.** When guidance conflicts, the first source in this list wins:
    1. a nested `AGENTS.md`, for files under its directory;
    2. this file and the guides in `docs/agents/`;
-   3. `docs/design.md`, the design and the reasons behind it (until it's written, the design is in issue #2);
+   3. [`docs/design.md`](docs/design.md), the design and the reasons behind it;
    4. vendored skills, agents, and plugins in `.agents/`.
 
    The hand-written agents in `.claude/agents/` and the overlays in `.agents/skill-overlays/` apply these rules to one

@@ -30,4 +30,7 @@ services.AddKeyedSingleton("journal_eraser", NpgsqlDataSource.Create(eraserConne
 services.AddCairnPostgreSqlJournalEraser(options => options.DataSourceKey = "journal_eraser");
 ```
 
-See the [repository](https://github.com/escendit/orleans-eventsourcing-cairn) for the documentation.
+The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see
+[Database roles](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#database-roles), [Configuration](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#configuration),
+[Startup checks and health](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#startup-checks-and-health), and
+[Erasing an organization](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#erasing-an-organization).

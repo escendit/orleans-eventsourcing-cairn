@@ -1,2 +1,596 @@
-# orleans-eventsourcing-cairn
-Cairn Event Sourcing
+# Cairn
+
+Cairn is an event journal for Orleans `JournaledGrain`s, used through the `CustomStorage` log-consistency provider, on
+PostgreSQL. A grain derives from `JournaledAggregate<TState, TEvent>`, decides on its state, and raises events; Cairn
+stores them as CloudEvents, one table per aggregate type, and reads them back, through upcasters that bring old event
+versions up to date, when the grain activates.
+
+- Appends with optimistic concurrency, and commands that run again on the current state after a conflict.
+- Events stored as written, never rewritten, with an id, three times, the actor, and the trace context.
+- Upcasters, one major version at a time, run on every read.
+- Checks when the silo starts, a health check, and telemetry through `System.Diagnostics`.
+- The same grain code runs under Orleans' `LogStorage` provider, without a database.
+
+Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is heading for its first release candidate. How
+it's built, and why, is in the [design](docs/design.md).
+
+## Contents
+
+- [Packages](#packages)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Database roles](#database-roles)
+- [Startup checks and health](#startup-checks-and-health)
+- [Telemetry](#telemetry)
+- [For grain authors](#for-grain-authors)
+- [Erasing an organization](#erasing-an-organization)
+- [Limits](#limits)
+- [Versioning](#versioning)
+- [Contributing](#contributing)
+- [Security](#security)
+
+## Packages
+
+| Package | What it holds | Reference it from |
+| --- | --- | --- |
+| `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, the event registry and upcasters, the Orleans wiring, the startup checks, the health check, and the telemetry. | The grains and the silo. |
+| `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal store, its startup checks, and the eraser, on Npgsql. | The silo. |
+| `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, and `Create.JournalTable` for the application's migrations. | Whatever runs the application's migrations. |
+
+The three packages share one version (see [Versioning](#versioning)).
+
+## Quick start
+
+The example is an order, the aggregate type `sales.order`, in the organization `org-01`.
+
+### 1. Migrate the database
+
+Run Cairn's migrations first, in a FluentMigrator runner of their own: they create the `journal` schema, the catalog
+`journal.aggregates`, the shared sequence `journal.position`, and the view `journal.schema_version`, and keep their
+own version table (`public.cairn_version_info`).
+
+```csharp
+using var cairn = new ServiceCollection()
+    .AddFluentMigratorCore()
+    .ConfigureRunner(runner => runner
+        .AddPostgres()
+        .WithGlobalConnectionString(migrationConnectionString)
+        .AddCairnJournal())
+    .BuildServiceProvider();
+using (var scope = cairn.CreateScope())
+{
+    scope.ServiceProvider.GetRequiredService<IMigrationRunner>().MigrateUp();
+}
+```
+
+Then, in the application's own migrations, create a journal table for each aggregate type, and grant it to the role
+the silo runs as:
+
+```csharp
+[Migration(20270115093000)]
+public sealed class M20270115093000CreateSalesOrderJournal : Migration
+{
+    public override void Up() => Create.JournalTable("sales.order", role: "sales_silo");
+
+    public override void Down() => Delete.JournalTable("sales.order");
+}
+```
+
+`Create.JournalTable("sales.order")` creates `journal.sales_order` and its catalog row. Run the application's runner
+(`.WithMigrationsIn(typeof(M20270115093000CreateSalesOrderJournal).Assembly)`) after Cairn's.
+
+### 2. Write the events
+
+Every event implements `IJournalEvent`. The current ones derive from the aggregate's event base type; an older major,
+which is only read and upcast, never raised, stands on its own. Each is serialized with a source-generated
+`JsonTypeInfo` (see [JSON for stored events](#json-for-stored-events)), and the current ones are Orleans-serializable
+too, since the grain's log holds them.
+
+```csharp
+[GenerateSerializer, Alias("sales.order-event")]
+public abstract record OrderEvent : IJournalEvent;
+
+[GenerateSerializer, Alias("sales.order-placed")]
+public sealed record OrderPlaced(
+    [property: Id(0), JsonPropertyName("amount")] decimal Amount,
+    [property: Id(1), JsonPropertyName("currency")] string Currency) : OrderEvent;
+
+public sealed record OrderPlacedV1([property: JsonPropertyName("amount")] decimal Amount) : IJournalEvent;
+
+[JsonSourceGenerationOptions(
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    UseStringEnumConverter = true,
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true)]
+[JsonSerializable(typeof(OrderPlaced))]
+[JsonSerializable(typeof(OrderPlacedV1))]
+public sealed partial class OrderJson : JsonSerializerContext;
+```
+
+### 3. Write the grain
+
+```csharp
+[Aggregate("sales.order")]
+[LogConsistencyProvider(ProviderName = "Journal")]
+public sealed class OrderGrain : JournaledAggregate<OrderState, OrderEvent>, IOrderGrain
+{
+    public Task Place(decimal amount, string currency) =>
+        Execute(state => state.Placed
+            ? throw new InvalidOperationException("The order is placed already.")
+            : [new OrderPlaced(amount, currency)]);
+
+    protected override void Apply(OrderState state, OrderEvent domainEvent)
+    {
+        if (domainEvent is OrderPlaced placed)
+        {
+            state.Placed = true;
+            state.Amount = placed.Amount;
+            state.Currency = placed.Currency;
+        }
+    }
+}
+```
+
+- `[Aggregate("sales.order")]` names the stored aggregate type, so renaming the class changes nothing stored.
+- `Execute` runs a command: the decision gets the current state, and returns the events to raise or throws to reject
+  the command (see [Commands raise conditionally](#commands-raise-conditionally)).
+- `Apply` folds an event into the state. It's pure, and never throws for an event that was raised.
+
+### 4. Register it on the silo
+
+```csharp
+silo.AddCustomStorageBasedLogConsistencyProvider("Journal");
+silo.AddEventJournal(options => options.Source = "/sales/order-service");
+silo.Services.AddSingleton(NpgsqlDataSource.Create(siloConnectionString));
+silo.Services.AddCairnPostgreSqlJournal();
+silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
+    .Event(OrderJson.Default.OrderPlaced,
+           type: "com.example.sales.order.placed.v2",
+           dataschema: "https://example.com/schemas/sales/order/placed/v2.1.json")
+    .Upcast<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
+```
+
+The connection string is the silo's role's (`sales_silo` above), not the migration role's. Cairn's options never
+hold a connection string: register the `NpgsqlDataSource` yourself, from your own configuration.
+
+### 5. Call it
+
+A grain key is `<organization>/<aggregate-id>`. Every command needs an actor, which the caller sets in the Orleans
+`RequestContext` before calling:
+
+```csharp
+JournalRequestContext.SetActor(authType: "app_user", authId: "user-0001");
+await grains.GetGrain<IOrderGrain>("org-01/order-0001").Place(120.00m, "CHF");
+```
+
+The event is stored in `journal.sales_order` with the type `com.example.sales.order.placed.v2`, the organization
+`org-01`, the aggregate id `order-0001`, and version 1.
+
+## Configuration
+
+### `EventJournalOptions`
+
+Set with `silo.AddEventJournal(options => ...)`, and validated when the silo starts.
+
+| Option | Default | What it is |
+| --- | --- | --- |
+| `Source` | none, required | The CloudEvent `source` of every event the silo's aggregates raise, such as `/sales/order-service` or `urn:example:sales`. A URI-reference with no white space. |
+| `MaxExecuteAttempts` | `3` | The most times a command runs: once, and again after each conflict it loses. From 1. |
+| `PrivilegeCheck` | `Warn` | What the silo does when its journal role has more rights than it needs: `Off`, `Warn`, or `Fail`. |
+| `StartupRetryTimeout` | 1 minute | How long the silo keeps trying to reach an unavailable journal when it starts. Zero tries once. |
+
+`AddEventJournal` also registers `TimeProvider.System` and the UUIDv7 `IJournalEventIdGenerator`, unless you
+registered your own, the startup checks, the health check, and the telemetry.
+
+### `PostgreSqlJournalOptions` and `PostgreSqlJournalEraserOptions`
+
+Set with `AddCairnPostgreSqlJournal(options => ...)` and `AddCairnPostgreSqlJournalEraser(options => ...)`.
+
+| Option | Default | What it is |
+| --- | --- | --- |
+| `DataSourceKey` | `null` | The service key of a keyed `NpgsqlDataSource`, or `null` for the unkeyed one. Not empty or white space. |
+
+```csharp
+silo.Services.AddKeyedSingleton("journal", NpgsqlDataSource.Create(siloConnectionString));
+silo.Services.AddCairnPostgreSqlJournal(options => options.DataSourceKey = "journal");
+```
+
+### `JournalMigrationOptions`
+
+Set with `runner.AddCairnJournal(options => ...)`.
+
+| Option | Default | What it is |
+| --- | --- | --- |
+| `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journal`. |
+| `VersionTableName` | `cairn_version_info` | The name of Cairn's version table, apart from the application's. At most 51 bytes. |
+
+Both match `^[a-z][a-z0-9_]*$`.
+
+### Request context
+
+A journal aggregate reads these keys from the Orleans `RequestContext` when it raises events. Set them on the
+caller's side; Orleans carries them with the call. The constants are in `JournalRequestContext`.
+
+| Key | Stored as | Required |
+| --- | --- | --- |
+| `cairn.authtype` | `authtype`: the kind of actor, such as `app_user` or `service_account`. No white space. | Yes |
+| `cairn.authid` | `authid`: the actor's id. Not blank. | Yes |
+| `cairn.correlationid` | `correlationid`: a `Guid`, or a string that holds one. | No |
+| `cairn.causationid` | `causationid`: a `Guid`, or a string that holds one. | No |
+| `traceparent`, `tracestate` | `traceparent`, `tracestate`, as Orleans' activity propagation (`AddActivityPropagation`) sets them. | No |
+
+`JournalRequestContext.SetActor(authType, authId)` sets the first two, and checks them. A command called without an
+actor is rejected, so no stored event has an invented one. A trace context that can't be stored is dropped, and the
+command still runs.
+
+## Database roles
+
+Use three roles, never one:
+
+| Role | Rights | Granted by |
+| --- | --- | --- |
+| The migration role | Creates the `journal` schema, its tables, and the grants. | You. |
+| The silo's role | `SELECT` and `INSERT` on its journal tables; `USAGE` on the `journal` schema and the `journal.position` sequence; `SELECT` on `journal.aggregates` and `journal.schema_version`. | `Create.JournalTable(type, role: "...")`. |
+| The eraser's role | `DELETE` and `SELECT` on every journal table, `SELECT` on `journal.aggregates`, and `USAGE` on the `journal` schema. Only if you erase organizations. | You. |
+
+The silo's role can't update or delete events, so the silo can't rewrite the journal. Don't run the silo as the
+migration role: the startup checks report the excess rights (see `PrivilegeCheck`).
+
+## Startup checks and health
+
+When the silo starts, before it becomes active, Cairn checks the registrations of every journal aggregate: every
+event type registered, a path from every older major to the current one, no `type` mapped to two CLR types, and no
+aggregate type used by two grains. A problem stops the silo.
+
+Then, for each grain under `CustomStorage`, it checks the journal through the store's `IJournalValidator`, such as the
+one `AddCairnPostgreSqlJournal()` registers. It only reads.
+
+- **Something missing stops the silo**: a journal table, its catalog row, a column, the `SELECT` or `INSERT` right,
+  or a schema older than the build needs. The error names the aggregate type and what's missing. Run Cairn's
+  migrations before you deploy a silo that needs them.
+- **Excess rights** of the store's role, such as `UPDATE`, `DELETE`, `TRUNCATE`, owning a table, or being a superuser,
+  follow `EventJournalOptions.PrivilegeCheck`: `Warn` (the default) logs a warning, `Fail` stops the silo, `Off`
+  ignores them.
+- **An aggregate type in the journal that the silo doesn't register** is a warning.
+- **An unavailable journal**, such as a database that's still starting, is tried again after 1 second, then 2, 4,
+  and so on up to 30, within `EventJournalOptions.StartupRetryTimeout`. Other errors, such as a failed login, stop
+  the silo at once.
+
+Under `CustomStorage`, a journal store must be registered, or the silo stops. A store without a validator is used
+unchecked, with a warning.
+
+The outcome is the health check `cairn-journal`, tagged `startup` and `ready`: unhealthy until the checks have
+passed, degraded when they passed with warnings, and healthy otherwise. It reports what the silo found when it
+started, and doesn't query the journal on each probe. Map it to your probes as your host does, such as:
+
+```csharp
+app.MapHealthChecks("/healthz/ready", new() { Predicate = check => check.Tags.Contains("ready") });
+```
+
+## Telemetry
+
+Cairn reports what the journal does through `System.Diagnostics`, and references no OpenTelemetry package. Collect it
+by name, with the constants in `CairnTelemetry`:
+
+```csharp
+services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(CairnTelemetry.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(CairnTelemetry.MeterName));
+```
+
+Both names are `Escendit.Orleans.EventSourcing.Cairn`. The meter is created through the silo's `IMeterFactory`.
+
+On PostgreSQL, Npgsql traces its own queries. Add them with `AddNpgsql()` from the `Npgsql.OpenTelemetry` package, at
+the same version as Npgsql, and each query is a span under the `cairn.journal.append` or `cairn.journal.read` it ran
+for:
+
+```csharp
+services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(CairnTelemetry.ActivitySourceName).AddNpgsql());
+```
+
+| Span | Attributes |
+| --- | --- |
+| `cairn.journal.append`: an append to the store | `cairn.aggregate.type`, `cairn.event.count`, `cairn.append.outcome` |
+| `cairn.journal.read`: a read of an aggregate's state, upcasting and folding included | `cairn.aggregate.type`, `cairn.read.reason`, `cairn.event.count` |
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `cairn.journal.appends` | counter | `{append}` | `cairn.aggregate.type`, `cairn.append.outcome` |
+| `cairn.journal.conflicts` | counter | `{conflict}` | `cairn.aggregate.type` |
+| `cairn.journal.read.events`: the replay length | histogram | `{event}` | `cairn.aggregate.type`, `cairn.read.reason` |
+| `cairn.journal.append.duration` | histogram | `s` | `cairn.aggregate.type`, `cairn.append.outcome` or `error.type` |
+| `cairn.journal.read.duration` | histogram | `s` | `cairn.aggregate.type`, `cairn.read.reason`, and `error.type` on failure |
+
+- **`cairn.append.outcome`** is `appended`, or `conflict` when another writer appended first. An append the store
+  fails isn't counted in `cairn.journal.appends`; its span has the error status, and its duration the `error.type`.
+- **`cairn.read.reason`** is `activation` for the reads until the activation's state is first loaded, and `reload`
+  for every read after that, such as after a lost conflict. Filter on `activation` for the replay length per
+  activation.
+- **`error.type`** is the full name of the exception's type. A failed span has no status description, and no
+  exception event.
+- **An event that can't be stored**, such as one of an unregistered type, fails the command before it reaches the
+  store, and isn't reported here.
+
+The logs, under the category `Escendit.Orleans.EventSourcing.Cairn.Diagnostics.JournalTelemetry`, are a read and an
+append at `Debug` (event ids 101 and 102), an append that lost a conflict at `Information` (103), and a command that
+lost a conflict on each of its attempts at `Warning` (104).
+
+Spans, metrics, and logs carry the aggregate type, and never the organization, the aggregate id, an event's data, or
+an exception's message. Under `LogStorage`, the journal isn't used, so nothing is reported.
+
+## For grain authors
+
+### Commands raise conditionally
+
+Two activations of one aggregate can run at once for a short time, such as after a silo fails. Each decides on the
+state it loaded, and both append at the same version: one wins, and the other loses a conflict. What happens to the
+loser depends on how it raised its events.
+
+Take an account at version 5, with a balance of 100 and the rule that the balance never goes below 0. Two activations
+both loaded version 5. A withdraws 80, and B withdraws 50.
+
+| | Plain `RaiseEvent` | `RaiseConditionalEvents` |
+| --- | --- | --- |
+| A appends at version 5 | Succeeds: version 6, balance 20. | Succeeds: version 6, balance 20. |
+| B appends at version 5 | Conflict. | Conflict. |
+| What Orleans does | Reloads, and resubmits B's same event without running B's command again: version 7, balance **−30**. | Returns `false`, and drops B's event. B reloads, runs the command again on balance 20, and rejects it. |
+
+With `RaiseEvent`, a decision made on stale state gets stored anyway. So a command must raise conditionally, and on a
+lost conflict reload and decide again. `WriteConflictTests` pins this behaviour of Orleans, so an Orleans update that
+changes it fails Cairn's build.
+
+You don't write that loop. `Execute` is Cairn's own `protected` method on `JournaledAggregate`, not an Orleans API.
+Orleans' `JournaledGrain` gives you `RaiseEvent`, `RaiseEvents`, `RaiseConditionalEvent`, `RaiseConditionalEvents`,
+`ConfirmEvents`, `RefreshNow`, and `TransitionState`; `Execute` uses them for you. Written by hand on a plain
+`JournaledGrain`, a command looks like this:
+
+```csharp
+public async Task Withdraw(decimal amount)
+{
+    for (var attempt = 1; attempt <= 3; attempt++)
+    {
+        if (State.Balance < amount)
+        {
+            throw new InsufficientFundsException();
+        }
+
+        if (await RaiseConditionalEvent(new Withdrawn(amount)))
+        {
+            return;
+        }
+
+        await RefreshNow();
+    }
+
+    throw new InvalidOperationException("The withdrawal lost every conflict.");
+}
+```
+
+On `JournaledAggregate`, the same command is:
+
+```csharp
+public Task Withdraw(decimal amount) =>
+    Execute(state => state.Balance < amount
+        ? throw new InsufficientFundsException()
+        : [new Withdrawn(amount)]);
+```
+
+`Execute(Func<TState, TEvent[]> decide)`:
+
+1. runs `decide` on the current `State`: it returns the events to raise (none is fine, and stores nothing), or
+   throws to reject the command;
+2. creates each event's metadata: its id, its times, the actor, the correlation and causation ids, and the trace
+   context;
+3. raises them with `RaiseConditionalEvents`;
+4. when that returns `false`, calls `RefreshNow()` and goes back to step 1, on the reloaded state;
+5. after `EventJournalOptions.MaxExecuteAttempts` attempts (3 by default), throws `AggregateConflictException`.
+   Nothing of the command was stored, and the caller can send it again.
+
+So the decision runs more than once. Keep it pure: read only the state and the command's arguments, and never read a
+clock, create an id, or call a service or another grain inside it. Do that before `Execute`, and pass the result in.
+
+### One grain, two providers
+
+A grain on `JournaledAggregate` names a log-consistency provider (`"Journal"` here), and the silo decides what's
+registered under that name. The grain code is the same under both:
+
+```csharp
+// Cairn's journal on PostgreSQL.
+silo.AddCustomStorageBasedLogConsistencyProvider("Journal");
+silo.Services.AddSingleton(NpgsqlDataSource.Create(siloConnectionString));
+silo.Services.AddCairnPostgreSqlJournal();
+
+// Or Orleans' own log, in grain storage: no database, such as for local development and tests.
+silo.AddLogStorageBasedLogConsistencyProvider("Journal");
+silo.AddMemoryGrainStorageAsDefault();
+
+// Both need these, as in the quick start.
+silo.AddEventJournal(options => options.Source = "/sales/order-service");
+silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
+    .Event(OrderJson.Default.OrderPlaced, "com.example.sales.order.placed.v2", "https://example.com/schemas/sales/order/placed/v2.1.json")
+    .Upcast<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
+```
+
+Never make a grain depend on which one is registered. Cairn's own tests run the same commands under both, and
+compare the results step for step.
+
+### What differs under `LogStorage`
+
+Under `LogStorage`, Orleans keeps the whole log in grain storage, and never calls Cairn's journal. So:
+
+- **Upcasters don't run.** The log holds the events as they were raised, in their CLR shape, read back by the grain
+  storage's serializer. After an event's shape changes, reset the local data (such as a development database's grain
+  storage) instead of expecting old events to upcast.
+- **The database checks at startup are skipped.** The registration checks still run.
+- **A long log gets slow.** Grain storage reads and writes the whole log as one value, so each append costs more as
+  the log grows.
+- **The events must be readable by the grain storage's serializer**, which is JSON by default.
+- **Nothing is reported** through Cairn's telemetry.
+
+### Moving from a plain `JournaledGrain`
+
+A grain written on Orleans' `JournaledGrain<TState, TEvent>` moves to Cairn by changing its base class, and what
+comes with it:
+
+- [ ] Derive from `JournaledAggregate<TState, TEvent>` instead of `JournaledGrain<TState, TEvent>`. Its log entries
+      become `Recorded<TEvent>`: the event and its metadata.
+- [ ] Give the events a common base type that implements `IJournalEvent`, and a source-generated
+      `JsonSerializerContext` (see [JSON for stored events](#json-for-stored-events)).
+- [ ] Add `[Aggregate("<aggregate-type>")]` to the grain.
+- [ ] Register the events, their CloudEvent `type` and `dataschema`, with `AddJournalAggregate<TGrain>`, and call
+      `AddEventJournal` on the silo.
+- [ ] Use grain keys of the form `<organization>/<aggregate-id>`. A key without an organization fails the activation.
+- [ ] Replace `RaiseEvent`, `RaiseEvents`, `RaiseConditionalEvent(s)`, and `ConfirmEvents` in commands with
+      `Execute`.
+- [ ] Replace `TransitionState` (or the state's `Apply` methods) with `Apply(TState, TEvent)`. `TransitionState` is
+      sealed on `JournaledAggregate`.
+- [ ] Remove the grain's own `ICustomStorageInterface` implementation, if it had one.
+- [ ] Set the actor on every caller with `JournalRequestContext.SetActor`.
+- [ ] Create the journal table in a migration with `Create.JournalTable`, and register the store under
+      `CustomStorage`.
+
+**Existing data isn't carried over.** A log that `LogStorage` already stored holds `TEvent`s, not
+`Recorded<TEvent>`s, and a grain that implemented `ICustomStorageInterface` itself stored its events its own way.
+Cairn version 1 has no import: a moved grain starts from an empty journal.
+
+### Event versions and upcasters
+
+An event's stored identity is its CloudEvent `type`, which ends in its major version:
+`com.example.sales.order.placed.v2`.
+
+- **A minor change**, such as a new optional property, keeps the `type`, and the `dataschema` moves on
+  (`.../placed/v2.1.json`). Older minors deserialize into the current type, so give the new property a default, such
+  as `string? Reference = null`.
+- **A breaking change** is a new major: a new `type`, ending in `.v3`. Keep the old CLR type, rename it
+  (`OrderPlacedV2`), register it for reading with `Upcast`, and make the new one current with `Event`.
+- **An upcaster is one step**, from `v<N>` to `v<N+1>`. Cairn chains them up to the current major. Never write one
+  that skips a version, and never change one that's released: a stored event must always upcast the same way.
+- **An upcaster is pure**: the stored event in, the next major out. No I/O, no clock, no services, and no exceptions
+  for a valid event.
+
+- **A build can't read a newer major** than its own current one: the read fails, and the aggregate doesn't activate.
+  During a rolling deployment, an older silo that activates an aggregate after a newer silo raised a new major fails
+  to activate it. Plan the rollout of a new major with that in mind.
+
+Stored events are never rewritten. Upcasting happens each time an event is read, and costs a few nanoseconds per step.
+
+### JSON for stored events
+
+Stored events are never rewritten, so an event's JSON is a format that must still read years later. Cairn passes it
+to your `JsonTypeInfo` as it is, and doesn't enforce these rules, but they keep old events readable:
+
+- **Name every property explicitly** with `[JsonPropertyName]`, and don't rely on a naming policy. Renaming a C#
+  property then changes nothing stored. Never change a stored name: that's a new major, with an upcaster.
+- **Respect required values:** turn on `RespectRequiredConstructorParameters` and `RespectNullableAnnotations`.
+  Without them, a stored event that misses a required value reads with defaults, such as a `null` currency, instead
+  of failing. A property added in a minor version needs a default, such as `string? Reference = null`, so older
+  minors still read.
+- **Leave out nulls only:** use `DefaultIgnoreCondition = WhenWritingNull`, not `WhenWritingDefault`, which would
+  drop a real `0` or `false` that a required value then misses on reading.
+- **Write enums as names** with `UseStringEnumConverter`, so reordering members never changes what a stored event
+  means. Never rename a member that's been stored.
+- **Ignore unknown properties**, the default. Don't set `UnmappedMemberHandling = Disallow`: during a rolling
+  deployment, an older build may read an event written in a newer minor.
+- **Store only data:** no object references (`ReferenceHandler.Preserve` writes `$id` and `$ref`), no services or
+  entities. Prefer `DateTimeOffset` to `DateTime`, or NodaTime types such as `Instant` with their System.Text.Json
+  converters.
+
+The journal stores the bytes your `JsonTypeInfo` writes, exactly, in a `json` column, and gives them back the same.
+
+### Aggregates
+
+- **Keys** are `<organization>/<aggregate-id>`, such as `org-01/order-0001`. The organization holds no `/`; the
+  aggregate id may. Every event is stored with the grain's organization, and every read filters by it.
+- **Metadata** is created once, when an event is raised: its id (a UUIDv7, from `IJournalEventIdGenerator`), the time
+  (from the silo's `TimeProvider`, in UTC, truncated to microseconds), and, from the `RequestContext`, the actor, the
+  correlation and causation ids, and the trace context. A retried append reuses it.
+- **Reading** upcasts every stored event and folds it with `Apply`. Orleans retries a failed read without end, so an
+  event that can't be read (an unknown type, or an upcaster that throws) keeps the aggregate from activating; the
+  startup checks catch most such causes before the silo starts. Events are checked before they're raised for the
+  same reason: a command whose event can't be stored fails instead.
+- **Clearing** isn't supported: `ClearStoredState` throws. Erase an organization's events with `IJournalEraser`.
+
+## Erasing an organization
+
+Cairn can delete every event of one organization, from every journal table, in one transaction. When to do it is the
+application's decision. The eraser deletes, which the silo's role can't, so give it a data source of its own, for a
+role with `DELETE` (see [Database roles](#database-roles)):
+
+```csharp
+services.AddKeyedSingleton("journal_eraser", NpgsqlDataSource.Create(eraserConnectionString));
+services.AddCairnPostgreSqlJournalEraser(options => options.DataSourceKey = "journal_eraser");
+
+// Later, with the IJournalEraser from dependency injection:
+long deleted = await eraser.EraseOrganizationAsync("org-01", cancellationToken);
+```
+
+Stop writing for the organization first, by deactivating its grains: an event appended by a transaction that commits
+after the erasure started isn't deleted.
+
+## Limits
+
+- **Keys:** the organization and the aggregate id are each at most 256 bytes in UTF-8, not blank, with no NUL or lone
+  surrogate. The organization holds no `/`.
+- **Aggregate types:** the table name, the aggregate type with each `.` turned into `_`, matches
+  `^[a-z][a-z0-9_]*$`, is at most 49 bytes, and isn't `aggregates`, `position`, or `schema_version`. So `sales.order`
+  is fine, and `Sales.Order` or `schema.version` aren't.
+- **Event types:** a `type` ends in `.v<major>`, with a major from 1 and no leading zero. A `dataschema` is an absolute
+  URI. Neither holds white space.
+- **Versions:** an aggregate's version is an `int`, as in Orleans: at most 2,147,483,647 events per aggregate.
+- **No snapshots.** Every activation reads its aggregate's whole stream. On the
+  [benchmark machine](docs/benchmarks.md), that's about 2.5 ms plus a few microseconds per event: 10 ms for 1,000
+  events, 27 to 39 ms for 10,000. Keep streams short, such as by closing an aggregate and starting a new one, if
+  activation time matters.
+- **No outbox or relay**, and no way to read the journal across aggregates: `position` is never exposed. A relay may
+  come later as its own package.
+- **PostgreSQL only.**
+- **No import** of a log already stored under `LogStorage`.
+
+## Versioning
+
+The three packages share one version: the Orleans version they're built against.
+
+| Version | What it is |
+| --- | --- |
+| `10.4.2` | Built against Orleans 10.4.2. |
+| `10.4.2.1` | A re-release, with Cairn's own fixes, against the same Orleans. |
+| `10.4.2-rc.1` | A release candidate. |
+
+Use the Cairn version that matches the Orleans version of your silo. Upgrading Orleans means upgrading Cairn to the
+same version. Run Cairn's migrations before you deploy a silo of a new version: a silo stops when Cairn's schema is
+older than it needs, and works with a newer one.
+
+## Design, decisions, and benchmarks
+
+- [Design](docs/design.md): how Cairn is built, and why.
+- [Architecture decisions](docs/decisions/): the decisions taken since.
+- [Benchmarks](docs/benchmarks.md): activation time, appends, and upcasting, measured.
+
+## Contributing
+
+Read [`AGENTS.md`](AGENTS.md) first. It holds the rules for every change, by people and by coding agents alike, and
+points to the guides in [`docs/agents/`](docs/agents/) for each kind of work.
+
+- You need the .NET SDK that [`global.json`](global.json) pins, and a container runtime, such as Docker or Podman,
+  for the integration tests, which start PostgreSQL with Testcontainers.
+- The commands are in [Commands](docs/agents/commands.md). The full local gate is:
+
+  ```sh
+  dotnet restore --locked-mode && dotnet build -c Release && dotnet test -c Release --no-build
+  ```
+
+- A change in behaviour starts with a failing test (see [Testing](docs/agents/testing.md)).
+- Work on a branch, and open a pull request against `main`. Commits are signed, and commit messages and PR titles are
+  [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (see [Git](docs/agents/git.md)).
+- A change to how events are stored, to the conflict or upcasting rules, or to the public API needs an architecture
+  decision record first (see [Architecture decisions](docs/agents/architecture-decisions.md)).
+
+## Security
+
+Please don't report a vulnerability in a public issue, pull request, or discussion. Report it privately, as
+[`SECURITY.md`](SECURITY.md) describes.
+
+## Licence
+
+Cairn is licensed under the [Apache License 2.0](LICENSE).
