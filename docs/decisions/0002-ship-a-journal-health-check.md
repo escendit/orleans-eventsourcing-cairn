@@ -1,6 +1,6 @@
 # 0002. Ship a journal health check
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 - Issue: #13
 

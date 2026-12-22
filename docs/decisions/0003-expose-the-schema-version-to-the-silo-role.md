@@ -1,6 +1,6 @@
 # 0003. Expose the schema version to the silo role
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 - Issue: #13
 
