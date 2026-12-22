@@ -73,6 +73,49 @@ degraded when they passed with warnings, and healthy otherwise. It reports what 
 doesn't query the journal on each probe. Map it to your probes as your host does, such as with
 `app.MapHealthChecks("/healthz/ready", new() { Predicate = check => check.Tags.Contains("ready") })`.
 
+## Telemetry
+
+Cairn reports what the journal does through `System.Diagnostics`, and references no OpenTelemetry package. Collect it
+by name, with the constants in `CairnTelemetry`:
+
+```csharp
+services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(CairnTelemetry.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(CairnTelemetry.MeterName));
+```
+
+Both names are `Escendit.Orleans.EventSourcing.Cairn`. The meter is created through the silo's `IMeterFactory`.
+
+| Span | Attributes |
+| --- | --- |
+| `cairn.journal.append`: an append to the store | `cairn.aggregate.type`, `cairn.event.count`, `cairn.append.outcome` |
+| `cairn.journal.read`: a read of an aggregate's state, upcasting and folding included | `cairn.aggregate.type`, `cairn.read.reason`, `cairn.event.count` |
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `cairn.journal.appends` | counter | `{append}` | `cairn.aggregate.type`, `cairn.append.outcome` |
+| `cairn.journal.conflicts` | counter | `{conflict}` | `cairn.aggregate.type` |
+| `cairn.journal.read.events`: the replay length | histogram | `{event}` | `cairn.aggregate.type`, `cairn.read.reason` |
+| `cairn.journal.append.duration` | histogram | `s` | `cairn.aggregate.type`, `cairn.append.outcome` or `error.type` |
+| `cairn.journal.read.duration` | histogram | `s` | `cairn.aggregate.type`, `cairn.read.reason`, and `error.type` on failure |
+
+- **`cairn.append.outcome`** is `appended`, or `conflict` when another writer appended first. An append the store
+  fails isn't counted in `cairn.journal.appends`; its span has the error status, and its duration the `error.type`.
+- **`cairn.read.reason`** is `activation` for the reads until the activation's state is first loaded, and `reload`
+  for every read after that, such as after a lost conflict. Filter on `activation` for the replay length per
+  activation.
+- **`error.type`** is the full name of the exception's type. A failed span has no status description, and no
+  exception event.
+- **An event that can't be stored**, such as one of an unregistered type, fails the command before it reaches the
+  store, and isn't reported here.
+
+The logs, under the category `Escendit.Orleans.EventSourcing.Cairn.Diagnostics.JournalTelemetry`, are a read and an
+append at `Debug` (event ids 101 and 102), an append that lost a conflict at `Information` (103), and a command that
+lost a conflict on each of its attempts at `Warning` (104).
+
+Spans, metrics, and logs carry the aggregate type, and never the organization, the aggregate id, an event's data, or
+an exception's message. Under `LogStorage`, the journal isn't used, so nothing is reported.
+
 ## Aggregates
 
 - **Keys** are `<organization>/<aggregate-id>`, such as `org-01/order-0001`. A key without an organization fails the
@@ -92,7 +135,8 @@ doesn't query the journal on each probe. Map it to your probes as your host does
   startup checks catch most such causes before the silo starts. Events are checked before they're raised for the
   same reason: a command whose event can't be stored fails instead.
 - **`AddEventJournal`** registers the options (`Source`, the CloudEvent source of the silo's events, is required),
-  the system clock and UUIDv7 ids unless you registered your own, the startup checks, and the health check.
+  the system clock and UUIDv7 ids unless you registered your own, the startup checks, the health check, and the
+  telemetry.
 
 ## Under LogStorage
 
