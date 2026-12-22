@@ -27,7 +27,9 @@ internal sealed class JournalHealthCheck(JournalValidationState state) : IHealth
     public static IReadOnlyList<string> Tags { get; } = ["startup", "ready"];
 
     /// <inheritdoc />
-    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
     {
         var current = state.Current;
         var result = current.Status switch

@@ -255,7 +255,8 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
             string[] tableNames = [.. expected.Select(entry => entry.Table.TableName)];
             command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = tableNames });
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            for (var i = 0; await reader.ReadAsync(cancellationToken); i++)
+            var i = 0;
+            while (await reader.ReadAsync(cancellationToken))
             {
                 var rights = new TableRights(
                     Exists: reader.GetBoolean(1),
@@ -265,9 +266,10 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
                     Delete: reader.GetBoolean(5),
                     Truncate: reader.GetBoolean(6),
                     Owns: reader.GetBoolean(7));
-                if (CheckRights(expected[i], role, superuser, rights, findings))
+                var entry = expected[i++];
+                if (CheckRights(entry, role, superuser, rights, findings))
                 {
-                    readable.Add(expected[i]);
+                    readable.Add(entry);
                 }
             }
         }

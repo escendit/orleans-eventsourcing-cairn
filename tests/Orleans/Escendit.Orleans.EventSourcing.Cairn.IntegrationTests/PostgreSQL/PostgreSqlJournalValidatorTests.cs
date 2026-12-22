@@ -290,7 +290,7 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
         var exception = await Assert.ThrowsAsync<JournalUnavailableException>(
             () => services.GetRequiredService<IJournalValidator>().ValidateAsync([Order], cancellationToken));
 
-        Assert.IsAssignableFrom<NpgsqlException>(exception.InnerException);
+        Assert.IsType<NpgsqlException>(exception.InnerException, exactMatch: false);
     }
 
     /// <summary>

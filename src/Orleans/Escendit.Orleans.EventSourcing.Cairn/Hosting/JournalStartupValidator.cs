@@ -40,6 +40,13 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
     private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
 
+    private enum FindingOutcome
+    {
+        Ignored,
+        Warning,
+        Failure,
+    }
+
     /// <inheritdoc />
     public void Participate(ISiloLifecycle lifecycle)
     {
@@ -54,6 +61,21 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
     private static string Quote(IEnumerable<string> aggregateTypes) =>
         string.Join(", ", aggregateTypes.Select(aggregateType => $"'{aggregateType}'"));
 
+    // Something missing always stops the silo, excess rights follow the privilege check, and an aggregate type the
+    // build doesn't register is only a warning.
+    private static FindingOutcome Classify(JournalFindingKind kind, JournalPrivilegeCheck privilegeCheck) =>
+        kind switch
+        {
+            JournalFindingKind.ExcessPrivilege => privilegeCheck switch
+            {
+                JournalPrivilegeCheck.Off => FindingOutcome.Ignored,
+                JournalPrivilegeCheck.Warn => FindingOutcome.Warning,
+                _ => FindingOutcome.Failure,
+            },
+            JournalFindingKind.UnknownAggregate => FindingOutcome.Warning,
+            _ => FindingOutcome.Failure,
+        };
+
     private static async Task<IReadOnlyList<JournalValidationFinding>> ValidateWithRetriesAsync(
         IJournalValidator validator,
         IReadOnlyList<string> aggregateTypes,
@@ -65,8 +87,10 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
         var start = time.GetUtcNow();
         var deadline = timeout >= DateTimeOffset.MaxValue - start ? DateTimeOffset.MaxValue : start + timeout;
         var delay = FirstRetryDelay;
-        for (var attempt = 1; ; attempt++)
+        var attempt = 0;
+        while (true)
         {
+            attempt++;
             try
             {
                 return await validator.ValidateAsync(aggregateTypes, cancellationToken);
@@ -178,7 +202,11 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
 
         if (services.GetService<IJournalValidator>() is not { } validator)
         {
-            LogNoValidator(logger, Quote(aggregateTypes));
+            if (logger.IsEnabled(LogLevel.Warning))
+            {
+                LogNoValidator(logger, Quote(aggregateTypes));
+            }
+
             return ([], []);
         }
 
@@ -195,26 +223,21 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
         List<string> failures = [];
         foreach (var finding in findings)
         {
-            var target = finding.Kind switch
+            switch (Classify(finding.Kind, options.PrivilegeCheck))
             {
-                JournalFindingKind.ExcessPrivilege => options.PrivilegeCheck switch
-                {
-                    JournalPrivilegeCheck.Off => null,
-                    JournalPrivilegeCheck.Warn => warnings,
-                    _ => failures,
-                },
-                JournalFindingKind.UnknownAggregate => warnings,
-                _ => failures,
-            };
-            target?.Add(finding.Message);
+                case FindingOutcome.Warning:
+                    LogFinding(logger, finding.Message);
+                    warnings.Add(finding.Message);
+                    break;
+                case FindingOutcome.Failure:
+                    failures.Add(finding.Message);
+                    break;
+                default:
+                    break;
+            }
         }
 
-        foreach (var warning in warnings)
-        {
-            LogFinding(logger, warning);
-        }
-
-        if (failures.Count == 0)
+        if (failures.Count == 0 && logger.IsEnabled(LogLevel.Information))
         {
             LogPassed(logger, Quote(aggregateTypes));
         }
