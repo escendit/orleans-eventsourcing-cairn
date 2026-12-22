@@ -64,7 +64,8 @@ Rules for every workflow are in [Security → Workflows](security.md#workflows).
 Every release is published by a human from a draft. Nothing publishes on a push.
 
 1. Release Drafter keeps a stable draft (`v10.4.2`) and a prerelease draft (`v10.4.2-rc.1`), with the merged PRs
-   sorted by their Conventional Commit type.
+   sorted by their Conventional Commit type. Before the first published release, they list every change since the
+   root commit (`scripts/release-check.sh baseline`).
 2. A maintainer reviews a draft and publishes it, keeping its pre-release flag.
 3. `release.yml` checks the tag against the version (`scripts/release-check.sh`), builds, tests, packs the three
    packages, creates a CycloneDX SBOM and the build provenance and SBOM attestations, attaches them to the release,

@@ -22,6 +22,10 @@
 #   release-check.sh prerelease-version <base>   < published tags
 #       Prints <base>-rc.N, where N is one more than the highest rc of <base>
 #       among the published release tags on stdin (one per line).
+#   release-check.sh baseline <last-tag>
+#       Prints the baseline the release notes list changes since: <last-tag>, or,
+#       before the first published release (<last-tag> empty), the root commit
+#       of HEAD. Runs in the repository, which needs its full history.
 #
 # Errors are GitHub Actions ::error:: annotations on stderr.
 set -euo pipefail
@@ -32,7 +36,7 @@ readonly TRUE="true"
 readonly FALSE="false"
 readonly STABLE_VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'
 readonly RC_NUMBER_PATTERN='^[1-9][0-9]*$'
-readonly USAGE="usage: release-check.sh tag|unpublished|on-main|draft-version|prerelease-version <arguments>"
+readonly USAGE="usage: release-check.sh tag|unpublished|on-main|draft-version|prerelease-version|baseline <arguments>"
 
 error() {
   local message="$1"
@@ -179,6 +183,26 @@ prerelease_version() {
   echo "$base-$RC_PREFIX$((highest + 1))"
 }
 
+release_baseline() {
+  local last_tag="$1"
+  if [[ -n "$last_tag" ]]; then
+    echo "$last_tag"
+    return 0
+  fi
+  # In a shallow clone, the oldest fetched commit looks like a root.
+  local shallow
+  shallow="$(git rev-parse --is-shallow-repository)" \
+    || error "can't tell whether the repository is shallow"
+  [[ "$shallow" == "$FALSE" ]] \
+    || error "the repository is a shallow clone: fetch the full history to find the root commit"
+  local roots
+  roots="$(git rev-list --max-parents=0 HEAD)" || error "can't list the root commits of HEAD"
+  [[ -n "$roots" ]] || error "HEAD has no root commit"
+  [[ "$roots" != *$'\n'* ]] \
+    || error "HEAD has more than one root commit, so there's no single baseline before the first release"
+  echo "$roots"
+}
+
 main() {
   if [[ "$#" -eq 0 ]]; then
     usage_error "missing command"
@@ -205,6 +229,10 @@ main() {
     prerelease-version)
       expect_arguments 1 "$#" "$command"
       prerelease_version "$@"
+      ;;
+    baseline)
+      expect_arguments 1 "$#" "$command"
+      release_baseline "$@"
       ;;
     *)
       usage_error "unknown command '$command'"

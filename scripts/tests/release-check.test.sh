@@ -23,6 +23,7 @@ readonly CMD_UNPUBLISHED="unpublished"
 readonly CMD_ON_MAIN="on-main"
 readonly CMD_DRAFT_VERSION="draft-version"
 readonly CMD_PRERELEASE_VERSION="prerelease-version"
+readonly CMD_BASELINE="baseline"
 readonly MAIN_BRANCH="main"
 
 passed=0
@@ -114,6 +115,19 @@ run_on_main() {
   STATUS=0
   OUT="$(cd "$FIXTURE" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     "$SCRIPT" "$CMD_ON_MAIN" "$tag" "$MAIN_BRANCH" 2>"$err_file")" || STATUS=$?
+  ERR="$(cat "$err_file")"
+  rm -f "$err_file"
+  rm -rf "$FIXTURE"
+}
+
+# Runs the baseline command inside the fixture repository.
+run_baseline() {
+  local last_tag="$1"
+  local err_file
+  err_file="$(mktemp)"
+  STATUS=0
+  OUT="$(cd "$FIXTURE" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    "$SCRIPT" "$CMD_BASELINE" "$last_tag" 2>"$err_file")" || STATUS=$?
   ERR="$(cat "$err_file")"
   rm -f "$err_file"
   rm -rf "$FIXTURE"
@@ -354,6 +368,53 @@ given_malformed_base_when_proposing_prerelease_then_fails() {
   expect_error "$TAG"
 }
 
+# --- baseline ----------------------------------------------------------------
+
+given_last_tag_when_resolving_baseline_then_tag_is_unchanged() {
+  create_fixture
+  run_baseline "$TAG"
+  expect_success
+  expect_stdout "$TAG"
+}
+
+given_no_last_tag_when_resolving_baseline_then_root_commit() {
+  create_fixture
+  local root
+  root="$(fixture_git rev-list --max-parents=0 HEAD)"
+  run_baseline ""
+  expect_success
+  expect_stdout "$root"
+}
+
+given_unrelated_histories_when_resolving_baseline_then_fails() {
+  create_fixture
+  fixture_git checkout -q --orphan other
+  fixture_git commit -q --allow-empty -m "other root"
+  fixture_git checkout -q "$MAIN_BRANCH"
+  fixture_git merge -q --no-edit --allow-unrelated-histories other
+  run_baseline ""
+  expect_failure
+  expect_error "root"
+}
+
+given_shallow_clone_when_resolving_baseline_then_fails() {
+  create_fixture
+  local origin="$FIXTURE"
+  FIXTURE="$(mktemp -d)"
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    git clone -q --depth 1 --branch "$MAIN_BRANCH" "file://$origin" "$FIXTURE"
+  rm -rf "$origin"
+  run_baseline ""
+  expect_failure
+  expect_error "shallow"
+}
+
+given_missing_last_tag_argument_when_resolving_baseline_then_fails() {
+  run_check "" "$CMD_BASELINE"
+  expect_failure
+  expect_error "usage"
+}
+
 # --- usage -------------------------------------------------------------------
 
 given_unknown_subcommand_when_running_then_fails() {
@@ -410,6 +471,11 @@ tests=(
   given_rc_9_and_rc_10_when_proposing_prerelease_then_order_is_numeric
   given_rcs_of_other_base_when_proposing_prerelease_then_they_are_ignored
   given_malformed_base_when_proposing_prerelease_then_fails
+  given_last_tag_when_resolving_baseline_then_tag_is_unchanged
+  given_no_last_tag_when_resolving_baseline_then_root_commit
+  given_unrelated_histories_when_resolving_baseline_then_fails
+  given_shallow_clone_when_resolving_baseline_then_fails
+  given_missing_last_tag_argument_when_resolving_baseline_then_fails
   given_unknown_subcommand_when_running_then_fails
   given_missing_arguments_when_running_then_fails
   given_no_arguments_when_running_then_fails
