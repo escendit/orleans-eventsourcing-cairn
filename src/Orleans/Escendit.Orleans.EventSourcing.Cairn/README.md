@@ -50,6 +50,29 @@ silo.Services.AddJournalAggregate<OrderGrain>(a => a
 Each major is a standalone type; only the upcasters chain them, one major per step. The registrations are checked
 when the silo starts, and a problem stops it.
 
+## Startup checks and health
+
+When the silo starts, after the registrations, the journal of every grain under `CustomStorage` is checked through the
+store's `IJournalValidator`, such as the one `AddCairnPostgreSqlJournal()` registers. It only reads.
+
+- **Something missing stops the silo**: a journal table, its catalog row, a column, the `SELECT` or `INSERT` right, or
+  a schema older than the build needs. The error names the aggregate type and what's missing.
+- **Excess rights** of the store's role, such as `UPDATE`, `DELETE`, ownership, or superuser, follow
+  `EventJournalOptions.PrivilegeCheck`: `Warn` (the default) logs a warning, `Fail` stops the silo, `Off` ignores
+  them.
+- **An aggregate type in the journal that the silo doesn't register** is a warning.
+- **An unavailable journal**, such as a database that's still starting, is tried again after 1 second, then 2, 4, and
+  so on up to 30, within `EventJournalOptions.StartupRetryTimeout` (1 minute by default; zero tries once). Other
+  errors, such as a failed login, stop the silo at once.
+
+Under `CustomStorage`, a journal store must be registered, or the silo stops. A store without a validator is used
+unchecked, with a warning.
+
+The outcome is the health check `cairn-journal`, tagged `startup` and `ready`: unhealthy until the checks have passed,
+degraded when they passed with warnings, and healthy otherwise. It reports what the silo found when it started, and
+doesn't query the journal on each probe. Map it to your probes as your host does, such as with
+`app.MapHealthChecks("/healthz/ready", new() { Predicate = check => check.Tags.Contains("ready") })`.
+
 ## Aggregates
 
 - **Keys** are `<organization>/<aggregate-id>`, such as `org-01/order-0001`. A key without an organization fails the
@@ -69,7 +92,7 @@ when the silo starts, and a problem stops it.
   startup checks catch most such causes before the silo starts. Events are checked before they're raised for the
   same reason: a command whose event can't be stored fails instead.
 - **`AddEventJournal`** registers the options (`Source`, the CloudEvent source of the silo's events, is required),
-  and the system clock and UUIDv7 ids unless you registered your own.
+  the system clock and UUIDv7 ids unless you registered your own, the startup checks, and the health check.
 
 ## Under LogStorage
 

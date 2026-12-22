@@ -12,8 +12,14 @@ services.AddSingleton(NpgsqlDataSource.Create(connectionString));   // or keyed:
 services.AddCairnPostgreSqlJournal();   // or: options => options.DataSourceKey = "journal"
 ```
 
-The silo's role needs only `SELECT` and `INSERT` on the journal tables, which `Create.JournalTable` grants. The store
-runs no DDL.
+The silo's role needs only `SELECT` and `INSERT` on the journal tables, and `SELECT` on `journal.aggregates` and
+`journal.schema_version`, which `Create.JournalTable` grants. The store runs no DDL.
+
+`AddCairnPostgreSqlJournal()` also registers the journal's checks, which the silo runs when it starts, through the same
+data source, so they see the rights of the same role. They only read: Cairn's schema version, the catalog, and each
+journal table's columns and rights. They report a missing table, row, column, or right, and rights the store doesn't
+need: `UPDATE`, `DELETE`, `TRUNCATE`, owning a table, or being a superuser. Run the silo as a role of its own, not as
+the role that runs the migrations.
 
 To erase an organization's events from every journal table, register the eraser with a data source of its own, for a
 role that may `DELETE`, and call `IJournalEraser.EraseOrganizationAsync("org-01", cancellationToken)` when the
