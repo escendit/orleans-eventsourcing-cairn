@@ -86,6 +86,15 @@ services.AddOpenTelemetry()
 
 Both names are `Escendit.Orleans.EventSourcing.Cairn`. The meter is created through the silo's `IMeterFactory`.
 
+On PostgreSQL, Npgsql traces its own queries. Add them with `AddNpgsql()` from the `Npgsql.OpenTelemetry` package, at
+the same version as Npgsql, and each query is a span under the `cairn.journal.append` or `cairn.journal.read` it ran
+for:
+
+```csharp
+services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(CairnTelemetry.ActivitySourceName).AddNpgsql());
+```
+
 | Span | Attributes |
 | --- | --- |
 | `cairn.journal.append`: an append to the store | `cairn.aggregate.type`, `cairn.event.count`, `cairn.append.outcome` |
