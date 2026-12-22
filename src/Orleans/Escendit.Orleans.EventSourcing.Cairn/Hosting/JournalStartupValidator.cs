@@ -237,7 +237,12 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
             }
         }
 
-        if (failures.Count == 0 && logger.IsEnabled(LogLevel.Information))
+        if (failures.Count > 0)
+        {
+            return (warnings, failures);
+        }
+
+        if (logger.IsEnabled(LogLevel.Information))
         {
             LogPassed(logger, Quote(aggregateTypes));
         }
