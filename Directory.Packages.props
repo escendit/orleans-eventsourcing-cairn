@@ -22,6 +22,11 @@
     <PackageVersion Include="Microsoft.Orleans.EventSourcing" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
   </ItemGroup>
+  <!-- Hosting: the journal health check (ADR 0002). Same version as the Microsoft.Extensions.* packages Orleans
+       brings in. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.5" />
+  </ItemGroup>
   <!-- PostgreSQL -->
   <ItemGroup>
     <PackageVersion Include="Npgsql" Version="11.0.0" />

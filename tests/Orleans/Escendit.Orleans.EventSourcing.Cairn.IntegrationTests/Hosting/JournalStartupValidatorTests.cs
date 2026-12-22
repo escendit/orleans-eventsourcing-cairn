@@ -13,6 +13,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using global::Orleans.Hosting;
 using global::Orleans.TestingHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 using Xunit;
 
@@ -25,6 +26,9 @@ using Xunit;
 public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
 {
     private const string Role = M20261221130000CreateSalesOrderJournal.Role;
+
+    // The catalog row of the Sales application's other aggregate type, which these silos don't register.
+    private const string DeleteInvoiceRow = "DELETE FROM journal.aggregates WHERE aggregate_type = 'sales.invoice'";
 
     /// <summary>
     /// Gets changes that take from <c>sales.order</c> something the store needs, the database name for each, and
@@ -40,14 +44,15 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
     };
 
     /// <summary>
-    /// Gets each privilege check, the database name for it, and whether a silo whose role has excess rights starts.
+    /// Gets each privilege check, the database name for it, and the health a silo whose role has excess rights
+    /// reports, or <see langword="null"/> when it doesn't start.
     /// </summary>
-    /// <value>The privilege check, the database name, and whether the silo starts.</value>
-    public static TheoryData<JournalPrivilegeCheck, string, bool> PrivilegeChecks { get; } = new()
+    /// <value>The privilege check, the database name, and the health.</value>
+    public static TheoryData<JournalPrivilegeCheck, string, HealthStatus?> PrivilegeChecks { get; } = new()
     {
-        { JournalPrivilegeCheck.Off, "startup_excess_off", true },
-        { JournalPrivilegeCheck.Warn, "startup_excess_warn", true },
-        { JournalPrivilegeCheck.Fail, "startup_excess_fail", false },
+        { JournalPrivilegeCheck.Off, "startup_excess_off", HealthStatus.Healthy },
+        { JournalPrivilegeCheck.Warn, "startup_excess_warn", HealthStatus.Degraded },
+        { JournalPrivilegeCheck.Fail, "startup_excess_fail", null },
     };
 
     /// <summary>
@@ -97,15 +102,15 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
-    /// A silo whose journal can serve it starts, and its grain stores events; the catalog's <c>sales.invoice</c>,
-    /// which the silo doesn't register, is only a warning.
+    /// A silo whose journal can serve it starts, reports itself healthy, and its grain stores events.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task GivenHealthyJournalWhenTheSiloStartsThenTheGrainStoresEvents()
+    public async Task GivenHealthyJournalWhenTheSiloStartsThenItIsHealthyAndTheGrainStoresEvents()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await JournalStoreDatabase.MigrateAsync(postgres, "startup_healthy", cancellationToken);
+        await database.ScalarAsync<object>(DeleteInvoiceRow, cancellationToken);
         await using var dataSource = JournalStoreDatabase.CreateSiloRoleDataSource(database);
         await using var cluster = BuildJournalCluster(dataSource);
         await cluster.DeployAsync(cancellationToken);
@@ -115,6 +120,27 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
         await order.Place(10m, "EUR", cancellationToken);
 
         Assert.True(await order.IsPlaced(cancellationToken));
+        Assert.Equal(HealthStatus.Healthy, (await CheckJournalHealthAsync(cluster, cancellationToken)).Status);
+    }
+
+    /// <summary>
+    /// A silo whose journal has an aggregate type the silo doesn't register starts, and reports itself degraded,
+    /// naming it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenUnknownAggregateInTheJournalWhenTheSiloStartsThenItIsDegradedNamingIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalStoreDatabase.MigrateAsync(postgres, "startup_unknown", cancellationToken);
+        await using var dataSource = JournalStoreDatabase.CreateSiloRoleDataSource(database);
+        await using var cluster = BuildJournalCluster(dataSource);
+        await cluster.DeployAsync(cancellationToken);
+
+        var health = await CheckJournalHealthAsync(cluster, cancellationToken);
+
+        Assert.Equal(HealthStatus.Degraded, health.Status);
+        Assert.Contains("'sales.invoice'", health.Description, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -164,35 +190,41 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
-    /// A silo whose role has <c>UPDATE</c>, <c>DELETE</c>, and <c>TRUNCATE</c> on its journal table starts under
-    /// <see cref="JournalPrivilegeCheck.Off"/> and <see cref="JournalPrivilegeCheck.Warn"/>, and fails to start under
-    /// <see cref="JournalPrivilegeCheck.Fail"/>, naming the rights.
+    /// A silo whose role has <c>UPDATE</c>, <c>DELETE</c>, and <c>TRUNCATE</c> on its journal table starts healthy
+    /// under <see cref="JournalPrivilegeCheck.Off"/>, starts degraded, naming the rights, under
+    /// <see cref="JournalPrivilegeCheck.Warn"/>, and fails to start, naming them, under
+    /// <see cref="JournalPrivilegeCheck.Fail"/>.
     /// </summary>
     /// <param name="privilegeCheck">The privilege check.</param>
     /// <param name="databaseName">The database name.</param>
-    /// <param name="starts">Whether the silo starts.</param>
+    /// <param name="health">The health the silo reports, or <see langword="null"/> when it doesn't start.</param>
     /// <returns>A task that completes when the test has run.</returns>
     [Theory]
     [MemberData(nameof(PrivilegeChecks))]
     public async Task GivenExcessRightsWhenTheSiloStartsThenFollowsThePrivilegeCheck(
         JournalPrivilegeCheck privilegeCheck,
         string databaseName,
-        bool starts)
+        HealthStatus? health)
     {
+        const string rights = "UPDATE, DELETE, TRUNCATE";
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await JournalStoreDatabase.MigrateAsync(postgres, databaseName, cancellationToken);
-        await database.ScalarAsync<object>($"GRANT UPDATE, DELETE, TRUNCATE ON journal.sales_order TO {Role}", cancellationToken);
+        await database.ScalarAsync<object>(DeleteInvoiceRow, cancellationToken);
+        await database.ScalarAsync<object>($"GRANT {rights} ON journal.sales_order TO {Role}", cancellationToken);
         await using var dataSource = JournalStoreDatabase.CreateSiloRoleDataSource(database);
         await using var cluster = BuildJournalCluster(dataSource, options => options.PrivilegeCheck = privilegeCheck);
 
-        if (starts)
+        if (health is { } expected)
         {
             await cluster.DeployAsync(cancellationToken);
+            var report = await CheckJournalHealthAsync(cluster, cancellationToken);
+            Assert.Equal(expected, report.Status);
+            Assert.Equal(expected == HealthStatus.Degraded, report.Description?.Contains(rights, StringComparison.Ordinal));
         }
         else
         {
             var messages = await StartFailureAsync(cluster, cancellationToken);
-            Assert.Contains("UPDATE, DELETE, TRUNCATE", messages, StringComparison.Ordinal);
+            Assert.Contains(rights, messages, StringComparison.Ordinal);
         }
     }
 
@@ -239,6 +271,17 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
             });
         });
         return builder.Build();
+    }
+
+    // The journal's entry in the silo's health report, as a probe would see it.
+    private static async Task<HealthReportEntry> CheckJournalHealthAsync(
+        InProcessTestCluster cluster,
+        CancellationToken cancellationToken)
+    {
+        var report = await cluster.GetSiloServiceProvider()
+            .GetRequiredService<HealthCheckService>()
+            .CheckHealthAsync(registration => registration.Tags.Contains("ready"), cancellationToken);
+        return report.Entries["cairn-journal"];
     }
 
     // Starts the cluster, which must fail, and returns the messages of every error in the chain.

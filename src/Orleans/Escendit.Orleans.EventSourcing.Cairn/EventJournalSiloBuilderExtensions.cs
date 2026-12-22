@@ -10,6 +10,7 @@ using global::Orleans.Hosting;
 using global::Orleans.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -38,6 +39,11 @@ public static class EventJournalSiloBuilderExtensions
     /// problem stops the silo; see <see cref="EventJournalOptions.PrivilegeCheck"/> and
     /// <see cref="EventJournalOptions.StartupRetryTimeout"/>.
     /// </para>
+    /// <para>
+    /// The outcome is reported by the health check <c>cairn-journal</c>, tagged <c>startup</c> and <c>ready</c>:
+    /// unhealthy until the journal has been validated or when it failed, degraded when it passed with warnings, and
+    /// healthy otherwise. It reports what the silo found when it started, and doesn't query the journal on each probe.
+    /// </para>
     /// </remarks>
     /// <param name="silo">The silo.</param>
     /// <param name="configure">Configures the options; <see cref="EventJournalOptions.Source"/> is required.</param>
@@ -55,6 +61,19 @@ public static class EventJournalSiloBuilderExtensions
         silo.Services.TryAddSingleton<JournalValidationState>();
         silo.Services.TryAddEnumerable(
             ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, JournalStartupValidator>());
+        silo.Services.AddHealthChecks();
+        silo.Services.Configure<HealthCheckServiceOptions>(options =>
+        {
+            // Once, however often AddEventJournal is called: health check names must be unique.
+            if (options.Registrations.All(registration => registration.Name != JournalHealthCheck.Name))
+            {
+                options.Registrations.Add(new HealthCheckRegistration(
+                    JournalHealthCheck.Name,
+                    provider => new JournalHealthCheck(provider.GetRequiredService<JournalValidationState>()),
+                    failureStatus: null,
+                    JournalHealthCheck.Tags));
+            }
+        });
         return silo;
     }
 }
