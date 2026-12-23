@@ -34,10 +34,13 @@ in the JSON.
 ### Where they're stored
 
 Each aggregate type gets a snapshot table with **the same name as its journal table, in a schema of its own,
-`snapshots`**: `sales.order` has `journal.sales_order` and `snapshots.sales_order`. The catalog doesn't change: every
-catalogued aggregate type has both tables, whether its grain uses snapshots or not. Like `journal`, the schema name
-has no `_`, and isn't configurable. It's plural, like the catalog `aggregates`, because `snapshots` isn't a
-PostgreSQL keyword at all, while `snapshot` is one.
+`snapshots`**: `sales.order` has `journals.sales_order` and `snapshots.sales_order`. The catalog doesn't change:
+every catalogued aggregate type has both tables, whether its grain uses snapshots or not. The schema name has no `_`,
+and isn't configurable. It's plural, like `journals` and the catalog `aggregates`, and `snapshots` isn't a PostgreSQL
+keyword at all, while `snapshot` is one.
+
+The journal schema is `journal` in version 1; #57 renames it `journals` before the first full release, and this ADR
+uses the new name.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -164,7 +167,7 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
 
 ## Alternatives
 
-- **A snapshot table next to the journal table, `journal.sales_order_snapshot`.** Rejected: the suffix pushes the
+- **A snapshot table next to the journal table, `journals.sales_order_snapshot`.** Rejected: the suffix pushes the
   check constraint's name past 63 bytes, so every table name would have to get shorter (a migration, and aggregate
   types that worked in version 1 rejected); `sales.order.snapshot`'s journal table would take `sales.order`'s snapshot
   table's name; and the silo would hold `UPDATE` in the journal schema, which the privilege check would have to tell
@@ -173,7 +176,7 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
   non-reserved, so it works unquoted today, but a keyword is the name a later PostgreSQL release may reserve, and it
   reads ambiguously in SQL.
 - **A prefixed schema, such as `journal_snapshot`.** Rejected: it would make a clash with an application's own
-  schema less likely, but Cairn's schema names are single words, like `journal`, and a configurable name is a
+  schema less likely, but Cairn's schema names are single words, like `journals`, and a configurable name is a
   decision of its own, for both schemas.
 - **One shared snapshot table, with an `aggregate_type` column.** Rejected for the reasons the journal has a table
   per type (see [A table per aggregate type](../design.md#a-table-per-aggregate-type)): every index holds every type's
