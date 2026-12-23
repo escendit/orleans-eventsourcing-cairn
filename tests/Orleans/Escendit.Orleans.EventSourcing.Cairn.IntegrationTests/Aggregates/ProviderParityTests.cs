@@ -17,13 +17,13 @@ using Xunit;
 /// <param name="postgres">The PostgreSQL server.</param>
 public class ProviderParityTests(PostgreSqlContainerFixture postgres)
 {
-    private static readonly SalesOrderSnapshot New = new(0, false, 0m, null, 0);
+    private static readonly SalesOrderView New = new(0, false, 0m, null, 0);
 
-    private static readonly SalesOrderSnapshot Placed = new(1, true, 80.00m, "CHF", 0);
+    private static readonly SalesOrderView Placed = new(1, true, 80.00m, "CHF", 0);
 
-    private static readonly SalesOrderSnapshot TwoLines = new(3, true, 80.00m, "CHF", 5);
+    private static readonly SalesOrderView TwoLines = new(3, true, 80.00m, "CHF", 5);
 
-    private static readonly SalesOrderSnapshot ThreeLines = new(4, true, 80.00m, "CHF", 6);
+    private static readonly SalesOrderView ThreeLines = new(4, true, 80.00m, "CHF", 6);
 
     /// <summary>
     /// Gets both providers.
@@ -49,11 +49,11 @@ public class ProviderParityTests(PostgreSqlContainerFixture postgres)
 
         Assert.Equal(
             [
-                Accepted("GetSnapshot()", New),
+                Accepted("GetView()", New),
                 Rejected("AddLine(sku-1, 1)", SalesOrderGrain.NotPlaced, New),
                 Accepted("Place(80.00, CHF)", Placed),
                 Rejected("Place(90.00, EUR)", SalesOrderGrain.AlreadyPlaced, Placed),
-                Accepted("AddLine(sku-1, 2)", new SalesOrderSnapshot(2, true, 80.00m, "CHF", 2)),
+                Accepted("AddLine(sku-1, 2)", new SalesOrderView(2, true, 80.00m, "CHF", 2)),
                 Accepted("AddLine(sku-2, 3)", TwoLines),
                 Accepted("Deactivate()", TwoLines),
                 Accepted("AddLine(sku-3, 1)", ThreeLines),
@@ -80,11 +80,11 @@ public class ProviderParityTests(PostgreSqlContainerFixture postgres)
     private static string Database(string test, JournalProvider provider) =>
         $"parity_{test}_{(provider == JournalProvider.CustomStorage ? "custom" : "log")}";
 
-    private static SalesOrderStep Accepted(string call, SalesOrderSnapshot snapshot) =>
-        new(call, SalesOrderStepOutcome.Accepted, null, snapshot);
+    private static SalesOrderStep Accepted(string call, SalesOrderView view) =>
+        new(call, SalesOrderStepOutcome.Accepted, null, view);
 
-    private static SalesOrderStep Rejected(string call, string rejection, SalesOrderSnapshot snapshot) =>
-        new(call, SalesOrderStepOutcome.Rejected, rejection, snapshot);
+    private static SalesOrderStep Rejected(string call, string rejection, SalesOrderView view) =>
+        new(call, SalesOrderStepOutcome.Rejected, rejection, view);
 
     private async Task<IReadOnlyList<SalesOrderStep>> RunAsync(JournalProvider provider, CancellationToken cancellationToken)
     {

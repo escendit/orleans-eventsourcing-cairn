@@ -38,9 +38,9 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var silo = await AggregateSilo.StartAsync(postgres, provider, Database("new", provider), cancellationToken);
 
-        var snapshot = await silo.Order("org-01/order-new").GetSnapshot(cancellationToken);
+        var view = await silo.Order("org-01/order-new").GetView(cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(0, false, 0m, null, 0), snapshot);
+        Assert.Equal(new SalesOrderView(0, false, 0m, null, 0), view);
     }
 
     /// <summary>
@@ -59,12 +59,12 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
         await order.Place(80.00m, "CHF", cancellationToken);
         await order.AddLine("sku-1", 2, cancellationToken);
         await order.AddLine("sku-2", 3, cancellationToken);
-        var before = await order.GetSnapshot(cancellationToken);
+        var before = await order.GetView(cancellationToken);
 
         await order.Deactivate(cancellationToken);
-        var after = await order.GetSnapshot(cancellationToken);
+        var after = await order.GetView(cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(3, true, 80.00m, "CHF", 5), before);
+        Assert.Equal(new SalesOrderView(3, true, 80.00m, "CHF", 5), before);
         Assert.Equal(before, after);
     }
 
@@ -120,9 +120,9 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
             [StoredEvent(901, "com.example.sales.order.placed.v1", """{"amount":120.50}""")],
             cancellationToken);
 
-        var snapshot = await silo.Order("org-01/order-upcast").GetSnapshot(cancellationToken);
+        var view = await silo.Order("org-01/order-upcast").GetView(cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(1, true, 120.50m, SalesOrderUpcasters.DefaultCurrency, 0), snapshot);
+        Assert.Equal(new SalesOrderView(1, true, 120.50m, SalesOrderUpcasters.DefaultCurrency, 0), view);
     }
 
     /// <summary>
@@ -141,7 +141,7 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
             cancellationToken);
         var order = silo.Order("org-01/order-rejected");
         JournalRequestContext.SetActor("app_user", "user-01");
-        Assert.Equal(0, (await order.GetSnapshot(cancellationToken)).Version);
+        Assert.Equal(0, (await order.GetView(cancellationToken)).Version);
         await silo.Store.AppendAsync(
             AggregateSilo.Stream("order-rejected"),
             0,
@@ -152,7 +152,7 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
             () => order.Place(80.00m, "CHF", cancellationToken));
 
         Assert.Equal(SalesOrderGrain.AlreadyPlaced, exception.Message);
-        Assert.Equal(new SalesOrderSnapshot(1, true, 10m, "USD", 0), await order.GetSnapshot(cancellationToken));
+        Assert.Equal(new SalesOrderView(1, true, 10m, "USD", 0), await order.GetView(cancellationToken));
         Assert.Equal(StoredId(901), Assert.Single(await silo.ReadAsync("order-rejected", cancellationToken)).Event.Id);
     }
 
@@ -181,7 +181,7 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
 
         await order.AddLine("sku-1", 2, cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(3, true, 80.00m, "CHF", 6), await order.GetSnapshot(cancellationToken));
+        Assert.Equal(new SalesOrderView(3, true, 80.00m, "CHF", 6), await order.GetView(cancellationToken));
         var stored = await silo.ReadAsync("order-accepted", cancellationToken);
         Assert.Equal(
             [SequentialJournalEventIdGenerator.Id(1), StoredId(901), SequentialJournalEventIdGenerator.Id(3)],
@@ -201,7 +201,7 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
         await using var silo = await AggregateSilo.StartAsync(postgres, provider, Database("no_org", provider), cancellationToken);
 
         var exception = await Assert.ThrowsAnyAsync<Exception>(
-            () => silo.Order("order-no-organization").GetSnapshot(cancellationToken));
+            () => silo.Order("order-no-organization").GetView(cancellationToken));
 
         Assert.Contains(
             Chain(exception),
@@ -225,7 +225,7 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
             () => order.Place(80.00m, "CHF", cancellationToken));
 
         Assert.Contains(nameof(JournalRequestContext.SetActor), exception.Message, StringComparison.Ordinal);
-        Assert.Equal(0, (await order.GetSnapshot(cancellationToken)).Version);
+        Assert.Equal(0, (await order.GetView(cancellationToken)).Version);
     }
 
     /// <summary>
@@ -249,10 +249,10 @@ public class JournaledAggregateTests(PostgreSqlContainerFixture postgres)
             () => order.Place(80.00m, "CHF", cancellationToken));
 
         Assert.Contains("AuthType", exception.Message, StringComparison.Ordinal);
-        Assert.Equal(0, (await order.GetSnapshot(cancellationToken)).Version);
+        Assert.Equal(0, (await order.GetView(cancellationToken)).Version);
         JournalRequestContext.SetActor("app_user", "user-01");
         await order.Place(80.00m, "CHF", cancellationToken);
-        Assert.Equal(1, (await order.GetSnapshot(cancellationToken)).Version);
+        Assert.Equal(1, (await order.GetView(cancellationToken)).Version);
     }
 
     /// <summary>

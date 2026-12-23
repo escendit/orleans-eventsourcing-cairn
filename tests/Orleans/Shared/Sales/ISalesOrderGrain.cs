@@ -45,9 +45,9 @@ public interface ISalesOrderGrain : IGrainWithStringKey
     /// Gets the order's confirmed state and version.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The snapshot.</returns>
-    [Alias("get-snapshot")]
-    Task<SalesOrderSnapshot> GetSnapshot(CancellationToken cancellationToken);
+    /// <returns>The view.</returns>
+    [Alias("get-view")]
+    Task<SalesOrderView> GetView(CancellationToken cancellationToken);
 
     /// <summary>
     /// Deactivates the grain once this call completes, so the next call activates it again and replays its events.
