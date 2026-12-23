@@ -193,7 +193,7 @@ Nothing is skipped; it's only late. The relay measures how far behind it is and 
 
 - The relay never holds a transaction id itself. Its leases are session locks, not row locks, and its checkpoint
   writes are short.
-- It reads from the primary. A standby can't run `pg_current_xact_id()`.
+- It reads from the primary, where it also writes its checkpoints.
 - It polls, backing off while there's nothing to read, up to a cap. A `NOTIFY` in the append's transaction would wake
   it sooner, but PostgreSQL serializes the commits of every transaction that notifies.
 
@@ -362,7 +362,7 @@ opt-in, or a new ADR raises the budget.
   Rejected: it ties the journal's helper to the relay, and still leaves the tables catalogued before it ungranted.
   **`ALTER DEFAULT PRIVILEGES`** is rejected as well: it depends on which role creates the tables, and can't be seen in
   their migration. **Granting in Cairn's own migration** can't work: it doesn't know the relay's role.
-- **The index name `<table>_transaction_id_position_idx`.** Rejected: its 31 bytes after a 49-byte table name are
+- **The index name `<table>_transaction_id_position_idx`.** Rejected: its 28 bytes after a 49-byte table name are
   past PostgreSQL's 63. `_relay_idx` leaves 59.
 - **No budget for the append path, only a measurement.** Rejected: every silo pays it, so it has a limit.
 - **The column and the index in one migration, in its transaction.** Rejected: the index build would block every
