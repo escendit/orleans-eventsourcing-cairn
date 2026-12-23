@@ -403,7 +403,9 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 
 ## History
 
-- Epic #2: the design, and the work that built it (#8 to #16).
+- Epic #2: the design, and the work that built it (#8 to #16), documented it (#17), and released it (#18).
+- Version 1 was first released as
+  [`10.4.2-rc.1`](https://github.com/escendit/orleans-eventsourcing-cairn/releases/tag/v10.4.2-rc.1), on nuget.org.
 - #8 pinned Orleans' conflict behaviour, which the [Conflicts](#conflicts) design depends on.
 - [ADR 0001](decisions/0001-allow-the-postgresql-licence.md): the PostgreSQL licence, for Npgsql.
 - [ADR 0002](decisions/0002-ship-a-journal-health-check.md): the journal health check.
