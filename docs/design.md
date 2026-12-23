@@ -27,7 +27,7 @@ Version 2 adds:
   packages: `Escendit.Orleans.EventSourcing.Cairn.Relay`, which knows no database, and
   `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`. It reads the journal below the oldest running transaction,
   so it never skips an event that commits late, as
-  [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) proposes.
+  [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) decides.
 
 Not in version 1:
 

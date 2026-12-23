@@ -1,6 +1,6 @@
 # 0007. Relay the journal through a strategy, starting with the transaction horizon
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Issue: #50
 
