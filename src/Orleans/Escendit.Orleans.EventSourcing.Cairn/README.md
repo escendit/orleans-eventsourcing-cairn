@@ -28,8 +28,8 @@ silo.AddEventJournal(options => options.Source = "/sales/order-service");
 silo.Services.AddCairnPostgreSqlJournal();
 silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
     .WithEvent(OrderJson.Default.OrderPlaced,
-           type: "com.example.sales.order.placed.v2",
-           dataschema: "https://example.com/schemas/sales/order/placed/v2.1.json")
+               type: "com.example.sales.order.placed.v2",
+               dataschema: "https://example.com/schemas/sales/order/placed/v2.1.json")
     .WithUpcaster<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
 ```
 
