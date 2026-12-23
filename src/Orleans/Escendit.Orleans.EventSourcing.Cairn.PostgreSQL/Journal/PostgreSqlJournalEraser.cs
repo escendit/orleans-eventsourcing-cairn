@@ -8,9 +8,11 @@ using Npgsql;
 
 /// <summary>
 /// Erases organizations from the journal on PostgreSQL: from every journal table in the catalog
-/// <c>journals.aggregates</c>, in one transaction.
+/// <c>journals.aggregates</c>, and from its snapshot table, in one transaction.
 /// </summary>
-/// <param name="dataSource">The data source, for a role with <c>DELETE</c> on the journal tables.</param>
+/// <param name="dataSource">
+/// The data source, for a role with <c>SELECT</c> and <c>DELETE</c> on the journal tables and the snapshot tables.
+/// </param>
 internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJournalEraser
 {
     // Constant: the catalog's rows are read as values, never spliced into SQL.
@@ -49,17 +51,29 @@ internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJo
             return 0;
         }
 
+        // Each table's events, then its snapshots, which are derived from them and erased with them.
         await using var batch = new NpgsqlBatch(connection, transaction);
+        List<NpgsqlBatchCommand> eventDeletes = [];
         foreach (var statements in tables)
         {
-            var delete = new NpgsqlBatchCommand(statements.DeleteOrganization);
-            delete.Parameters.Add(new NpgsqlParameter<string> { TypedValue = organization });
+            var delete = Delete(statements.DeleteOrganization, organization);
+            eventDeletes.Add(delete);
             batch.BatchCommands.Add(delete);
+            batch.BatchCommands.Add(Delete(statements.DeleteSnapshotsOfOrganization, organization));
         }
 
-        var deleted = await batch.ExecuteNonQueryAsync(cancellationToken);
+        await batch.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return deleted;
+
+        // The number of events, not of snapshots.
+        return eventDeletes.Sum(delete => (long)delete.RecordsAffected);
+    }
+
+    private static NpgsqlBatchCommand Delete(string sql, string organization)
+    {
+        var delete = new NpgsqlBatchCommand(sql);
+        delete.Parameters.Add(new NpgsqlParameter<string> { TypedValue = organization });
+        return delete;
     }
 
     private async Task<List<JournalTableStatements>> ReadCatalogAsync(
