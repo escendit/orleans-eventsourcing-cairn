@@ -17,6 +17,8 @@ it's built, and why, is in the [design](docs/design.md).
 ## Contents
 
 - [Packages](#packages)
+- [Installing](#installing)
+- [Verifying a package](#verifying-a-package)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Database roles](#database-roles)
@@ -40,6 +42,56 @@ it's built, and why, is in the [design](docs/design.md).
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, and `Create.JournalTable` for the application's migrations. | Whatever runs the application's migrations. |
 
 The three packages share one version (see [Versioning](#versioning)).
+
+## Installing
+
+```sh
+dotnet add package Escendit.Orleans.EventSourcing.Cairn --prerelease
+dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL --prerelease
+dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations --prerelease
+```
+
+A release candidate is a NuGet prerelease: `dotnet add package` installs it only with `--prerelease`, or with an
+explicit version such as `--version 10.4.2-rc.1`. Without either, it takes the latest stable version.
+
+The three packages must have the same version, in every project that references them (see [Versioning](#versioning)).
+
+## Verifying a package
+
+Every release is built, packed, and attested by [`release.yml`](.github/workflows/release.yml), which attaches its
+files to the GitHub release: for each package, the package `<id>.<version>.nupkg`, its symbol package
+`<id>.<version>.snupkg`, and its CycloneDX SBOM `<id>.<version>.cdx.json`. Every one of these files has a build
+provenance attestation, and each `.nupkg` also has an SBOM attestation that binds it to its own SBOM.
+
+Download the files of a release by its tag, such as `v10.4.2-rc.1`. Always name the tag: without one, `gh` takes the
+latest release, which is never a release candidate.
+
+```sh
+gh release download <tag> --repo escendit/orleans-eventsourcing-cairn
+```
+
+Verify the build provenance of a file, which checks that `release.yml` built it from that tag:
+
+```sh
+gh attestation verify <file> --repo escendit/orleans-eventsourcing-cairn \
+  --signer-workflow escendit/orleans-eventsourcing-cairn/.github/workflows/release.yml \
+  --source-ref refs/tags/<tag>
+```
+
+To verify the SBOM attestation of a `.nupkg`, run the same command with
+`--predicate-type https://cyclonedx.org/bom`. For example, for the first package of `v10.4.2-rc.1`:
+
+```sh
+gh attestation verify Escendit.Orleans.EventSourcing.Cairn.10.4.2-rc.1.nupkg \
+  --repo escendit/orleans-eventsourcing-cairn \
+  --signer-workflow escendit/orleans-eventsourcing-cairn/.github/workflows/release.yml \
+  --source-ref refs/tags/v10.4.2-rc.1 \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+Verify the files attached to the GitHub release, not a package downloaded from nuget.org. nuget.org adds its
+repository signature to every package it serves, which changes the package's digest, so its `.nupkg` doesn't match
+the attestations.
 
 ## Quick start
 
