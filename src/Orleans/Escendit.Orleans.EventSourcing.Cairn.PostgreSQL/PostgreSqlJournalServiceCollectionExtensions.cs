@@ -18,7 +18,7 @@ public static class PostgreSqlJournalServiceCollectionExtensions
     /// <summary>
     /// Registers the PostgreSQL journal store as the <see cref="IJournalStore"/> and the
     /// <see cref="IJournalSnapshotStore"/>, one singleton for both, and its checks as the
-    /// <see cref="IJournalValidator"/>.
+    /// <see cref="IJournalValidator"/> and the <see cref="IJournalSnapshotValidator"/>, one singleton for both.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -30,7 +30,7 @@ public static class PostgreSqlJournalServiceCollectionExtensions
     /// </para>
     /// <para>
     /// The validator connects through the same data source, so it checks the rights of the same role. It only reads:
-    /// the schema version, the catalog, and each journal table's rights and columns.
+    /// the schema version, the catalog, and each journal table's and snapshot table's rights and columns.
     /// </para>
     /// <para>
     /// The options are validated when the host starts.
@@ -63,9 +63,13 @@ public static class PostgreSqlJournalServiceCollectionExtensions
         services.TryAddSingleton<IJournalStore>(provider => provider.GetRequiredService<PostgreSqlJournalStore>());
         services.TryAddSingleton<IJournalSnapshotStore>(
             provider => provider.GetRequiredService<PostgreSqlJournalStore>());
-        services.TryAddSingleton<IJournalValidator>(provider => new PostgreSqlJournalValidator(GetDataSource(
+        services.TryAddSingleton(provider => new PostgreSqlJournalValidator(GetDataSource(
             provider,
             provider.GetRequiredService<IOptions<PostgreSqlJournalOptions>>().Value.DataSourceKey)));
+        services.TryAddSingleton<IJournalValidator>(
+            provider => provider.GetRequiredService<PostgreSqlJournalValidator>());
+        services.TryAddSingleton<IJournalSnapshotValidator>(
+            provider => provider.GetRequiredService<PostgreSqlJournalValidator>());
 
         return services;
     }

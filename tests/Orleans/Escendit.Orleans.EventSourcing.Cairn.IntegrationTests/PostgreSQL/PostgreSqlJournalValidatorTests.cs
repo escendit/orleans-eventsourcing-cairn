@@ -68,6 +68,33 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
     };
 
     /// <summary>
+    /// Gets changes that take from <c>snapshots.sales_order</c> something the snapshot store needs, the database name
+    /// for each, and what the finding must name.
+    /// </summary>
+    /// <value>The change, the database name, and the text the finding names.</value>
+    public static TheoryData<string, string, string> MissingForTheSnapshots { get; } = new()
+    {
+        { "DROP TABLE snapshots.sales_order", "validator_no_snapshot_table", "doesn't exist" },
+        { "ALTER TABLE snapshots.sales_order DROP COLUMN state_hash", "validator_no_snapshot_column", "state_hash" },
+        { $"REVOKE UPDATE ON snapshots.sales_order FROM {Role}", "validator_no_snapshot_update", "UPDATE" },
+        { $"REVOKE INSERT ON snapshots.sales_order FROM {Role}", "validator_no_snapshot_insert", "INSERT" },
+        { $"REVOKE SELECT ON snapshots.sales_order FROM {Role}", "validator_no_snapshot_select", "SELECT" },
+        { $"REVOKE USAGE ON SCHEMA snapshots FROM {Role}", "validator_no_snapshot_usage", "schema snapshots" },
+    };
+
+    /// <summary>
+    /// Gets changes that give the role more on <c>snapshots.sales_order</c> than the snapshot store needs, the
+    /// database name for each, and the right the finding must name.
+    /// </summary>
+    /// <value>The change, the database name, and the right the finding names.</value>
+    public static TheoryData<string, string, string> ExcessForTheSnapshots { get; } = new()
+    {
+        { $"GRANT DELETE ON snapshots.sales_order TO {Role}", "validator_snapshot_delete", "DELETE" },
+        { $"GRANT TRUNCATE ON snapshots.sales_order TO {Role}", "validator_snapshot_truncate", "TRUNCATE" },
+        { $"ALTER TABLE snapshots.sales_order OWNER TO {Role}", "validator_snapshot_owner", "owns" },
+    };
+
+    /// <summary>
     /// Gets changes that leave the schema version unreadable or too old for the store, the database name for each,
     /// and what the finding must name.
     /// </summary>
@@ -312,6 +339,119 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
             () => services.GetRequiredService<IJournalValidator>().ValidateAsync([Order], cancellationToken));
 
         Assert.Equal(PostgresErrorCodes.InvalidCatalogName, exception.SqlState);
+    }
+
+    /// <summary>
+    /// On a migrated database, the granted aggregate type's snapshot table can serve the snapshot store.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenMigratedDatabaseWhenValidatingSnapshotsThenFindsNothing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "validator_snapshots_valid", cancellationToken);
+
+        var findings = await ValidateSnapshotsAsSiloRoleAsync(database, [Order], cancellationToken);
+
+        Assert.Empty(findings);
+    }
+
+    /// <summary>
+    /// An aggregate type whose snapshot table the role wasn't granted is missing the rights the snapshot store
+    /// needs.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenUngrantedSnapshotTableWhenValidatingSnapshotsThenFindsTheMissingRights()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "validator_snapshots_ungranted", cancellationToken);
+
+        var findings = await ValidateSnapshotsAsSiloRoleAsync(database, [Order, Invoice], cancellationToken);
+
+        var finding = Assert.Single(findings);
+        Assert.Equal((Invoice, JournalFindingKind.Missing), (finding.AggregateType, finding.Kind));
+        Assert.Contains("SELECT, INSERT, UPDATE", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// With something the snapshot store needs taken from <c>snapshots.sales_order</c>, the validator reports it, for
+    /// that aggregate type, as missing.
+    /// </summary>
+    /// <param name="breakTheSnapshots">The change, run by the owner.</param>
+    /// <param name="databaseName">The database name.</param>
+    /// <param name="named">The text the finding names.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [MemberData(nameof(MissingForTheSnapshots))]
+    public async Task GivenSomethingMissingWhenValidatingSnapshotsThenFindsItForTheAggregate(
+        string breakTheSnapshots,
+        string databaseName,
+        string named)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, databaseName, cancellationToken);
+        await database.ScalarAsync<object>(breakTheSnapshots, cancellationToken);
+
+        var findings = await ValidateSnapshotsAsSiloRoleAsync(database, [Order], cancellationToken);
+
+        var finding = Assert.Single(findings);
+        Assert.Equal((Order, JournalFindingKind.Missing), (finding.AggregateType, finding.Kind));
+        Assert.Contains(named, finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// With more rights on <c>snapshots.sales_order</c> than the snapshot store needs, the validator reports them as
+    /// excess.
+    /// </summary>
+    /// <param name="grant">The change, run by the owner.</param>
+    /// <param name="databaseName">The database name.</param>
+    /// <param name="right">The right the finding names.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [MemberData(nameof(ExcessForTheSnapshots))]
+    public async Task GivenExcessRightWhenValidatingSnapshotsThenFindsItForTheAggregate(
+        string grant,
+        string databaseName,
+        string right)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, databaseName, cancellationToken);
+        await database.ScalarAsync<object>(grant, cancellationToken);
+
+        var findings = await ValidateSnapshotsAsSiloRoleAsync(database, [Order], cancellationToken);
+
+        var finding = Assert.Single(findings);
+        Assert.Equal((Order, JournalFindingKind.ExcessPrivilege), (finding.AggregateType, finding.Kind));
+        Assert.Contains(right, finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The journal's checks don't look at snapshot tables: a broken snapshot table is the snapshot validator's to
+    /// report, for the aggregate types that take snapshots.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenABrokenSnapshotTableWhenValidatingTheJournalThenFindsNothingForIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "validator_journal_ignores_snapshots", cancellationToken);
+        await database.ScalarAsync<object>("DROP TABLE snapshots.sales_order", cancellationToken);
+
+        var findings = await ValidateAsSiloRoleAsync(database, [Order], cancellationToken);
+
+        Assert.DoesNotContain(findings, finding => finding.AggregateType == Order);
+    }
+
+    private static async Task<IReadOnlyList<JournalValidationFinding>> ValidateSnapshotsAsSiloRoleAsync(
+        JournalDatabase database,
+        IReadOnlyList<string> aggregateTypes,
+        CancellationToken cancellationToken)
+    {
+        await using var dataSource = CreateSiloRoleDataSource(database);
+        await using var services = CreateServices(dataSource);
+        return await services.GetRequiredService<IJournalSnapshotValidator>()
+            .ValidateSnapshotsAsync(aggregateTypes, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<JournalValidationFinding>> ValidateAsSiloRoleAsync(

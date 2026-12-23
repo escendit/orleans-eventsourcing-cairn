@@ -171,6 +171,57 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
+    /// A silo whose <c>sales.order</c> aggregate takes snapshots fails to start when its snapshot table can't serve
+    /// the snapshot store, naming the aggregate type and what's missing: it never runs without its snapshots.
+    /// </summary>
+    /// <param name="breakTheSnapshots">The change, run by the owner.</param>
+    /// <param name="databaseName">The database name.</param>
+    /// <param name="named">The text the error names.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData("DROP TABLE snapshots.sales_order", "startup_no_snapshot_table", "doesn't exist")]
+    [InlineData($"REVOKE UPDATE ON snapshots.sales_order FROM {Role}", "startup_no_snapshot_update", "UPDATE")]
+    public async Task GivenSnapshotsAndSomethingMissingWhenTheSiloStartsThenTheStartFailsNamingIt(
+        string breakTheSnapshots,
+        string databaseName,
+        string named)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalStoreDatabase.MigrateAsync(postgres, databaseName, cancellationToken);
+        await database.ScalarAsync<object>(breakTheSnapshots, cancellationToken);
+        await database.ScalarAsync<object>(DeleteInvoiceRow, cancellationToken);
+        await using var dataSource = JournalStoreDatabase.CreateSiloRoleDataSource(database);
+        await using var cluster = BuildJournalCluster(
+            dataSource,
+            aggregate: aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, every: 10));
+        var messages = await StartFailureAsync(cluster, cancellationToken);
+
+        Assert.Contains("'sales.order'", messages, StringComparison.Ordinal);
+        Assert.Contains("snapshots.sales_order", messages, StringComparison.Ordinal);
+        Assert.Contains(named, messages, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A silo whose <c>sales.order</c> aggregate takes snapshots starts healthy on a migrated journal.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotsAndAHealthyJournalWhenTheSiloStartsThenItIsHealthy()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalStoreDatabase.MigrateAsync(postgres, "startup_snapshots", cancellationToken);
+        await database.ScalarAsync<object>(DeleteInvoiceRow, cancellationToken);
+        await using var dataSource = JournalStoreDatabase.CreateSiloRoleDataSource(database);
+        await using var cluster = BuildJournalCluster(
+            dataSource,
+            aggregate: aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, every: 10));
+
+        await cluster.DeployAsync(cancellationToken);
+
+        Assert.Equal(HealthStatus.Healthy, (await CheckJournalHealthAsync(cluster, cancellationToken)).Status);
+    }
+
+    /// <summary>
     /// A silo whose journal has Cairn's schema from before the version the store needs fails to start, naming that
     /// version.
     /// </summary>
@@ -254,7 +305,8 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
     // A one-silo cluster running sales.order under CustomStorage, on the journal behind the data source.
     private static InProcessTestCluster BuildJournalCluster(
         NpgsqlDataSource dataSource,
-        Action<EventJournalOptions>? configure = null)
+        Action<EventJournalOptions>? configure = null,
+        Action<JournalAggregateBuilder>? aggregate = null)
     {
         var builder = new InProcessTestClusterBuilder(1);
         builder.ConfigureSilo((_, silo) =>
@@ -263,7 +315,7 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
             silo.Services
                 .AddSingleton(dataSource)
                 .AddCairnPostgreSqlJournal()
-                .AddJournalAggregate<SalesOrderGrain>(SalesOrderRegistration.Configure);
+                .AddJournalAggregate<SalesOrderGrain>(aggregate ?? SalesOrderRegistration.Configure);
             silo.AddEventJournal(options =>
             {
                 options.Source = "/sales/order-service";

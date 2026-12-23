@@ -97,6 +97,7 @@ public class PostgreSqlJournalServiceCollectionExtensionsTests
 
         Assert.Same(keyed, validator.DataSource);
         Assert.Same(validator, provider.GetRequiredService<IJournalValidator>());
+        Assert.Same(validator, provider.GetRequiredService<IJournalSnapshotValidator>());
     }
 
     /// <summary>

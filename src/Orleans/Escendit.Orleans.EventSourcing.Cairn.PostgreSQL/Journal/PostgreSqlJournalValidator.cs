@@ -10,10 +10,11 @@ using Npgsql;
 /// <summary>
 /// Checks the journal on PostgreSQL, connected as the store is, so it sees the rights of the silo's role. It only
 /// reads: the role, the schema version in <c>journals.schema_version</c>, the catalog <c>journals.aggregates</c>, each
-/// journal table's rights, and each table's columns, with a query that returns no rows.
+/// journal table's rights, and each table's columns, with a query that returns no rows. It checks the snapshot tables
+/// the same way, for the aggregate types that take snapshots.
 /// </summary>
 /// <param name="dataSource">The data source of the journal store.</param>
-internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : IJournalValidator
+internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : IJournalValidator, IJournalSnapshotValidator
 {
     private const string SchemaVersionView = $"{JournalSchema.Name}.{JournalSchema.SchemaVersionView}";
     private const string Catalog = $"{JournalSchema.Name}.{JournalSchema.Catalog}";
@@ -26,7 +27,7 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
     private const string CatalogQuery =
         $"SELECT {JournalSchema.AggregateTypeColumn}, {JournalSchema.TableNameColumn} FROM {Catalog}";
 
-    // Constant: the table names are a parameter. The tables are looked up in pg_class by name, not with to_regclass,
+    // Constant: the table names and the schema are parameters. The tables are looked up in pg_class by name, not with to_regclass,
     // which fails for a role without USAGE on the schema; the column probe then reports that. The role owns a table
     // when it's a member of the owner at all: without inheriting its rights, it can still SET ROLE to it.
     private const string TablesQuery =
@@ -44,7 +45,7 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
             ON relation.relname = expected.table_name
            AND relation.relnamespace =
                (SELECT namespace.oid FROM pg_catalog.pg_namespace AS namespace
-                WHERE namespace.nspname = '{JournalSchema.Name}')
+                WHERE namespace.nspname = $2)
         ORDER BY expected.ordinal
         """;
 
@@ -106,6 +107,38 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         {
             throw new JournalUnavailableException(
                 $"The journal's database can't be reached right now: {exception.Message}",
+                exception);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Each snapshot table must exist, and the role must have <c>SELECT</c>, <c>INSERT</c>, and <c>UPDATE</c> on it,
+    /// and be able to select every column the store uses. <c>DELETE</c>, <c>TRUNCATE</c>, or owning the table are
+    /// excess rights. A superuser's rights aren't reported here: <see cref="ValidateAsync"/> reports a superuser once.
+    /// </remarks>
+    public async Task<IReadOnlyList<JournalValidationFinding>> ValidateSnapshotsAsync(
+        IReadOnlyList<string> aggregateTypes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(aggregateTypes);
+        var expected = aggregateTypes
+            .Distinct(StringComparer.Ordinal)
+            .Select(aggregateType => new Expected(aggregateType, JournalTableStatements.For(aggregateType)))
+            .ToList();
+
+        try
+        {
+            await using var connection = await DataSource.OpenConnectionAsync(cancellationToken);
+            List<JournalValidationFinding> findings = [];
+            var (role, superuser) = await ReadRoleAsync(connection, cancellationToken);
+            await CheckSnapshotTablesAsync(connection, role, superuser, expected, findings, cancellationToken);
+            return findings;
+        }
+        catch (Exception exception) when (IsUnavailable(exception))
+        {
+            throw new JournalUnavailableException(
+                $"The snapshot store's database can't be reached right now: {exception.Message}",
                 exception);
         }
     }
@@ -250,27 +283,12 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         }
 
         List<Expected> readable = [];
-        await using (var command = new NpgsqlCommand(TablesQuery, connection))
+        var rights = await ReadRightsAsync(connection, JournalSchema.Name, expected, cancellationToken);
+        for (var i = 0; i < expected.Count; i++)
         {
-            string[] tableNames = [.. expected.Select(entry => entry.Table.TableName)];
-            command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = tableNames });
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            var i = 0;
-            while (await reader.ReadAsync(cancellationToken))
+            if (CheckRights(expected[i], role, superuser, rights[i], findings))
             {
-                var rights = new TableRights(
-                    Exists: reader.GetBoolean(1),
-                    Select: reader.GetBoolean(2),
-                    Insert: reader.GetBoolean(3),
-                    Update: reader.GetBoolean(4),
-                    Delete: reader.GetBoolean(5),
-                    Truncate: reader.GetBoolean(6),
-                    Owns: reader.GetBoolean(7));
-                var entry = expected[i++];
-                if (CheckRights(entry, role, superuser, rights, findings))
-                {
-                    readable.Add(entry);
-                }
+                readable.Add(expected[i]);
             }
         }
 
@@ -278,6 +296,119 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         {
             await ProbeColumnsAsync(connection, entry, findings, cancellationToken);
         }
+    }
+
+    private static async Task CheckSnapshotTablesAsync(
+        NpgsqlConnection connection,
+        string role,
+        bool superuser,
+        List<Expected> expected,
+        List<JournalValidationFinding> findings,
+        CancellationToken cancellationToken)
+    {
+        if (expected.Count == 0)
+        {
+            return;
+        }
+
+        List<Expected> readable = [];
+        var rights = await ReadRightsAsync(connection, SnapshotSchema.Name, expected, cancellationToken);
+        for (var i = 0; i < expected.Count; i++)
+        {
+            if (CheckSnapshotRights(expected[i], role, superuser, rights[i], findings))
+            {
+                readable.Add(expected[i]);
+            }
+        }
+
+        foreach (var entry in readable)
+        {
+            await ProbeSnapshotColumnsAsync(connection, entry, findings, cancellationToken);
+        }
+    }
+
+    // The rights on each expected table of a schema, in the order of the tables.
+    private static async Task<List<TableRights>> ReadRightsAsync(
+        NpgsqlConnection connection,
+        string schema,
+        List<Expected> expected,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(TablesQuery, connection);
+        string[] tableNames = [.. expected.Select(entry => entry.Table.TableName)];
+        command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = tableNames });
+        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = schema });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<TableRights> rights = [];
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rights.Add(new TableRights(
+                Exists: reader.GetBoolean(1),
+                Select: reader.GetBoolean(2),
+                Insert: reader.GetBoolean(3),
+                Update: reader.GetBoolean(4),
+                Delete: reader.GetBoolean(5),
+                Truncate: reader.GetBoolean(6),
+                Owns: reader.GetBoolean(7)));
+        }
+
+        return rights;
+    }
+
+    // Adds what's wrong with one snapshot table's rights, and tells whether its columns can be probed.
+    private static bool CheckSnapshotRights(
+        Expected entry,
+        string role,
+        bool superuser,
+        TableRights rights,
+        List<JournalValidationFinding> findings)
+    {
+        var (aggregateType, statements) = entry;
+        var table = $"{SnapshotSchema.Name}.{statements.TableName}";
+        if (!rights.Exists)
+        {
+            var message =
+                $"The snapshot table {table} of the aggregate type '{aggregateType}', which takes snapshots, doesn't "
+                + $"exist. Run Cairn's migrations, and create it with Create.JournalTable(\"{aggregateType}\", role) in "
+                + "a migration of the application.";
+            findings.Add(new(aggregateType, JournalFindingKind.Missing, message));
+            return false;
+        }
+
+        string[] missing =
+            [.. Named((!rights.Select, "SELECT"), (!rights.Insert, "INSERT"), (!rights.Update, "UPDATE"))];
+        if (missing.Length > 0)
+        {
+            var message =
+                $"The role '{role}' has no {string.Join(", ", missing)} on {table}, which the aggregate type "
+                + $"'{aggregateType}' needs for its snapshots. Create.JournalTable(\"{aggregateType}\", role) grants them.";
+            findings.Add(new(aggregateType, JournalFindingKind.Missing, message));
+        }
+
+        if (!superuser)
+        {
+            List<string> parts = [];
+            if (rights.Owns)
+            {
+                parts.Add($"owns {table}");
+            }
+
+            string[] excess = [.. Named((rights.Delete, "DELETE"), (rights.Truncate, "TRUNCATE"))];
+            if (excess.Length > 0)
+            {
+                parts.Add($"has {string.Join(", ", excess)} on it");
+            }
+
+            if (parts.Count > 0)
+            {
+                var message =
+                    $"The role '{role}' {string.Join(" and ", parts)}, so it can delete the snapshots of the aggregate "
+                    + $"type '{aggregateType}'. The store needs only SELECT, INSERT, and UPDATE.";
+                findings.Add(new(aggregateType, JournalFindingKind.ExcessPrivilege, message));
+            }
+        }
+
+        return rights.Select;
     }
 
     // Adds what's wrong with one table's rights, and tells whether its columns can be probed.
@@ -332,6 +463,31 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         }
 
         return rights.Select;
+    }
+
+    // A batch of its own per table, so an error names that table.
+    private static async Task ProbeSnapshotColumnsAsync(
+        NpgsqlConnection connection,
+        Expected entry,
+        List<JournalValidationFinding> findings,
+        CancellationToken cancellationToken)
+    {
+        var (aggregateType, statements) = entry;
+        try
+        {
+            await using var batch = new NpgsqlBatch(connection);
+            batch.BatchCommands.Add(new NpgsqlBatchCommand(statements.SnapshotProbe));
+            await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState is PostgresErrorCodes.UndefinedColumn or PostgresErrorCodes.InsufficientPrivilege)
+        {
+            var message =
+                $"The snapshot table {SnapshotSchema.Name}.{statements.TableName} of the aggregate type "
+                + $"'{aggregateType}' can't serve this build: {exception.MessageText}. Run the application's and "
+                + "Cairn's migrations.";
+            findings.Add(new(aggregateType, JournalFindingKind.Missing, message));
+        }
     }
 
     // The names of the rights whose condition holds, in order.

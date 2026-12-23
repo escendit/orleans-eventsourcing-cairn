@@ -30,8 +30,13 @@ using CustomStorageProvider = global::Orleans.EventSourcing.CustomStorage.LogCon
 /// outcome is recorded in <see cref="JournalValidationState"/>, for the health check.
 /// </para>
 /// <para>
-/// Under <c>LogStorage</c>, or another provider, the journal isn't used, so it isn't checked. A store without a
-/// validator is used unchecked, with a warning.
+/// For the aggregates among them that take snapshots, it also checks the snapshot store with its
+/// <see cref="IJournalSnapshotValidator"/>, the same way. Such an aggregate needs both a
+/// <see cref="IJournalSnapshotStore"/> and its validator: without either, the silo doesn't start.
+/// </para>
+/// <para>
+/// Under <c>LogStorage</c>, or another provider, the journal isn't used, so it isn't checked. A journal store without
+/// a validator is used unchecked, with a warning.
 /// </para>
 /// </remarks>
 /// <param name="services">The silo's services, resolved when the silo starts.</param>
@@ -76,9 +81,11 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
             _ => FindingOutcome.Failure,
         };
 
+    private static string AggregateType(JournalAggregateRegistration registration) =>
+        JournalAggregateChecks.FindAggregateType(registration.GrainType)!;
+
     private static async Task<IReadOnlyList<JournalValidationFinding>> ValidateWithRetriesAsync(
-        IJournalValidator validator,
-        IReadOnlyList<string> aggregateTypes,
+        Func<CancellationToken, Task<IReadOnlyList<JournalValidationFinding>>> validate,
         TimeSpan timeout,
         TimeProvider time,
         ILogger logger,
@@ -93,7 +100,7 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
             attempt++;
             try
             {
-                return await validator.ValidateAsync(aggregateTypes, cancellationToken);
+                return await validate(cancellationToken);
             }
             catch (JournalUnavailableException exception)
             {
@@ -180,12 +187,9 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
 
         var logger = (ILogger?)services.GetService<ILogger<JournalStartupValidator>>()
             ?? NullLogger<JournalStartupValidator>.Instance;
-        List<string> aggregateTypes =
-        [
-            .. registrations
-                .Where(registration => UsesCustomStorage(registration.GrainType))
-                .Select(registration => JournalAggregateChecks.FindAggregateType(registration.GrainType)!),
-        ];
+        List<JournalAggregateRegistration> customStorage =
+            [.. registrations.Where(registration => UsesCustomStorage(registration.GrainType))];
+        List<string> aggregateTypes = [.. customStorage.Select(AggregateType)];
         if (aggregateTypes.Count == 0)
         {
             LogNoJournalAggregates(logger);
@@ -200,24 +204,64 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
                 + "AddCairnPostgreSqlJournal().");
         }
 
-        if (services.GetService<IJournalValidator>() is not { } validator)
+        // Snapshots are strict: an aggregate type that takes them needs a snapshot store and its checks, or the silo
+        // doesn't start. A snapshot is a cache, but a silo that quietly reads without it is slow where nobody looks.
+        List<string> snapshotTypes =
+            [.. customStorage.Where(registration => registration.Snapshots is not null).Select(AggregateType)];
+        IJournalSnapshotValidator? snapshotValidator = null;
+        if (snapshotTypes.Count > 0)
+        {
+            if (services.GetService<IJournalSnapshotStore>() is null)
+            {
+                throw new InvalidOperationException(
+                    $"The aggregate type(s) {Quote(snapshotTypes)} take snapshots, but no {nameof(IJournalSnapshotStore)} "
+                    + "is registered. Register one on the silo's services, such as with AddCairnPostgreSqlJournal(), "
+                    + "or remove WithSnapshots.");
+            }
+
+            snapshotValidator = services.GetService<IJournalSnapshotValidator>()
+                ?? throw new InvalidOperationException(
+                    $"The aggregate type(s) {Quote(snapshotTypes)} take snapshots, but no "
+                    + $"{nameof(IJournalSnapshotValidator)} is registered to check the snapshot store. Register the "
+                    + "snapshot store's validator with it, such as with AddCairnPostgreSqlJournal().");
+        }
+
+        var validator = services.GetService<IJournalValidator>();
+        if (validator is null)
         {
             if (logger.IsEnabled(LogLevel.Warning))
             {
                 LogNoValidator(logger, Quote(aggregateTypes));
             }
 
-            return ([], []);
+            if (snapshotValidator is null)
+            {
+                return ([], []);
+            }
         }
 
         var options = services.GetService<IOptions<EventJournalOptions>>()?.Value ?? new EventJournalOptions();
-        var findings = await ValidateWithRetriesAsync(
-            validator,
-            aggregateTypes,
-            options.StartupRetryTimeout,
-            services.GetService<TimeProvider>() ?? TimeProvider.System,
-            logger,
-            cancellationToken);
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        List<JournalValidationFinding> findings = [];
+        if (validator is not null)
+        {
+            findings.AddRange(await ValidateWithRetriesAsync(
+                token => validator.ValidateAsync(aggregateTypes, token),
+                options.StartupRetryTimeout,
+                time,
+                logger,
+                cancellationToken));
+        }
+
+        if (snapshotValidator is not null)
+        {
+            findings.AddRange(await ValidateWithRetriesAsync(
+                token => snapshotValidator.ValidateSnapshotsAsync(snapshotTypes, token),
+                options.StartupRetryTimeout,
+                time,
+                logger,
+                cancellationToken));
+        }
 
         List<string> warnings = [];
         List<string> failures = [];
