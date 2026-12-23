@@ -9,7 +9,7 @@ using Npgsql;
 
 /// <summary>
 /// Checks the journal on PostgreSQL, connected as the store is, so it sees the rights of the silo's role. It only
-/// reads: the role, the schema version in <c>journal.schema_version</c>, the catalog <c>journal.aggregates</c>, each
+/// reads: the role, the schema version in <c>journals.schema_version</c>, the catalog <c>journals.aggregates</c>, each
 /// journal table's rights, and each table's columns, with a query that returns no rows.
 /// </summary>
 /// <param name="dataSource">The data source of the journal store.</param>

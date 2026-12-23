@@ -10,7 +10,7 @@ using Npgsql;
 using NpgsqlTypes;
 
 /// <summary>
-/// Writes and reads rows of <c>journal.sales_order</c> in SQL, as the database's owner, past the journal store: to
+/// Writes and reads rows of <c>journals.sales_order</c> in SQL, as the database's owner, past the journal store: to
 /// seed rows that older code wrote, and to read them back exactly as stored.
 /// </summary>
 public static class JournalRows
@@ -18,7 +18,7 @@ public static class JournalRows
     // Every column a fixture records. position comes from the sequence.
     private const string Insert =
         """
-        INSERT INTO journal.sales_order
+        INSERT INTO journals.sales_order
             (organization, aggregate_id, version, id, source, type, datacontenttype, dataschema, partitionkey, data,
              dataref, correlationid, causationid, traceparent, tracestate, authtype, authid, occurred_at, raised_at,
              recorded_at)
@@ -28,7 +28,7 @@ public static class JournalRows
     private const string Select =
         """
         SELECT version, stored::text, data::text
-        FROM journal.sales_order AS stored
+        FROM journals.sales_order AS stored
         WHERE organization = $1 AND aggregate_id = $2
         ORDER BY version
         """;

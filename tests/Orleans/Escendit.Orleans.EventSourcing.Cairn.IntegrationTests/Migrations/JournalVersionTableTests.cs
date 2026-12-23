@@ -51,7 +51,7 @@ public class JournalVersionTableTests(PostgreSqlContainerFixture postgres)
             () => database.MigrateCairnUp(options => options.VersionTableName = "Version Info"));
 
         Assert.False(await database.ExistsAsync(
-            "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'journal'",
+            "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'journals'",
             cancellationToken));
     }
 }

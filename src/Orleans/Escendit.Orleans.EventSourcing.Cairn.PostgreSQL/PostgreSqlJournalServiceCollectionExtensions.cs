@@ -69,8 +69,8 @@ public static class PostgreSqlJournalServiceCollectionExtensions
     /// <para>
     /// The eraser takes the <see cref="NpgsqlDataSource"/> registered under
     /// <see cref="PostgreSqlJournalEraserOptions.DataSourceKey"/>, or the unkeyed one. It deletes, so its role
-    /// needs <c>DELETE</c> (and <c>SELECT</c>) on every journal table, <c>SELECT</c> on <c>journal.aggregates</c>,
-    /// and <c>USAGE</c> on the <c>journal</c> schema. <c>Create.JournalTable</c> doesn't grant <c>DELETE</c>, and the
+    /// needs <c>DELETE</c> (and <c>SELECT</c>) on every journal table, <c>SELECT</c> on <c>journals.aggregates</c>,
+    /// and <c>USAGE</c> on the <c>journals</c> schema. <c>Create.JournalTable</c> doesn't grant <c>DELETE</c>, and the
     /// silo's role shouldn't have it: use a data source of its own, keyed, for the eraser.
     /// </para>
     /// <para>

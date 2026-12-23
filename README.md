@@ -100,8 +100,8 @@ The example is an order, the aggregate type `sales.order`, in the organization `
 
 ### 1. Migrate the database
 
-Run Cairn's migrations first, in a FluentMigrator runner of their own: they create the `journal` schema, the catalog
-`journal.aggregates`, the shared sequence `journal.position`, and the view `journal.schema_version`, and keep their
+Run Cairn's migrations first, in a FluentMigrator runner of their own: they create the `journals` schema, the catalog
+`journals.aggregates`, the shared sequence `journals.position`, and the view `journals.schema_version`, and keep their
 own version table (`public.cairn_version_info`).
 
 ```csharp
@@ -131,7 +131,7 @@ public sealed class M20270115093000CreateSalesOrderJournal : Migration
 }
 ```
 
-`Create.JournalTable("sales.order")` creates `journal.sales_order` and its catalog row. Run the application's runner
+`Create.JournalTable("sales.order")` creates `journals.sales_order` and its catalog row. Run the application's runner
 (`.WithMigrationsIn(typeof(M20270115093000CreateSalesOrderJournal).Assembly)`) after Cairn's.
 
 ### 2. Write the events
@@ -218,7 +218,7 @@ JournalRequestContext.SetActor(authType: "app_user", authId: "user-0001");
 await grains.GetGrain<IOrderGrain>("org-01/order-0001").Place(120.00m, "CHF");
 ```
 
-The event is stored in `journal.sales_order` with the type `com.example.sales.order.placed.v2`, the organization
+The event is stored in `journals.sales_order` with the type `com.example.sales.order.placed.v2`, the organization
 `org-01`, the aggregate id `order-0001`, and version 1.
 
 ## Configuration
@@ -256,7 +256,7 @@ Set with `runner.AddCairnJournal(options => ...)`.
 
 | Option | Default | What it is |
 | --- | --- | --- |
-| `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journal`. |
+| `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journals`. |
 | `VersionTableName` | `cairn_version_info` | The name of Cairn's version table, apart from the application's. At most 51 bytes. |
 
 Both match `^[a-z][a-z0-9_]*$`.
@@ -284,9 +284,9 @@ Use three roles, never one:
 
 | Role | Rights | Granted by |
 | --- | --- | --- |
-| The migration role | Creates the `journal` schema, its tables, and the grants. | You. |
-| The silo's role | `SELECT` and `INSERT` on its journal tables; `USAGE` on the `journal` schema and the `journal.position` sequence; `SELECT` on `journal.aggregates` and `journal.schema_version`. | `Create.JournalTable(type, role: "...")`. |
-| The eraser's role | `DELETE` and `SELECT` on every journal table, `SELECT` on `journal.aggregates`, and `USAGE` on the `journal` schema. Only if you erase organizations. | You. |
+| The migration role | Creates the `journals` schema, its tables, and the grants. | You. |
+| The silo's role | `SELECT` and `INSERT` on its journal tables; `USAGE` on the `journals` schema and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`. |
+| The eraser's role | `DELETE` and `SELECT` on every journal table, `SELECT` on `journals.aggregates`, and `USAGE` on the `journals` schema. Only if you erase organizations. | You. |
 
 The silo's role can't update or delete events, so the silo can't rewrite the journal. Don't run the silo as the
 migration role: the startup checks report the excess rights (see `PrivilegeCheck`).

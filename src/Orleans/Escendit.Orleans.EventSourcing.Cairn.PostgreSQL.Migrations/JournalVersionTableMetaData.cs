@@ -22,7 +22,7 @@ internal sealed class JournalVersionTableMetaData(IOptions<JournalMigrationOptio
     /// <inheritdoc />
     /// <remarks>
     /// The schema isn't Cairn's: FluentMigrator neither creates nor drops it, so Cairn's first migration can create
-    /// the <c>journal</c> schema itself.
+    /// the <c>journals</c> schema itself.
     /// </remarks>
     public bool OwnsSchema => false;
 

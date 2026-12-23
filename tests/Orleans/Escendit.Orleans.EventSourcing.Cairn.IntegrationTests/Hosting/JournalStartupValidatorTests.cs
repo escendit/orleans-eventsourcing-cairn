@@ -28,7 +28,7 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
     private const string Role = M20261221130000CreateSalesOrderJournal.Role;
 
     // The catalog row of the Sales application's other aggregate type, which these silos don't register.
-    private const string DeleteInvoiceRow = "DELETE FROM journal.aggregates WHERE aggregate_type = 'sales.invoice'";
+    private const string DeleteInvoiceRow = "DELETE FROM journals.aggregates WHERE aggregate_type = 'sales.invoice'";
 
     /// <summary>
     /// Gets changes that take from <c>sales.order</c> something the store needs, the database name for each, and
@@ -37,10 +37,10 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
     /// <value>The change, the database name, and the text the error names.</value>
     public static TheoryData<string, string, string> MissingForTheAggregate { get; } = new()
     {
-        { "DROP TABLE journal.sales_order", "startup_no_table", "doesn't exist" },
-        { "DELETE FROM journal.aggregates WHERE aggregate_type = 'sales.order'", "startup_no_row", "catalog" },
-        { "ALTER TABLE journal.sales_order DROP COLUMN tracestate", "startup_no_column", "tracestate" },
-        { $"REVOKE INSERT ON journal.sales_order FROM {Role}", "startup_no_insert", "INSERT" },
+        { "DROP TABLE journals.sales_order", "startup_no_table", "doesn't exist" },
+        { "DELETE FROM journals.aggregates WHERE aggregate_type = 'sales.order'", "startup_no_row", "catalog" },
+        { "ALTER TABLE journals.sales_order DROP COLUMN tracestate", "startup_no_column", "tracestate" },
+        { $"REVOKE INSERT ON journals.sales_order FROM {Role}", "startup_no_insert", "INSERT" },
     };
 
     /// <summary>
@@ -210,7 +210,7 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await JournalStoreDatabase.MigrateAsync(postgres, databaseName, cancellationToken);
         await database.ScalarAsync<object>(DeleteInvoiceRow, cancellationToken);
-        await database.ScalarAsync<object>($"GRANT {rights} ON journal.sales_order TO {Role}", cancellationToken);
+        await database.ScalarAsync<object>($"GRANT {rights} ON journals.sales_order TO {Role}", cancellationToken);
         await using var dataSource = JournalStoreDatabase.CreateSiloRoleDataSource(database);
         await using var cluster = BuildJournalCluster(dataSource, options => options.PrivilegeCheck = privilegeCheck);
 

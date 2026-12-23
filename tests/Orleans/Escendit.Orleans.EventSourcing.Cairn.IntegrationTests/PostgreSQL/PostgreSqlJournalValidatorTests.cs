@@ -32,17 +32,17 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
     /// <value>The change, the database name, and the text the finding names.</value>
     public static TheoryData<string, string, string> MissingForTheAggregate { get; } = new()
     {
-        { "DROP TABLE journal.sales_order", "validator_no_table", "doesn't exist" },
-        { "DELETE FROM journal.aggregates WHERE aggregate_type = 'sales.order'", "validator_no_row", "catalog" },
+        { "DROP TABLE journals.sales_order", "validator_no_table", "doesn't exist" },
+        { "DELETE FROM journals.aggregates WHERE aggregate_type = 'sales.order'", "validator_no_row", "catalog" },
         {
-            "UPDATE journal.aggregates SET table_name = 'sales_order_old' WHERE aggregate_type = 'sales.order'",
+            "UPDATE journals.aggregates SET table_name = 'sales_order_old' WHERE aggregate_type = 'sales.order'",
             "validator_other_row",
             "sales_order_old"
         },
-        { "ALTER TABLE journal.sales_order DROP COLUMN tracestate", "validator_no_column", "tracestate" },
-        { $"REVOKE INSERT ON journal.sales_order FROM {Role}", "validator_no_insert", "INSERT" },
-        { $"REVOKE SELECT ON journal.sales_order FROM {Role}", "validator_no_select", "SELECT" },
-        { $"REVOKE USAGE ON SCHEMA journal FROM {Role}", "validator_no_schema_usage", "schema journal" },
+        { "ALTER TABLE journals.sales_order DROP COLUMN tracestate", "validator_no_column", "tracestate" },
+        { $"REVOKE INSERT ON journals.sales_order FROM {Role}", "validator_no_insert", "INSERT" },
+        { $"REVOKE SELECT ON journals.sales_order FROM {Role}", "validator_no_select", "SELECT" },
+        { $"REVOKE USAGE ON SCHEMA journals FROM {Role}", "validator_no_schema_usage", "schema journals" },
     };
 
     /// <summary>
@@ -52,15 +52,15 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
     /// <value>The change, the database name, and the right the finding names.</value>
     public static TheoryData<string, string, string> ExcessForTheAggregate { get; } = new()
     {
-        { $"GRANT UPDATE ON journal.sales_order TO {Role}", "validator_update", "UPDATE" },
-        { $"GRANT DELETE ON journal.sales_order TO {Role}", "validator_delete", "DELETE" },
-        { $"GRANT TRUNCATE ON journal.sales_order TO {Role}", "validator_truncate", "TRUNCATE" },
-        { $"ALTER TABLE journal.sales_order OWNER TO {Role}", "validator_owner", "owns" },
+        { $"GRANT UPDATE ON journals.sales_order TO {Role}", "validator_update", "UPDATE" },
+        { $"GRANT DELETE ON journals.sales_order TO {Role}", "validator_delete", "DELETE" },
+        { $"GRANT TRUNCATE ON journals.sales_order TO {Role}", "validator_truncate", "TRUNCATE" },
+        { $"ALTER TABLE journals.sales_order OWNER TO {Role}", "validator_owner", "owns" },
         {
             // A member that doesn't inherit the owner's rights can still SET ROLE to it, and so delete events.
             "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'validator_table_owner') "
             + "THEN CREATE ROLE validator_table_owner; END IF; END $$; "
-            + "ALTER TABLE journal.sales_order OWNER TO validator_table_owner; "
+            + "ALTER TABLE journals.sales_order OWNER TO validator_table_owner; "
             + $"GRANT validator_table_owner TO {Role} WITH INHERIT FALSE, SET TRUE",
             "validator_owner_member",
             "owns"
@@ -75,11 +75,11 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
     public static TheoryData<string, string, string> MissingForTheSchema { get; } = new()
     {
         {
-            "CREATE OR REPLACE VIEW journal.schema_version AS SELECT 20261221120000::bigint AS version",
+            "CREATE OR REPLACE VIEW journals.schema_version AS SELECT 20261221120000::bigint AS version",
             "validator_old_version",
             "20261221120000"
         },
-        { $"REVOKE SELECT ON journal.schema_version FROM {Role}", "validator_no_version_grant", "schema_version" },
+        { $"REVOKE SELECT ON journals.schema_version FROM {Role}", "validator_no_version_grant", "schema_version" },
     };
 
     /// <summary>
@@ -224,7 +224,7 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync(postgres, "validator_new_version", cancellationToken);
         await database.ScalarAsync<object>(
-            "CREATE OR REPLACE VIEW journal.schema_version AS SELECT 99991231235959::bigint AS version",
+            "CREATE OR REPLACE VIEW journals.schema_version AS SELECT 99991231235959::bigint AS version",
             cancellationToken);
 
         var findings = await ValidateAsSiloRoleAsync(database, [Order], cancellationToken);

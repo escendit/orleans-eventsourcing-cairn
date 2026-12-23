@@ -24,7 +24,7 @@ public class JournalTableExpressionRootExtensionsTests
     [Theory]
     [InlineData("Sales.Order")]
     [InlineData("sales-order")]
-    [InlineData("sales.order\"; DROP SCHEMA journal; --")]
+    [InlineData("sales.order\"; DROP SCHEMA journals; --")]
     public void GivenInvalidAggregateTypeWhenCreatingAJournalTableThenThrowsAndAddsNothing(string aggregateType)
     {
         var context = CreateContext();
@@ -90,11 +90,11 @@ public class JournalTableExpressionRootExtensionsTests
         var grants = Assert.Single(Sql(context), sql => sql.Contains("GRANT", StringComparison.Ordinal));
         Assert.Equal(
             """"
-            GRANT SELECT, INSERT ON TABLE journal."sales_order" TO "journal ""writer""";
-            GRANT USAGE ON SCHEMA journal TO "journal ""writer""";
-            GRANT USAGE ON SEQUENCE journal.position TO "journal ""writer""";
-            GRANT SELECT ON TABLE journal.aggregates TO "journal ""writer""";
-            DO 'BEGIN IF to_regclass(''journal.schema_version'') IS NOT NULL THEN GRANT SELECT ON TABLE journal.schema_version TO "journal ""writer"""; END IF; END';
+            GRANT SELECT, INSERT ON TABLE journals."sales_order" TO "journal ""writer""";
+            GRANT USAGE ON SCHEMA journals TO "journal ""writer""";
+            GRANT USAGE ON SEQUENCE journals.position TO "journal ""writer""";
+            GRANT SELECT ON TABLE journals.aggregates TO "journal ""writer""";
+            DO 'BEGIN IF to_regclass(''journals.schema_version'') IS NOT NULL THEN GRANT SELECT ON TABLE journals.schema_version TO "journal ""writer"""; END IF; END';
             """",
             grants);
     }
@@ -112,7 +112,7 @@ public class JournalTableExpressionRootExtensionsTests
         var grants = Assert.Single(Sql(context), sql => sql.Contains("GRANT", StringComparison.Ordinal));
         Assert.EndsWith(
             """
-            DO 'BEGIN IF to_regclass(''journal.schema_version'') IS NOT NULL THEN GRANT SELECT ON TABLE journal.schema_version TO "journal''writer"; END IF; END';
+            DO 'BEGIN IF to_regclass(''journals.schema_version'') IS NOT NULL THEN GRANT SELECT ON TABLE journals.schema_version TO "journal''writer"; END IF; END';
             """,
             grants,
             StringComparison.Ordinal);
@@ -143,7 +143,7 @@ public class JournalTableExpressionRootExtensionsTests
         new CreateExpressionRoot(context).JournalTable("sales.order");
 
         var insert = Assert.Single(context.Expressions.OfType<InsertDataExpression>());
-        Assert.Equal("journal", insert.SchemaName);
+        Assert.Equal("journals", insert.SchemaName);
         Assert.Equal("aggregates", insert.TableName);
         var row = Assert.Single(insert.Rows);
         Assert.Equal(
@@ -173,7 +173,7 @@ public class JournalTableExpressionRootExtensionsTests
     }
 
     /// <summary>
-    /// The table is created in the <c>journal</c> schema with every column, in order, and the named primary key.
+    /// The table is created in the <c>journals</c> schema with every column, in order, and the named primary key.
     /// </summary>
     [Fact]
     public void GivenAggregateTypeWhenCreatingAJournalTableThenCreatesEveryColumnWithTheNamedPrimaryKey()
@@ -183,7 +183,7 @@ public class JournalTableExpressionRootExtensionsTests
         new CreateExpressionRoot(context).JournalTable("sales.order");
 
         var table = Assert.Single(context.Expressions.OfType<CreateTableExpression>());
-        Assert.Equal("journal", table.SchemaName);
+        Assert.Equal("journals", table.SchemaName);
         Assert.Equal("sales_order", table.TableName);
         Assert.Equal(
             [
@@ -213,12 +213,12 @@ public class JournalTableExpressionRootExtensionsTests
 
         var unique = Assert.Single(context.Expressions.OfType<CreateConstraintExpression>());
         Assert.Equal("sales_order_id_key", unique.Constraint.ConstraintName);
-        Assert.Equal("journal", unique.Constraint.SchemaName);
+        Assert.Equal("journals", unique.Constraint.SchemaName);
         Assert.Equal("sales_order", unique.Constraint.TableName);
         Assert.Equal(["id"], unique.Constraint.Columns);
         Assert.Equal(
             """
-            ALTER TABLE journal."sales_order"
+            ALTER TABLE journals."sales_order"
                 ADD CONSTRAINT "sales_order_version_check" CHECK (version > 0);
             """,
             Assert.Single(Sql(context)));
@@ -241,7 +241,7 @@ public class JournalTableExpressionRootExtensionsTests
             expression =>
             {
                 var delete = Assert.IsType<DeleteDataExpression>(expression);
-                Assert.Equal("journal", delete.SchemaName);
+                Assert.Equal("journals", delete.SchemaName);
                 Assert.Equal("aggregates", delete.TableName);
                 Assert.Equal(
                     [new("aggregate_type", "sales.order"), new("table_name", "sales_order")],
@@ -250,7 +250,7 @@ public class JournalTableExpressionRootExtensionsTests
             expression =>
             {
                 var drop = Assert.IsType<DeleteTableExpression>(expression);
-                Assert.Equal("journal", drop.SchemaName);
+                Assert.Equal("journals", drop.SchemaName);
                 Assert.Equal("sales_order", drop.TableName);
             });
     }
