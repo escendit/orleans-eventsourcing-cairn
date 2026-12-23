@@ -44,7 +44,7 @@ flowchart LR
   end
   E["IJournalEraser<br/>as the eraser role"]
   subgraph pg[PostgreSQL]
-    J[("journal schema:<br/>aggregates, position,<br/>schema_version,<br/>one table per aggregate type")]
+    J[("journals schema:<br/>aggregates, position,<br/>schema_version,<br/>one table per aggregate type")]
   end
   CM --> J
   AM --> J
@@ -78,9 +78,9 @@ glance, and Renovate moves Orleans and the version in one pull request.
 
 ## A table per aggregate type
 
-Each aggregate type has a journal table of its own, in the `journal` schema. The application's migrations create it
-with `Create.JournalTable("sales.order")`, which derives the table name (`journal.sales_order`) and records it in the
-catalog table `journal.aggregates`. Cairn's own migrations create the schema, the catalog, and the shared sequence,
+Each aggregate type has a journal table of its own, in the `journals` schema. The application's migrations create it
+with `Create.JournalTable("sales.order")`, which derives the table name (`journals.sales_order`) and records it in the
+catalog table `journals.aggregates`. Cairn's own migrations create the schema, the catalog, and the shared sequence,
 and apply every later change of shape to each table listed in the catalog (see
 [Schema migrations](agents/schema-migrations.md)). Cairn's migrations keep a version table of their own
 (`public.cairn_version_info` by default), so they never mix with the application's.
@@ -107,7 +107,7 @@ Each row's primary key is `(organization, aggregate_id, version)`, with `CHECK (
 
 - `version` is an `integer`, as Orleans' version is an `int`. An aggregate's stream holds versions 1, 2, 3, … with no
   gap.
-- `position` is a `bigint` from one sequence, `journal.position`, shared by every journal table. It orders events
+- `position` is a `bigint` from one sequence, `journals.position`, shared by every journal table. It orders events
   across the whole journal. It's never exposed through Cairn's API.
 
 **Why the primary key.** It *is* the optimistic concurrency check. An append writes the next versions after the one
@@ -331,7 +331,7 @@ A silo checks its journal before it becomes active, as a silo lifecycle particip
    - each grain's table exists, and has its catalog row;
    - every column Cairn uses can be selected;
    - the role may `SELECT` and `INSERT`;
-   - Cairn's schema version, from the view `journal.schema_version`, is at least the one the build needs
+   - Cairn's schema version, from the view `journals.schema_version`, is at least the one the build needs
      ([ADR 0003](decisions/0003-expose-the-schema-version-to-the-silo-role.md)). A newer schema is fine.
 
 Something missing stops the silo, with a message that names the aggregate type and what's missing. Rights the store
@@ -354,9 +354,9 @@ Cairn expects three database roles, never one:
 
 | Role | Needs | Gets it from |
 | --- | --- | --- |
-| The migration role | DDL in the database: creates the `journal` schema, the tables, and the grants. | The application. |
-| The silo's role | `SELECT` and `INSERT` on its journal tables; `USAGE` on the `journal` schema and the `journal.position` sequence; `SELECT` on `journal.aggregates` and `journal.schema_version`. | `Create.JournalTable(type, role: "...")`. |
-| The eraser's role | `DELETE` and `SELECT` on every journal table, `SELECT` on `journal.aggregates`, `USAGE` on the schema. | The application. It's never the silo's role. |
+| The migration role | DDL in the database: creates the `journals` schema, the tables, and the grants. | The application. |
+| The silo's role | `SELECT` and `INSERT` on its journal tables; `USAGE` on the `journals` schema and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`. |
+| The eraser's role | `DELETE` and `SELECT` on every journal table, `SELECT` on `journals.aggregates`, `USAGE` on the schema. | The application. It's never the silo's role. |
 
 Options name an `NpgsqlDataSource` registered in dependency injection, never a connection string or credentials.
 
@@ -410,6 +410,8 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 - #8 pinned Orleans' conflict behaviour, which the [Conflicts](#conflicts) design depends on.
 - [ADR 0001](decisions/0001-allow-the-postgresql-licence.md): the PostgreSQL licence, for Npgsql.
 - [ADR 0002](decisions/0002-ship-a-journal-health-check.md): the journal health check.
-- [ADR 0003](decisions/0003-expose-the-schema-version-to-the-silo-role.md): the `journal.schema_version` view.
+- [ADR 0003](decisions/0003-expose-the-schema-version-to-the-silo-role.md): the `journals.schema_version` view.
 - [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) (#46): how snapshots are stored,
   taken, read, and erased.
+- [ADR 0005](decisions/0005-name-the-journal-schema-journals.md) (#57): the schema is `journals`, not
+  `journal`.

@@ -159,7 +159,7 @@ public class PostgreSqlJournalStoreTests(PostgreSqlContainerFixture postgres)
         // never has a gap in practice; this places the conflict on the second event.
         await database.ScalarAsync<object>(
             """
-            INSERT INTO journal.sales_order (organization, aggregate_id, version, id, source, type, datacontenttype,
+            INSERT INTO journals.sales_order (organization, aggregate_id, version, id, source, type, datacontenttype,
                 authtype, authid, occurred_at, raised_at)
             VALUES ('org-01', 'order-01', 3, $1, '/sales/order', 'com.example.sales.order.placed.v1',
                 'application/json', 'user', 'user-02', now(), now())
@@ -311,7 +311,7 @@ public class PostgreSqlJournalStoreTests(PostgreSqlContainerFixture postgres)
 
         var read = await store.ReadAsync(Order, cancellationToken).SingleAsync(cancellationToken);
         var stored = await database.ScalarAsync<DateTime>(
-            "SELECT recorded_at FROM journal.sales_order WHERE id = $1",
+            "SELECT recorded_at FROM journals.sales_order WHERE id = $1",
             cancellationToken,
             CreateEvent(1).Id);
 
@@ -393,7 +393,7 @@ public class PostgreSqlJournalStoreTests(PostgreSqlContainerFixture postgres)
         var appended = await store.AppendAsync(stream, 0, [CreateEvent(1)], cancellationToken);
         var read = await store.ReadAsync(stream, cancellationToken).ToListAsync(cancellationToken);
         var stored = await database.ScalarAsync<string>(
-            "SELECT organization || '|' || aggregate_id FROM journal.sales_order WHERE id = $1",
+            "SELECT organization || '|' || aggregate_id FROM journals.sales_order WHERE id = $1",
             cancellationToken,
             CreateEvent(1).Id);
 

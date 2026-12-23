@@ -8,7 +8,7 @@ using Npgsql;
 
 /// <summary>
 /// Erases organizations from the journal on PostgreSQL: from every journal table in the catalog
-/// <c>journal.aggregates</c>, in one transaction.
+/// <c>journals.aggregates</c>, in one transaction.
 /// </summary>
 /// <param name="dataSource">The data source, for a role with <c>DELETE</c> on the journal tables.</param>
 internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJournalEraser

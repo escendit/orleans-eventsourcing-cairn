@@ -12,7 +12,7 @@ public sealed class JournalMigrationOptions
     /// Gets or sets the schema of Cairn's version table. It must already exist; Cairn's migrations don't create it.
     /// </summary>
     /// <value>
-    /// A name that matches <c>^[a-z][a-z0-9_]*$</c>, other than <c>journal</c>. The default is <c>public</c>.
+    /// A name that matches <c>^[a-z][a-z0-9_]*$</c>, other than <c>journals</c>. The default is <c>public</c>.
     /// </value>
     public string VersionTableSchemaName { get; set; } = "public";
 

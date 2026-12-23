@@ -8,7 +8,7 @@ using FluentMigrator;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Creates the view <c>journal.schema_version</c>, which reports Cairn's schema version, the highest version in
+/// Creates the view <c>journals.schema_version</c>, which reports Cairn's schema version, the highest version in
 /// Cairn's own version table, so the silo's role can check it at startup without a right on the version table.
 /// </summary>
 /// <remarks>

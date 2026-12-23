@@ -11,7 +11,7 @@ internal static class JournalSchema
     /// <summary>
     /// The schema of the catalog, the sequence, and every journal table.
     /// </summary>
-    public const string Name = "journal";
+    public const string Name = "journals";
 
     /// <summary>
     /// The catalog table: one row per journal table, <c>(aggregate_type, table_name, created_at)</c>.

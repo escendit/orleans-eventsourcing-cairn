@@ -77,7 +77,7 @@ public class PostgreSqlJournalEraserTests(PostgreSqlContainerFixture postgres)
         await using var services = CreateEraserServices(database.DataSource);
         await AppendBothOrganizationsAsync(services.GetRequiredService<IJournalStore>(), cancellationToken);
         await database.ScalarAsync<object>(
-            "UPDATE journal.aggregates SET aggregate_type = 'sales.quote' WHERE aggregate_type = 'sales.invoice'",
+            "UPDATE journals.aggregates SET aggregate_type = 'sales.quote' WHERE aggregate_type = 'sales.invoice'",
             cancellationToken);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -103,7 +103,7 @@ public class PostgreSqlJournalEraserTests(PostgreSqlContainerFixture postgres)
 
         // sales_invoice comes first in the catalog's order, and the silo's role may only delete from it.
         await database.ScalarAsync<object>(
-            $"GRANT SELECT, DELETE ON journal.sales_invoice TO {M20261221130000CreateSalesOrderJournal.Role}",
+            $"GRANT SELECT, DELETE ON journals.sales_invoice TO {M20261221130000CreateSalesOrderJournal.Role}",
             cancellationToken);
         await using var siloRole = CreateSiloRoleDataSource(database);
         await using var services = CreateEraserServices(siloRole);
@@ -137,8 +137,8 @@ public class PostgreSqlJournalEraserTests(PostgreSqlContainerFixture postgres)
         CancellationToken cancellationToken) =>
         await database.ScalarAsync<long>(
             """
-            SELECT (SELECT count(*) FROM journal.sales_order WHERE $1::text IS NULL OR organization = $1)
-                 + (SELECT count(*) FROM journal.sales_invoice WHERE $1::text IS NULL OR organization = $1)
+            SELECT (SELECT count(*) FROM journals.sales_order WHERE $1::text IS NULL OR organization = $1)
+                 + (SELECT count(*) FROM journals.sales_invoice WHERE $1::text IS NULL OR organization = $1)
             """,
             cancellationToken,
             organization ?? (object)DBNull.Value);

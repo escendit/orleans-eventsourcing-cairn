@@ -18,7 +18,7 @@ using FluentMigrator.Model;
 /// </summary>
 /// <remarks>
 /// Run Cairn's own migrations (see <see cref="JournalMigrationRunnerBuilderExtensions.AddCairnJournal"/>) first: they
-/// create the <c>journal</c> schema, the catalog, and the shared sequence these tables use.
+/// create the <c>journals</c> schema, the catalog, and the shared sequence these tables use.
 /// </remarks>
 public static class JournalTableExpressionRootExtensions
 {
@@ -53,18 +53,18 @@ public static class JournalTableExpressionRootExtensions
         """;
 
     /// <summary>
-    /// Creates the journal table of an aggregate type in the <c>journal</c> schema, in the current shape, and records
-    /// it in the catalog <c>journal.aggregates</c>.
+    /// Creates the journal table of an aggregate type in the <c>journals</c> schema, in the current shape, and records
+    /// it in the catalog <c>journals.aggregates</c>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The table name is derived from the aggregate type: each <c>.</c> becomes <c>_</c>, so <c>sales.order</c> gets
-    /// <c>journal.sales_order</c>. It must match <c>^[a-z][a-z0-9_]*$</c>, be at most 49 bytes long, so its
+    /// <c>journals.sales_order</c>. It must match <c>^[a-z][a-z0-9_]*$</c>, be at most 49 bytes long, so its
     /// constraint names (<c>sales_order_pkey</c>, <c>sales_order_id_key</c>, <c>sales_order_version_check</c>) fit
     /// PostgreSQL's 63-byte limit, and not be <c>aggregates</c>, <c>position</c>, or <c>schema_version</c>.
     /// </para>
     /// <para>
-    /// When the migration runs, it first checks that nothing in the <c>journal</c> schema already takes a name it
+    /// When the migration runs, it first checks that nothing in the <c>journals</c> schema already takes a name it
     /// would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>), and that the catalog has no row
     /// for the aggregate type or the table name. If something does, it throws an
     /// <see cref="InvalidOperationException"/> that names it, and the migration's transaction rolls back with nothing
@@ -73,8 +73,8 @@ public static class JournalTableExpressionRootExtensions
     /// </para>
     /// <para>
     /// With a <paramref name="role"/>, that role gets <c>SELECT</c> and <c>INSERT</c> on the table, and what it needs
-    /// to use it: <c>USAGE</c> on the <c>journal</c> schema and the <c>journal.position</c> sequence, and
-    /// <c>SELECT</c> on the catalog and on <c>journal.schema_version</c>, which the startup validation reads. The view
+    /// to use it: <c>USAGE</c> on the <c>journals</c> schema and the <c>journals.position</c> sequence, and
+    /// <c>SELECT</c> on the catalog and on <c>journals.schema_version</c>, which the startup validation reads. The view
     /// is granted only if it exists; Cairn's migration that creates it grants it to the roles granted before. With
     /// none, nothing is granted.
     /// </para>

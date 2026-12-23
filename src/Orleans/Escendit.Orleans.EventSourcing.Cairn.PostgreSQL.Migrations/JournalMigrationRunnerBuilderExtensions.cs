@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 public static class JournalMigrationRunnerBuilderExtensions
 {
     /// <summary>
-    /// Adds Cairn's migrations, which create the <c>journal</c> schema, the catalog, and the shared sequence, and
+    /// Adds Cairn's migrations, which create the <c>journals</c> schema, the catalog, and the shared sequence, and
     /// later change the shape of every journal table, with Cairn's own version table.
     /// </summary>
     /// <remarks>
