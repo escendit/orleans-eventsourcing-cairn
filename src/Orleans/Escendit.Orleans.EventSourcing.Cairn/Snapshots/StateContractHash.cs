@@ -53,24 +53,7 @@ internal static class StateContractHash
         switch (typeInfo.Kind)
         {
             case JsonTypeInfoKind.Object:
-                description.Append('{');
-                foreach (var property in typeInfo.Properties.OrderBy(property => property.Name, StringComparer.Ordinal))
-                {
-                    description
-                        .Append(Quote(property.Name))
-                        .Append(property.IsRequired ? "!" : string.Empty)
-                        .Append(property.IsSetNullable ? "?" : string.Empty)
-                        .Append(':');
-                    if (property.CustomConverter is { } converter)
-                    {
-                        description.Append("converter ").Append(Name(converter.GetType())).Append(' ');
-                    }
-
-                    Describe(options.GetTypeInfo(property.PropertyType), description, seen);
-                    description.Append(';');
-                }
-
-                description.Append('}');
+                DescribeObject(typeInfo, description, seen);
                 break;
             case JsonTypeInfoKind.Enumerable:
                 description.Append('[');
@@ -91,18 +74,51 @@ internal static class StateContractHash
 
         if (typeInfo.PolymorphismOptions is { } polymorphism)
         {
-            description.Append("|polymorphic ").Append(Quote(polymorphism.TypeDiscriminatorPropertyName)).Append('(');
-            foreach (var derived in polymorphism.DerivedTypes
-                .Select(derived => (Discriminator: Discriminator(derived.TypeDiscriminator), derived.DerivedType))
-                .OrderBy(derived => derived.Discriminator, StringComparer.Ordinal))
+            DescribePolymorphism(polymorphism, options, description, seen);
+        }
+    }
+
+    // An object: each property, sorted by its JSON name, with whether it's required or nullable, and its type.
+    private static void DescribeObject(JsonTypeInfo typeInfo, StringBuilder description, Dictionary<Type, int> seen)
+    {
+        description.Append('{');
+        foreach (var property in typeInfo.Properties.OrderBy(property => property.Name, StringComparer.Ordinal))
+        {
+            description
+                .Append(Quote(property.Name))
+                .Append(property.IsRequired ? "!" : string.Empty)
+                .Append(property.IsSetNullable ? "?" : string.Empty)
+                .Append(':');
+            if (property.CustomConverter is { } converter)
             {
-                description.Append(derived.Discriminator).Append('=');
-                Describe(options.GetTypeInfo(derived.DerivedType), description, seen);
-                description.Append(';');
+                description.Append("converter ").Append(Name(converter.GetType())).Append(' ');
             }
 
-            description.Append(')');
+            Describe(typeInfo.Options.GetTypeInfo(property.PropertyType), description, seen);
+            description.Append(';');
         }
+
+        description.Append('}');
+    }
+
+    // A polymorphic type's discriminator property, and each derived type, sorted by its discriminator.
+    private static void DescribePolymorphism(
+        JsonPolymorphismOptions polymorphism,
+        JsonSerializerOptions options,
+        StringBuilder description,
+        Dictionary<Type, int> seen)
+    {
+        description.Append("|polymorphic ").Append(Quote(polymorphism.TypeDiscriminatorPropertyName)).Append('(');
+        foreach (var derived in polymorphism.DerivedTypes
+            .Select(derived => (Discriminator: Discriminator(derived.TypeDiscriminator), derived.DerivedType))
+            .OrderBy(derived => derived.Discriminator, StringComparer.Ordinal))
+        {
+            description.Append(derived.Discriminator).Append('=');
+            Describe(options.GetTypeInfo(derived.DerivedType), description, seen);
+            description.Append(';');
+        }
+
+        description.Append(')');
     }
 
     // A value written by its converter: its name and the converter's, and an enum's members, whose names or numbers

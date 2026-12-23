@@ -121,6 +121,33 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
         }
     }
 
+    // Each finding is a warning, which is logged, a failure, or ignored, by its kind and the privilege check.
+    private static (List<string> Warnings, List<string> Failures) SortFindings(
+        IEnumerable<JournalValidationFinding> findings,
+        JournalPrivilegeCheck privilegeCheck,
+        ILogger logger)
+    {
+        List<string> warnings = [];
+        List<string> failures = [];
+        foreach (var finding in findings)
+        {
+            switch (Classify(finding.Kind, privilegeCheck))
+            {
+                case FindingOutcome.Warning:
+                    LogFinding(logger, finding.Message);
+                    warnings.Add(finding.Message);
+                    break;
+                case FindingOutcome.Failure:
+                    failures.Add(finding.Message);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        return (warnings, failures);
+    }
+
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Information,
@@ -204,28 +231,9 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
                 + "AddCairnPostgreSqlJournal().");
         }
 
-        // Snapshots are strict: an aggregate type that takes them needs a snapshot store and its checks, or the silo
-        // doesn't start. A snapshot is a cache, but a silo that quietly reads without it is slow where nobody looks.
         List<string> snapshotTypes =
             [.. customStorage.Where(registration => registration.Snapshots is not null).Select(AggregateType)];
-        IJournalSnapshotValidator? snapshotValidator = null;
-        if (snapshotTypes.Count > 0)
-        {
-            if (services.GetService<IJournalSnapshotStore>() is null)
-            {
-                throw new InvalidOperationException(
-                    $"The aggregate type(s) {Quote(snapshotTypes)} take snapshots, but no {nameof(IJournalSnapshotStore)} "
-                    + "is registered. Register one on the silo's services, such as with AddCairnPostgreSqlJournal(), "
-                    + "or remove WithSnapshots.");
-            }
-
-            snapshotValidator = services.GetService<IJournalSnapshotValidator>()
-                ?? throw new InvalidOperationException(
-                    $"The aggregate type(s) {Quote(snapshotTypes)} take snapshots, but no "
-                    + $"{nameof(IJournalSnapshotValidator)} is registered to check the snapshot store. Register the "
-                    + "snapshot store's validator with it, such as with AddCairnPostgreSqlJournal().");
-        }
-
+        var snapshotValidator = GetSnapshotValidator(snapshotTypes);
         var validator = services.GetService<IJournalValidator>();
         if (validator is null)
         {
@@ -263,30 +271,37 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
                 cancellationToken));
         }
 
-        List<string> warnings = [];
-        List<string> failures = [];
-        foreach (var finding in findings)
-        {
-            switch (Classify(finding.Kind, options.PrivilegeCheck))
-            {
-                case FindingOutcome.Warning:
-                    LogFinding(logger, finding.Message);
-                    warnings.Add(finding.Message);
-                    break;
-                case FindingOutcome.Failure:
-                    failures.Add(finding.Message);
-                    break;
-                default:
-                    break;
-            }
-        }
-
+        var (warnings, failures) = SortFindings(findings, options.PrivilegeCheck, logger);
         if (failures.Count == 0)
         {
             LogPassed(logger, aggregateTypes);
         }
 
         return (warnings, failures);
+    }
+
+    // Snapshots are strict: an aggregate type that takes them needs a snapshot store and its checks, or the silo
+    // doesn't start. A snapshot is a cache, but a silo that quietly reads without it is slow where nobody looks.
+    private IJournalSnapshotValidator? GetSnapshotValidator(List<string> snapshotTypes)
+    {
+        if (snapshotTypes.Count == 0)
+        {
+            return null;
+        }
+
+        if (services.GetService<IJournalSnapshotStore>() is null)
+        {
+            throw new InvalidOperationException(
+                $"The aggregate type(s) {Quote(snapshotTypes)} take snapshots, but no {nameof(IJournalSnapshotStore)} "
+                + "is registered. Register one on the silo's services, such as with AddCairnPostgreSqlJournal(), "
+                + "or remove WithSnapshots.");
+        }
+
+        return services.GetService<IJournalSnapshotValidator>()
+            ?? throw new InvalidOperationException(
+                $"The aggregate type(s) {Quote(snapshotTypes)} take snapshots, but no "
+                + $"{nameof(IJournalSnapshotValidator)} is registered to check the snapshot store. Register the "
+                + "snapshot store's validator with it, such as with AddCairnPostgreSqlJournal().");
     }
 
     // The same lookup Orleans makes when it activates the grain: the provider the grain names, or the default one.
