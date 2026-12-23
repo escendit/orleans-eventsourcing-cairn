@@ -25,9 +25,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             '{"total": 10}', 'service', 'sales', '2027-01-15T09:30:00Z', '2027-01-15T09:30:00Z')
         """;
 
-    private const string InsertSalesOrder = "INSERT INTO journal.sales_order " + InsertValues;
+    private const string InsertSalesOrder = "INSERT INTO journals.sales_order " + InsertValues;
 
-    private const string InsertSalesInvoice = "INSERT INTO journal.sales_invoice " + InsertValues;
+    private const string InsertSalesInvoice = "INSERT INTO journals.sales_invoice " + InsertValues;
 
     // Every test application has at most two migrations, with these versions.
     private const long FirstApplicationVersion = 20261221130000;
@@ -47,7 +47,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             """
             SELECT string_agg(column_name || ':' || data_type || ':' || is_nullable, ',' ORDER BY ordinal_position)
             FROM information_schema.columns
-            WHERE table_schema = 'journal' AND table_name = 'sales_order'
+            WHERE table_schema = 'journals' AND table_name = 'sales_order'
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_columns", cancellationToken);
@@ -93,7 +93,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             """
             SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), ' | ' ORDER BY contype, conname)
             FROM pg_constraint
-            WHERE conrelid = 'journal.sales_order'::regclass AND contype <> 'n'
+            WHERE conrelid = 'journals.sales_order'::regclass AND contype <> 'n'
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_constraints", cancellationToken);
@@ -152,9 +152,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             """
             SELECT string_agg(position::text, ',' ORDER BY position)
             FROM (
-                SELECT position, recorded_at FROM journal.sales_order
+                SELECT position, recorded_at FROM journals.sales_order
                 UNION ALL
-                SELECT position, recorded_at FROM journal.sales_invoice
+                SELECT position, recorded_at FROM journals.sales_invoice
             ) AS journal
             WHERE recorded_at IS NOT NULL
             """;
@@ -176,7 +176,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     public async Task GivenJournalWhenCreatingJournalTablesThenRecordsThemInTheCatalog()
     {
         const string catalog =
-            "SELECT string_agg(aggregate_type || '=' || table_name, ',' ORDER BY aggregate_type) FROM journal.aggregates";
+            "SELECT string_agg(aggregate_type || '=' || table_name, ',' ORDER BY aggregate_type) FROM journals.aggregates";
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_catalog", cancellationToken);
 
@@ -209,7 +209,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         await using var database = await MigrateAsync(databaseName, cancellationToken);
 
         var actual = await database.ScalarAsync<bool>(
-            "SELECT has_table_privilege($1, 'journal.sales_order', $2)",
+            "SELECT has_table_privilege($1, 'journals.sales_order', $2)",
             cancellationToken,
             M20261221130000CreateSalesOrderJournal.Role,
             privilege);
@@ -227,11 +227,11 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     {
         const string shared =
             """
-            SELECT has_schema_privilege($1, 'journal', 'USAGE')
-               AND has_sequence_privilege($1, 'journal.position', 'USAGE')
-               AND has_table_privilege($1, 'journal.aggregates', 'SELECT')
-               AND NOT has_table_privilege($1, 'journal.aggregates', 'INSERT')
-               AND NOT has_schema_privilege($1, 'journal', 'CREATE')
+            SELECT has_schema_privilege($1, 'journals', 'USAGE')
+               AND has_sequence_privilege($1, 'journals.position', 'USAGE')
+               AND has_table_privilege($1, 'journals.aggregates', 'SELECT')
+               AND NOT has_table_privilege($1, 'journals.aggregates', 'INSERT')
+               AND NOT has_schema_privilege($1, 'journals', 'CREATE')
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_grant_shared", cancellationToken);
@@ -242,7 +242,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
-    /// Acting as the role, Cairn's schema version can be read through <c>journal.schema_version</c>, which
+    /// Acting as the role, Cairn's schema version can be read through <c>journals.schema_version</c>, which
     /// <c>Create.JournalTable</c> grants, though the role has no right on the version table itself.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
@@ -257,7 +257,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             await setRole.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        await using var read = new NpgsqlCommand("SELECT version FROM journal.schema_version", connection);
+        await using var read = new NpgsqlCommand("SELECT version FROM journals.schema_version", connection);
         var version = await read.ExecuteScalarAsync(cancellationToken);
         await using var readTable = new NpgsqlCommand("SELECT version FROM public.cairn_version_info", connection);
         var exception = await Assert.ThrowsAsync<PostgresException>(() => readTable.ExecuteScalarAsync(cancellationToken));
@@ -282,7 +282,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         }
 
         await InsertAsync(connection, "sales_order", 1, Uuid(1), cancellationToken);
-        await using var update = new NpgsqlCommand("UPDATE journal.sales_order SET type = 'x'", connection);
+        await using var update = new NpgsqlCommand("UPDATE journals.sales_order SET type = 'x'", connection);
         var exception = await Assert.ThrowsAsync<PostgresException>(() => update.ExecuteNonQueryAsync(cancellationToken));
 
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
@@ -299,7 +299,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         await using var database = await MigrateAsync("journal_table_no_role", cancellationToken);
 
         var acl = await database.ScalarAsync<string>(
-            "SELECT relacl::text FROM pg_class WHERE oid = 'journal.sales_invoice'::regclass",
+            "SELECT relacl::text FROM pg_class WHERE oid = 'journals.sales_invoice'::regclass",
             cancellationToken);
 
         Assert.Null(acl);
@@ -320,10 +320,10 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.False(await database.ExistsAsync(
             """
             SELECT 1 FROM information_schema.tables
-            WHERE table_schema = 'journal' AND table_type = 'BASE TABLE' AND table_name <> 'aggregates'
+            WHERE table_schema = 'journals' AND table_type = 'BASE TABLE' AND table_name <> 'aggregates'
             """,
             cancellationToken));
-        Assert.False(await database.ExistsAsync("SELECT 1 FROM journal.aggregates", cancellationToken));
+        Assert.False(await database.ExistsAsync("SELECT 1 FROM journals.aggregates", cancellationToken));
     }
 
     /// <summary>
@@ -336,7 +336,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         const string tables =
             """
             SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables
-            WHERE table_schema = 'journal' AND table_type = 'BASE TABLE'
+            WHERE table_schema = 'journals' AND table_type = 'BASE TABLE'
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_up_again", cancellationToken);
@@ -345,7 +345,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         database.MigrateApplicationUp(Applications);
 
         Assert.Equal("aggregates,sales_invoice,sales_order", await database.ScalarAsync<string>(tables, cancellationToken));
-        Assert.Equal(2L, await database.ScalarAsync<long>("SELECT count(*) FROM journal.aggregates", cancellationToken));
+        Assert.Equal(2L, await database.ScalarAsync<long>("SELECT count(*) FROM journals.aggregates", cancellationToken));
     }
 
     /// <summary>
@@ -361,7 +361,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         database.MigrateApplicationDown(Applications, 0);
 
         Assert.True(await database.ScalarAsync<bool>(
-            "SELECT has_sequence_privilege($1, 'journal.position', 'USAGE')",
+            "SELECT has_sequence_privilege($1, 'journals.position', 'USAGE')",
             cancellationToken,
             M20261221130000CreateSalesOrderJournal.Role));
     }
@@ -381,7 +381,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
 
         var postgres = Assert.IsType<PostgresException>(exception.InnerException ?? exception);
         Assert.Equal(PostgresErrorCodes.DependentObjectsStillExist, postgres.SqlState);
-        Assert.Equal(2L, await database.ScalarAsync<long>("SELECT count(*) FROM journal.aggregates", cancellationToken));
+        Assert.Equal(2L, await database.ScalarAsync<long>("SELECT count(*) FROM journals.aggregates", cancellationToken));
         Assert.True(await database.ExistsAsync(
             "SELECT 1 FROM public.cairn_version_info WHERE version = 20261221120000",
             cancellationToken));
@@ -398,7 +398,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         const string constraintNames =
             """
             SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint
-            WHERE conrelid = to_regclass('journal.' || $1) AND contype <> 'n'
+            WHERE conrelid = to_regclass('journals.' || $1) AND contype <> 'n'
             """;
         var longName = typeof(LongNameJournal).Namespace!;
         var tableName = LongNameJournal.AggregateType.Replace('.', '_');
@@ -412,12 +412,12 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             $"{tableName}_id_key,{tableName}_pkey,{tableName}_version_check",
             await database.ScalarAsync<string>(constraintNames, cancellationToken, tableName));
         database.MigrateApplicationDown(longName, 0);
-        Assert.False(await database.ExistsAsync("SELECT 1 FROM journal.aggregates", cancellationToken));
-        Assert.Null(await database.ScalarAsync<string>("SELECT to_regclass('journal.' || $1)::text", cancellationToken, tableName));
+        Assert.False(await database.ExistsAsync("SELECT 1 FROM journals.aggregates", cancellationToken));
+        Assert.Null(await database.ScalarAsync<string>("SELECT to_regclass('journals.' || $1)::text", cancellationToken, tableName));
     }
 
     /// <summary>
-    /// Creating a journal table whose table or constraint name is already taken in the <c>journal</c> schema fails
+    /// Creating a journal table whose table or constraint name is already taken in the <c>journals</c> schema fails
     /// with a clear error naming it, whichever is created first, and changes nothing.
     /// </summary>
     /// <param name="firstMigration">The application's first migration; the second, in its namespace, collides.</param>
@@ -440,9 +440,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     {
         const string journal =
             """
-            SELECT (SELECT string_agg(aggregate_type, ',' ORDER BY aggregate_type) FROM journal.aggregates)
+            SELECT (SELECT string_agg(aggregate_type, ',' ORDER BY aggregate_type) FROM journals.aggregates)
                 || ';' || (SELECT string_agg(relname, ',' ORDER BY relname) FROM pg_class
-                    WHERE relnamespace = 'journal'::regnamespace)
+                    WHERE relnamespace = 'journals'::regnamespace)
             """;
         ArgumentNullException.ThrowIfNull(firstMigration);
         var colliding = firstMigration.Namespace!;
@@ -478,9 +478,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(aliased));
 
         Assert.Contains("'sales_order'", FindCatalogError(exception).Message, StringComparison.Ordinal);
-        Assert.Equal(1L, await database.ScalarAsync<long>("SELECT count(*) FROM journal.sales_order", cancellationToken));
+        Assert.Equal(1L, await database.ScalarAsync<long>("SELECT count(*) FROM journals.sales_order", cancellationToken));
         Assert.True(await database.ExistsAsync(
-            "SELECT 1 FROM journal.aggregates WHERE aggregate_type = 'sales.order' AND table_name = 'sales_order'",
+            "SELECT 1 FROM journals.aggregates WHERE aggregate_type = 'sales.order' AND table_name = 'sales_order'",
             cancellationToken));
     }
 
@@ -492,11 +492,11 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     /// <param name="databaseName">The test's database.</param>
     /// <returns>A task that completes when the test has run.</returns>
     [Theory]
-    [InlineData("DELETE FROM journal.aggregates WHERE aggregate_type = 'sales.invoice'", "journal_table_no_row")]
+    [InlineData("DELETE FROM journals.aggregates WHERE aggregate_type = 'sales.invoice'", "journal_table_no_row")]
     [InlineData(
-        "UPDATE journal.aggregates SET table_name = 'sales_bill' WHERE aggregate_type = 'sales.invoice'",
+        "UPDATE journals.aggregates SET table_name = 'sales_bill' WHERE aggregate_type = 'sales.invoice'",
         "journal_table_other_row")]
-    [InlineData("DROP TABLE journal.sales_invoice", "journal_table_no_table")]
+    [InlineData("DROP TABLE journals.sales_invoice", "journal_table_no_table")]
     public async Task GivenBrokenCatalogWhenDeletingAJournalTableThenFailsAndChangesNothing(
         string breakTheJournal,
         string databaseName)
@@ -504,9 +504,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         const string journal =
             """
             SELECT (SELECT string_agg(aggregate_type || '=' || table_name, ',' ORDER BY aggregate_type)
-                    FROM journal.aggregates)
+                    FROM journals.aggregates)
                 || ';' || (SELECT string_agg(table_name, ',' ORDER BY table_name)
-                    FROM information_schema.tables WHERE table_schema = 'journal')
+                    FROM information_schema.tables WHERE table_schema = 'journals')
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync(databaseName, cancellationToken);

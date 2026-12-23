@@ -6,8 +6,8 @@ namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
 using Xunit;
 
 /// <summary>
-/// Runs Cairn's first migration, which creates the <c>journal</c> schema, the catalog <c>journal.aggregates</c>, and
-/// the shared <c>journal.position</c> sequence, up, down, and up again.
+/// Runs Cairn's first migration, which creates the <c>journals</c> schema, the catalog <c>journals.aggregates</c>, and
+/// the shared <c>journals.position</c> sequence, up, down, and up again.
 /// </summary>
 /// <param name="postgres">The PostgreSQL server.</param>
 public class M20261221120000CreateJournalTests(PostgreSqlContainerFixture postgres)
@@ -64,7 +64,7 @@ public class M20261221120000CreateJournalTests(PostgreSqlContainerFixture postgr
         database.MigrateCairnDown(0);
 
         Assert.False(await database.ExistsAsync(
-            "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'journal'",
+            "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'journals'",
             cancellationToken));
         Assert.False(await database.ExistsAsync(
             "SELECT 1 FROM public.cairn_version_info WHERE version = $1",
@@ -100,11 +100,11 @@ public class M20261221120000CreateJournalTests(PostgreSqlContainerFixture postgr
         await using var database = await JournalDatabase.CreateAsync(postgres, "create_journal_catalog", cancellationToken);
         database.MigrateCairnUp();
         await database.ScalarAsync<object>(
-            "INSERT INTO journal.aggregates (aggregate_type, table_name) VALUES ('sales.order', 'sales_order')",
+            "INSERT INTO journals.aggregates (aggregate_type, table_name) VALUES ('sales.order', 'sales_order')",
             cancellationToken);
 
         var exception = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => database.ScalarAsync<object>(
-            "INSERT INTO journal.aggregates (aggregate_type, table_name) VALUES ('sales_order', 'sales_order')",
+            "INSERT INTO journals.aggregates (aggregate_type, table_name) VALUES ('sales_order', 'sales_order')",
             cancellationToken));
 
         Assert.Equal(Npgsql.PostgresErrorCodes.UniqueViolation, exception.SqlState);
@@ -116,27 +116,27 @@ public class M20261221120000CreateJournalTests(PostgreSqlContainerFixture postgr
             """
             SELECT string_agg(column_name || ':' || data_type || ':' || is_nullable, ',' ORDER BY ordinal_position)
             FROM information_schema.columns
-            WHERE table_schema = 'journal' AND table_name = 'aggregates'
+            WHERE table_schema = 'journals' AND table_name = 'aggregates'
             """;
         const string createdAtDefault =
             """
             SELECT column_default FROM information_schema.columns
-            WHERE table_schema = 'journal' AND table_name = 'aggregates' AND column_name = 'created_at'
+            WHERE table_schema = 'journals' AND table_name = 'aggregates' AND column_name = 'created_at'
             """;
         const string catalogConstraints =
             """
             SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), ' | ' ORDER BY contype, conname)
             FROM pg_constraint
-            WHERE conrelid = 'journal.aggregates'::regclass AND contype <> 'n'
+            WHERE conrelid = 'journals.aggregates'::regclass AND contype <> 'n'
             """;
         const string sequenceType =
             """
             SELECT data_type FROM information_schema.sequences
-            WHERE sequence_schema = 'journal' AND sequence_name = 'position'
+            WHERE sequence_schema = 'journals' AND sequence_name = 'position'
             """;
 
         Assert.True(await database.ExistsAsync(
-            "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'journal'",
+            "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'journals'",
             cancellationToken));
         Assert.Equal(
             "aggregate_type:text:NO,table_name:text:NO,created_at:timestamp with time zone:NO",

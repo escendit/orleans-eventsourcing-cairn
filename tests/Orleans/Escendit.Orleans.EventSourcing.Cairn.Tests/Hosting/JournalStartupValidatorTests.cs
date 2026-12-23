@@ -28,10 +28,10 @@ public sealed class JournalStartupValidatorTests : IDisposable
     private static readonly DateTimeOffset Start = new(2026, 12, 22, 8, 0, 0, TimeSpan.Zero);
 
     private static readonly JournalValidationFinding MissingTable =
-        new(Order, JournalFindingKind.Missing, "The journal table journal.sales_order doesn't exist.");
+        new(Order, JournalFindingKind.Missing, "The journal table journals.sales_order doesn't exist.");
 
     private static readonly JournalValidationFinding ExcessUpdate =
-        new(Order, JournalFindingKind.ExcessPrivilege, "The role 'journal_writer' has UPDATE on journal.sales_order.");
+        new(Order, JournalFindingKind.ExcessPrivilege, "The role 'journal_writer' has UPDATE on journals.sales_order.");
 
     private static readonly JournalValidationFinding UnknownInvoice =
         new("sales.invoice", JournalFindingKind.UnknownAggregate, "The catalog has the aggregate type 'sales.invoice'.");

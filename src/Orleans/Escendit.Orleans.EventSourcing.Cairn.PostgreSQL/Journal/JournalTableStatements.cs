@@ -38,7 +38,7 @@ internal sealed class JournalTableStatements
     /// <summary>
     /// Gets the table name, such as <c>sales_order</c>.
     /// </summary>
-    /// <value>The table name, unquoted, in the <c>journal</c> schema.</value>
+    /// <value>The table name, unquoted, in the <c>journals</c> schema.</value>
     public string TableName { get; }
 
     /// <summary>

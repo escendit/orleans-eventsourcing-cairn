@@ -7,8 +7,8 @@ using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 using FluentMigrator;
 
 /// <summary>
-/// Creates the <c>journal</c> schema, the catalog <c>journal.aggregates</c>, and the <c>bigint</c> sequence
-/// <c>journal.position</c> that every journal table shares.
+/// Creates the <c>journals</c> schema, the catalog <c>journals.aggregates</c>, and the <c>bigint</c> sequence
+/// <c>journals.position</c> that every journal table shares.
 /// </summary>
 /// <remarks>
 /// Never edit it once merged; a change is a new migration. The constraints are named, so FluentMigrator's naming

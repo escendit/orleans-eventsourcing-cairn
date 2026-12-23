@@ -26,7 +26,7 @@ public sealed class M20270115093000CreateSalesOrderJournal : Migration
 ```
 
 The role gets `SELECT` and `INSERT` on the table, and what the store and the silo's startup checks need: `USAGE` on
-the `journal` schema and sequence, and `SELECT` on `journal.aggregates` and `journal.schema_version`, the view that
+the `journals` schema and sequence, and `SELECT` on `journals.aggregates` and `journals.schema_version`, the view that
 reports Cairn's schema version. Run Cairn's migrations before you deploy a silo that needs them: a silo stops when
 Cairn's schema is older than it needs.
 

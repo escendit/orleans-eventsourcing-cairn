@@ -12,8 +12,8 @@ services.AddSingleton(NpgsqlDataSource.Create(connectionString));   // or keyed:
 services.AddCairnPostgreSqlJournal();   // or: options => options.DataSourceKey = "journal"
 ```
 
-The silo's role needs only `SELECT` and `INSERT` on the journal tables, and `SELECT` on `journal.aggregates` and
-`journal.schema_version`, which `Create.JournalTable` grants. The store runs no DDL.
+The silo's role needs only `SELECT` and `INSERT` on the journal tables, and `SELECT` on `journals.aggregates` and
+`journals.schema_version`, which `Create.JournalTable` grants. The store runs no DDL.
 
 `AddCairnPostgreSqlJournal()` also registers the journal's checks, which the silo runs when it starts, through the same
 data source, so they see the rights of the same role. They only read: Cairn's schema version, the catalog, and each

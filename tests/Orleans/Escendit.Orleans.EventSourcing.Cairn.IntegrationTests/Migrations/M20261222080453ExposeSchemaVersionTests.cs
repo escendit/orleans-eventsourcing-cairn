@@ -7,7 +7,7 @@ using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications
 using Xunit;
 
 /// <summary>
-/// Runs Cairn's migration that creates the view <c>journal.schema_version</c>, which lets the silo's role read Cairn's
+/// Runs Cairn's migration that creates the view <c>journals.schema_version</c>, which lets the silo's role read Cairn's
 /// schema version, up, down, and up again.
 /// </summary>
 /// <param name="postgres">The PostgreSQL server.</param>
@@ -17,10 +17,10 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
 
     private const long PreviousVersion = 20261221120000;
 
-    private const string ReadVersion = "SELECT version FROM journal.schema_version";
+    private const string ReadVersion = "SELECT version FROM journals.schema_version";
 
     private const string ViewExists =
-        "SELECT 1 FROM information_schema.views WHERE table_schema = 'journal' AND table_name = 'schema_version'";
+        "SELECT 1 FROM information_schema.views WHERE table_schema = 'journals' AND table_name = 'schema_version'";
 
     private static readonly string Applications = typeof(M20261221130000CreateSalesOrderJournal).Namespace!;
 
@@ -71,7 +71,7 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
 
         Assert.False(await database.ExistsAsync(ViewExists, cancellationToken));
         Assert.True(await database.ExistsAsync(
-            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'journal' AND table_name = 'aggregates'",
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'journals' AND table_name = 'aggregates'",
             cancellationToken));
     }
 
@@ -102,8 +102,8 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
     {
         const string privileges =
             """
-            SELECT has_table_privilege($1, 'journal.schema_version', 'SELECT')
-               AND NOT has_table_privilege($1, 'journal.schema_version', 'INSERT')
+            SELECT has_table_privilege($1, 'journals.schema_version', 'SELECT')
+               AND NOT has_table_privilege($1, 'journals.schema_version', 'INSERT')
                AND NOT has_table_privilege($1, 'public.cairn_version_info', 'SELECT')
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -143,7 +143,7 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
             """
             SELECT 1 FROM pg_catalog.pg_depend AS dependency
             JOIN pg_catalog.pg_rewrite AS rule ON rule.oid = dependency.objid
-            WHERE rule.ev_class = 'journal.schema_version'::regclass
+            WHERE rule.ev_class = 'journals.schema_version'::regclass
               AND dependency.refobjid = 'cairn_meta.journal_versions'::regclass
             """,
             cancellationToken));

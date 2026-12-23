@@ -52,12 +52,12 @@ public class JournalHealthCheckTests
     public async Task GivenPassedValidationWithWarningsWhenCheckingThenIsDegradedNamingThem()
     {
         var state = new JournalValidationState();
-        state.Pass(["The role 'journal_writer' has UPDATE on journal.sales_order."]);
+        state.Pass(["The role 'journal_writer' has UPDATE on journals.sales_order."]);
 
         var result = await CheckAsync(state);
 
         Assert.Equal(HealthStatus.Degraded, result.Status);
-        Assert.Contains("UPDATE on journal.sales_order", result.Description, StringComparison.Ordinal);
+        Assert.Contains("UPDATE on journals.sales_order", result.Description, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -68,12 +68,12 @@ public class JournalHealthCheckTests
     public async Task GivenFailedValidationWhenCheckingThenIsUnhealthyNamingTheProblems()
     {
         var state = new JournalValidationState();
-        state.Fail(["The journal table journal.sales_order doesn't exist."]);
+        state.Fail(["The journal table journals.sales_order doesn't exist."]);
 
         var result = await CheckAsync(state);
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Contains("journal.sales_order doesn't exist", result.Description, StringComparison.Ordinal);
+        Assert.Contains("journals.sales_order doesn't exist", result.Description, StringComparison.Ordinal);
     }
 
     /// <summary>

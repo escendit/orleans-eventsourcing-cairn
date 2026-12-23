@@ -12,9 +12,9 @@ role that may change the schema. The silo's role only reads and appends (see
 
 Two kinds of migrations change the journal:
 
-- **Cairn's own migrations**, in this package: the `journal` schema, the catalog table
-  `journal.aggregates (aggregate_type, table_name, created_at)`, the shared `bigint` sequence for `position`, the
-  view `journal.schema_version`, and every later change to the shape of the journal tables.
+- **Cairn's own migrations**, in this package: the `journals` schema, the catalog table
+  `journals.aggregates (aggregate_type, table_name, created_at)`, the shared `bigint` sequence for `position`, the
+  view `journals.schema_version`, and every later change to the shape of the journal tables.
 - **The application's migrations**, in the application: one `Create.JournalTable("sales.order")` per aggregate type.
   It creates the table in the current shape and records it in the catalog.
 
@@ -25,9 +25,9 @@ FluentMigrator migrations on the same database without the two histories mixing.
 application's table, or the other way round.
 
 - The table is `public.cairn_version_info` by default. `JournalMigrationOptions` changes the schema and the table name
-  at setup; both must match `^[a-z][a-z0-9_]*$`, the schema can't be `journal`, and the table name leaves room for its unique index,
+  at setup; both must match `^[a-z][a-z0-9_]*$`, the schema can't be `journals`, and the table name leaves room for its unique index,
   `<table>_version_key`, within 63 bytes. The schema must already exist: FluentMigrator doesn't own it, so Cairn's first
-  migration can create and drop the `journal` schema itself.
+  migration can create and drop the `journals` schema itself.
 - A FluentMigrator runner keeps one version table, so Cairn's migrations run in a runner of their own,
   `AddCairnJournal(...)`, **before** the application's runner:
 
@@ -46,7 +46,7 @@ application's table, or the other way round.
 The startup validation compares Cairn's schema version with the one the build needs. A newer schema is fine; an
 older one stops the silo.
 
-- The silo's role reads the version from the view `journal.schema_version`, `SELECT max(version)` over Cairn's
+- The silo's role reads the version from the view `journals.schema_version`, `SELECT max(version)` over Cairn's
   version table, and has no right on the version table itself (see
   [ADR 0003](../decisions/0003-expose-the-schema-version-to-the-silo-role.md)). The view reads the table live, so a
   later Cairn migration raises the version it reports without changing the view.
@@ -67,7 +67,8 @@ older one stops the silo.
   `AutoReversingMigration` for a change it can't reverse.
 - A migration never deletes event data on the way up. A `Down()` that has to drop a column or table that holds data
   says so in a comment, and the PR calls it out.
-- Once merged, a migration is never edited. A fix is a new migration.
+- Once merged, a migration is never edited. A fix is a new migration. The one exception, renaming the schema to
+  `journals` before the first stable release, is [ADR 0005](../decisions/0005-name-the-journal-schema-journals.md).
 
 ## Journal tables
 
@@ -79,15 +80,15 @@ older one stops the silo.
   named as PostgreSQL would: `sales_order_pkey`, `sales_order_version_check`, `sales_order_id_key`;
 - `recorded_at DEFAULT CURRENT_TIMESTAMP` (the same as `now()`), and `position` from the shared sequence;
 - `data` as `json`, never `jsonb` (see [Orleans → Event data](orleans.md#event-data));
-- its row in `journal.aggregates`.
+- its row in `journals.aggregates`.
 
 Before it creates anything, `Create.JournalTable` checks at migration time that every name it would use is free: no
-table, index, or sequence in `journal` is named `<table>`, `<table>_pkey`, or `<table>_id_key`, and the catalog has
+table, index, or sequence in `journals` is named `<table>`, `<table>_pkey`, or `<table>_id_key`, and the catalog has
 no row for the aggregate type or the table name. A rule on names can't prevent every collision (`sales.order.pkey`
 gets the table `sales_order_pkey`, the name of `sales.order`'s primary key), so the check names what's taken, throws,
 and the migration's transaction rolls back with nothing created.
 
-`Delete.JournalTable("sales.order")` reverses it. When the migration runs, it first checks that `journal.aggregates`
+`Delete.JournalTable("sales.order")` reverses it. When the migration runs, it first checks that `journals.aggregates`
 has a row for the aggregate type that names the derived table, and that the table exists. Only then does it delete the
 catalog row and drop the table with its event data. If a check fails, it throws and the migration's transaction rolls
 back, so it never drops a table that isn't this aggregate type's journal table (`sales_order` derives the same table
@@ -109,8 +110,8 @@ Rolling Cairn's migrations back to before `M20261221120000CreateJournal` fails w
   truncated. `aggregates`, `position`, and `schema_version`, the shared catalog, sequence, and version view, are
   rejected.
 - **Grants are parameters.** The caller names the role that gets `SELECT` and `INSERT` on the table, and what it needs
-  to use it: `USAGE` on the `journal` schema and the `position` sequence, and `SELECT` on `journal.aggregates` and
-  `journal.schema_version`, which the startup validation reads. The view is granted only if it exists, since an
+  to use it: `USAGE` on the `journals` schema and the `position` sequence, and `SELECT` on `journals.aggregates` and
+  `journals.schema_version`, which the startup validation reads. The view is granted only if it exists, since an
   application's migration may run against an older Cairn schema; the Cairn migration that creates it grants it to
   every role that already reads the catalog. No role name is built in, and with no role given, nothing is granted.
   `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every role.
@@ -121,7 +122,7 @@ Rolling Cairn's migrations back to before `M20261221120000CreateJournal` fails w
 A later change to the shape of the journal tables (a new column, a new index) is a Cairn migration that applies to
 every table listed in the catalog:
 
-1. `Up()` reads `journal.aggregates` inside the migration's transaction, and applies the change to each table it
+1. `Up()` reads `journals.aggregates` inside the migration's transaction, and applies the change to each table it
    lists, by its quoted `table_name`.
 2. `Down()` reads the catalog the same way, and reverses the change on each table.
 3. `Create.JournalTable` changes **in the same PR**, so a table created after the migration has the new shape too.
@@ -144,9 +145,9 @@ internal sealed class M20270115093000AddExampleColumn : Migration
             DO $$
             DECLARE journal_table text;
             BEGIN
-                LOCK TABLE journal.aggregates IN SHARE ROW EXCLUSIVE MODE;
-                FOR journal_table IN SELECT table_name FROM journal.aggregates ORDER BY table_name LOOP
-                    EXECUTE format('ALTER TABLE journal.%I ADD COLUMN example text', journal_table);
+                LOCK TABLE journals.aggregates IN SHARE ROW EXCLUSIVE MODE;
+                FOR journal_table IN SELECT table_name FROM journals.aggregates ORDER BY table_name LOOP
+                    EXECUTE format('ALTER TABLE journals.%I ADD COLUMN example text', journal_table);
                 END LOOP;
             END
             $$;
@@ -159,9 +160,9 @@ internal sealed class M20270115093000AddExampleColumn : Migration
             DO $$
             DECLARE journal_table text;
             BEGIN
-                LOCK TABLE journal.aggregates IN SHARE ROW EXCLUSIVE MODE;
-                FOR journal_table IN SELECT table_name FROM journal.aggregates ORDER BY table_name LOOP
-                    EXECUTE format('ALTER TABLE journal.%I DROP COLUMN example', journal_table);
+                LOCK TABLE journals.aggregates IN SHARE ROW EXCLUSIVE MODE;
+                FOR journal_table IN SELECT table_name FROM journals.aggregates ORDER BY table_name LOOP
+                    EXECUTE format('ALTER TABLE journals.%I DROP COLUMN example', journal_table);
                 END LOOP;
             END
             $$;

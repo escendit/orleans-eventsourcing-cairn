@@ -22,14 +22,14 @@ public class JournalTableStatementsTests
         string.Empty,
         "Sales.Order",
         "sales-order",
-        "sales.order\"; DROP TABLE journal.aggregates; --",
+        "sales.order\"; DROP TABLE journals.aggregates; --",
         "aggregates",
         "position",
         new string('a', 50),
     ];
 
     /// <summary>
-    /// The statements target the derived table in the <c>journal</c> schema, quoted.
+    /// The statements target the derived table in the <c>journals</c> schema, quoted.
     /// </summary>
     [Fact]
     public void GivenSalesOrderWhenBuildingThenTargetsQuotedJournalSalesOrder()
@@ -38,9 +38,9 @@ public class JournalTableStatementsTests
 
         Assert.Equal("sales_order", statements.TableName);
         Assert.Equal("sales_order_pkey", statements.PrimaryKey);
-        Assert.StartsWith("INSERT INTO journal.\"sales_order\" (", statements.Insert, StringComparison.Ordinal);
-        Assert.Contains("FROM journal.\"sales_order\"", statements.Read, StringComparison.Ordinal);
-        Assert.StartsWith("DELETE FROM journal.\"sales_order\"", statements.DeleteOrganization, StringComparison.Ordinal);
+        Assert.StartsWith("INSERT INTO journals.\"sales_order\" (", statements.Insert, StringComparison.Ordinal);
+        Assert.Contains("FROM journals.\"sales_order\"", statements.Read, StringComparison.Ordinal);
+        Assert.StartsWith("DELETE FROM journals.\"sales_order\"", statements.DeleteOrganization, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -56,8 +56,8 @@ public class JournalTableStatementsTests
         var parameters = string.Join(", ", Enumerable.Range(1, JournalColumns.Written.Count).Select(i => $"${i}"));
 
         Assert.Equal(
-            $"INSERT INTO journal.\"sales_order\" ({columns}) SELECT {parameters} "
-            + "WHERE $3 = 1 OR EXISTS (SELECT 1 FROM journal.\"sales_order\" "
+            $"INSERT INTO journals.\"sales_order\" ({columns}) SELECT {parameters} "
+            + "WHERE $3 = 1 OR EXISTS (SELECT 1 FROM journals.\"sales_order\" "
             + "WHERE organization = $1 AND aggregate_id = $2 AND version = $3 - 1)",
             statements.Insert);
     }
@@ -71,7 +71,7 @@ public class JournalTableStatementsTests
         var statements = JournalTableStatements.For("sales.order");
 
         Assert.Equal(
-            $"SELECT {string.Join(", ", JournalColumns.Read)} FROM journal.\"sales_order\" "
+            $"SELECT {string.Join(", ", JournalColumns.Read)} FROM journals.\"sales_order\" "
             + "WHERE organization = $1 AND aggregate_id = $2 ORDER BY version",
             statements.Read);
     }
@@ -84,7 +84,7 @@ public class JournalTableStatementsTests
     {
         var statements = JournalTableStatements.For("sales.order");
 
-        Assert.Equal("DELETE FROM journal.\"sales_order\" WHERE organization = $1", statements.DeleteOrganization);
+        Assert.Equal("DELETE FROM journals.\"sales_order\" WHERE organization = $1", statements.DeleteOrganization);
     }
 
     /// <summary>
@@ -103,7 +103,7 @@ public class JournalTableStatementsTests
         ];
 
         Assert.Equal(
-            $"SELECT {string.Join(", ", columns)} FROM journal.\"sales_order\" LIMIT 0",
+            $"SELECT {string.Join(", ", columns)} FROM journals.\"sales_order\" LIMIT 0",
             statements.Probe);
     }
 
