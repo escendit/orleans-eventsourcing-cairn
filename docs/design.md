@@ -410,5 +410,5 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 - [ADR 0001](decisions/0001-allow-the-postgresql-licence.md): the PostgreSQL licence, for Npgsql.
 - [ADR 0002](decisions/0002-ship-a-journal-health-check.md): the journal health check.
 - [ADR 0003](decisions/0003-expose-the-schema-version-to-the-silo-role.md): the `journals.schema_version` view.
-- [ADR 0005](decisions/0005-name-the-journal-schema-journals.md) (proposed, #57): the schema is `journals`, not
+- [ADR 0005](decisions/0005-name-the-journal-schema-journals.md) (#57): the schema is `journals`, not
   `journal`.
