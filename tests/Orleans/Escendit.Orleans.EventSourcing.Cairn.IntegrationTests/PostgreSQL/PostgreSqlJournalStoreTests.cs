@@ -477,4 +477,189 @@ public class PostgreSqlJournalStoreTests(PostgreSqlContainerFixture postgres)
         Assert.False(conflict);
         Assert.Equal([1], read.Select(recorded => recorded.Version));
     }
+
+    /// <summary>
+    /// A snapshot at a stored event is written, and read back as written when the state is the build's.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAStoredEventWhenWritingASnapshotThenItIsReadBackAsWritten()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_snapshot_write", cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        var snapshots = services.GetRequiredService<IJournalSnapshotStore>();
+        await services.GetRequiredService<IJournalStore>()
+            .AppendAsync(Order, 0, [CreateEvent(1), CreateEvent(2)], cancellationToken);
+
+        var written = await snapshots.WriteSnapshotAsync(Order, Snapshot(2, 1, "hash-a", 2), cancellationToken);
+        var read = await snapshots.ReadSnapshotAsync(Order, 1, "hash-a", cancellationToken);
+
+        Assert.True(written);
+        Assert.Equal(JournalSnapshotStatus.Usable, read.Status);
+        Assert.NotNull(read.Snapshot);
+        Assert.Equal((2, 1, "hash-a"), (read.Snapshot.Version, read.Snapshot.StateVersion, read.Snapshot.StateHash));
+        Assert.Equal(State(2), Encoding.UTF8.GetString(read.Snapshot.Data.Span));
+    }
+
+    /// <summary>
+    /// A snapshot at a version the stream hasn't reached is never written, and a stream without one has none.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoEventAtTheVersionWhenWritingASnapshotThenNothingIsWritten()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_snapshot_no_event", cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        var snapshots = services.GetRequiredService<IJournalSnapshotStore>();
+        await services.GetRequiredService<IJournalStore>().AppendAsync(Order, 0, [CreateEvent(1)], cancellationToken);
+
+        var written = await snapshots.WriteSnapshotAsync(Order, Snapshot(2, 1, "hash-a", 2), cancellationToken);
+        var read = await snapshots.ReadSnapshotAsync(Order, 1, "hash-a", cancellationToken);
+
+        Assert.False(written);
+        Assert.Equal(new JournalSnapshotRead(JournalSnapshotStatus.Missing, null), read);
+    }
+
+    /// <summary>
+    /// A later snapshot of the same state replaces an earlier one, and an earlier one never replaces a later one.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTheSameStateWhenWritingSnapshotsThenOnlyALaterOneReplacesTheStoredOne()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_snapshot_forward", cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        var snapshots = services.GetRequiredService<IJournalSnapshotStore>();
+        await services.GetRequiredService<IJournalStore>()
+            .AppendAsync(Order, 0, [CreateEvent(1), CreateEvent(2), CreateEvent(3)], cancellationToken);
+
+        var first = await snapshots.WriteSnapshotAsync(Order, Snapshot(1, 1, "hash-a", 1), cancellationToken);
+        var later = await snapshots.WriteSnapshotAsync(Order, Snapshot(3, 1, "hash-a", 3), cancellationToken);
+        var earlier = await snapshots.WriteSnapshotAsync(Order, Snapshot(2, 1, "hash-a", 2), cancellationToken);
+        var same = await snapshots.WriteSnapshotAsync(Order, Snapshot(3, 1, "hash-a", 3), cancellationToken);
+        var read = await snapshots.ReadSnapshotAsync(Order, 1, "hash-a", cancellationToken);
+
+        Assert.Equal((true, true, false, false), (first, later, earlier, same));
+        Assert.Equal(3, read.Snapshot?.Version);
+    }
+
+    /// <summary>
+    /// A snapshot of another state version or state hash replaces the stored one, even at an earlier version, and
+    /// the replaced one is no longer read.
+    /// </summary>
+    /// <param name="stateVersion">The new snapshot's state version.</param>
+    /// <param name="stateHash">The new snapshot's state hash.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData(2, "hash-a")]
+    [InlineData(1, "hash-b")]
+    public async Task GivenAnotherStateWhenWritingAnEarlierSnapshotThenItReplacesTheStoredOne(
+        int stateVersion,
+        string stateHash)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(
+            postgres,
+            $"store_snapshot_other_state_{stateVersion}",
+            cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        var snapshots = services.GetRequiredService<IJournalSnapshotStore>();
+        await services.GetRequiredService<IJournalStore>()
+            .AppendAsync(Order, 0, [CreateEvent(1), CreateEvent(2), CreateEvent(3)], cancellationToken);
+        await snapshots.WriteSnapshotAsync(Order, Snapshot(3, 1, "hash-a", 3), cancellationToken);
+
+        var written = await snapshots.WriteSnapshotAsync(
+            Order,
+            Snapshot(1, stateVersion, stateHash, 1),
+            cancellationToken);
+        var current = await snapshots.ReadSnapshotAsync(Order, stateVersion, stateHash, cancellationToken);
+        var old = await snapshots.ReadSnapshotAsync(Order, 1, "hash-a", cancellationToken);
+
+        Assert.True(written);
+        Assert.Equal(1, current.Snapshot?.Version);
+        Assert.Equal(new JournalSnapshotRead(JournalSnapshotStatus.StateMismatch, null), old);
+    }
+
+    /// <summary>
+    /// A snapshot whose event is no longer stored, or is another event at its version, as after an erasure and new
+    /// events, isn't read.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTheSnapshotsEventIsGoneOrReplacedWhenReadingThenItIsAnEventMismatch()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_snapshot_event_gone", cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        var store = services.GetRequiredService<IJournalStore>();
+        var snapshots = services.GetRequiredService<IJournalSnapshotStore>();
+        await store.AppendAsync(Order, 0, [CreateEvent(1), CreateEvent(2)], cancellationToken);
+        await snapshots.WriteSnapshotAsync(Order, Snapshot(2, 1, "hash-a", 2), cancellationToken);
+
+        await database.ScalarAsync<object>("DELETE FROM journals.sales_order", cancellationToken);
+        var gone = await snapshots.ReadSnapshotAsync(Order, 1, "hash-a", cancellationToken);
+        await store.AppendAsync(Order, 0, [CreateEvent(11), CreateEvent(12)], cancellationToken);
+        var replaced = await snapshots.ReadSnapshotAsync(Order, 1, "hash-a", cancellationToken);
+
+        Assert.Equal(new JournalSnapshotRead(JournalSnapshotStatus.EventMismatch, null), gone);
+        Assert.Equal(new JournalSnapshotRead(JournalSnapshotStatus.EventMismatch, null), replaced);
+    }
+
+    /// <summary>
+    /// The read after a version returns the events past it, in version order.
+    /// </summary>
+    /// <param name="version">The version to read after.</param>
+    /// <param name="expected">The versions read.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData(0, new[] { 1, 2, 3 })]
+    [InlineData(2, new[] { 3 })]
+    [InlineData(3, new int[0])]
+    public async Task GivenAStreamWhenReadingAfterAVersionThenReturnsTheLaterEventsInOrder(int version, int[] expected)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, $"store_read_after_{version}", cancellationToken);
+        await using var services = CreateServices(database.DataSource);
+        await services.GetRequiredService<IJournalStore>()
+            .AppendAsync(Order, 0, [CreateEvent(1), CreateEvent(2), CreateEvent(3)], cancellationToken);
+
+        var read = await services.GetRequiredService<IJournalSnapshotStore>()
+            .ReadAfterAsync(Order, version, cancellationToken)
+            .ToListAsync(cancellationToken);
+
+        Assert.Equal(expected, read.Select(recorded => recorded.Version));
+        Assert.All(read, recorded => AssertSameEvent(CreateEvent(recorded.Version), recorded.Event));
+    }
+
+    /// <summary>
+    /// The silo's role, with <c>SELECT</c>, <c>INSERT</c>, and <c>UPDATE</c> on the snapshot table, can write a
+    /// snapshot, replace it, and read it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSiloRoleWhenWritingReplacingAndReadingASnapshotThenSucceeds()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "store_snapshot_silo_role", cancellationToken);
+        await using var dataSource = CreateSiloRoleDataSource(database);
+        await using var services = CreateServices(dataSource);
+        var snapshots = services.GetRequiredService<IJournalSnapshotStore>();
+        await services.GetRequiredService<IJournalStore>()
+            .AppendAsync(Order, 0, [CreateEvent(1), CreateEvent(2)], cancellationToken);
+
+        var written = await snapshots.WriteSnapshotAsync(Order, Snapshot(1, 1, "hash-a", 1), cancellationToken);
+        var replaced = await snapshots.WriteSnapshotAsync(Order, Snapshot(2, 1, "hash-a", 2), cancellationToken);
+        var read = await snapshots.ReadSnapshotAsync(Order, 1, "hash-a", cancellationToken);
+
+        Assert.Equal((true, true), (written, replaced));
+        Assert.Equal(2, read.Snapshot?.Version);
+    }
+
+    private static string State(int number) => $"{{\"number\": {number}}}";
+
+    private static JournalSnapshot Snapshot(int version, int stateVersion, string stateHash, int number) =>
+        new(version, stateVersion, stateHash, Encoding.UTF8.GetBytes(State(number)));
 }

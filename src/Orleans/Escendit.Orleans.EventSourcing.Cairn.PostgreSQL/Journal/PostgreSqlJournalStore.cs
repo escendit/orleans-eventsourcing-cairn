@@ -10,11 +10,12 @@ using Npgsql;
 using NpgsqlTypes;
 
 /// <summary>
-/// The journal store on PostgreSQL. It only reads and inserts: the silo's role needs <c>SELECT</c> and <c>INSERT</c>
-/// on the journal tables, and nothing more.
+/// The journal store and snapshot store on PostgreSQL. It only reads and inserts events: the silo's role needs
+/// <c>SELECT</c> and <c>INSERT</c> on the journal tables, and nothing more. It reads, inserts, and replaces snapshots,
+/// so the role needs <c>SELECT</c>, <c>INSERT</c>, and <c>UPDATE</c> on the snapshot tables, and never <c>DELETE</c>.
 /// </summary>
 /// <param name="dataSource">The data source.</param>
-internal sealed class PostgreSqlJournalStore(NpgsqlDataSource dataSource) : IJournalStore
+internal sealed class PostgreSqlJournalStore(NpgsqlDataSource dataSource) : IJournalStore, IJournalSnapshotStore
 {
     private readonly JournalStatementCache _statements = new();
 
@@ -81,7 +82,94 @@ internal sealed class PostgreSqlJournalStore(NpgsqlDataSource dataSource) : IJou
     {
         // Checked here, not when the enumeration starts.
         JournalEventGuard.CheckStream(stream);
-        return ReadCoreAsync(_statements.Get(stream.AggregateType), stream, cancellationToken);
+        var statements = _statements.Get(stream.AggregateType);
+        return ReadCoreAsync(statements.Read, stream, null, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// One statement: the snapshot by its primary key, and the journal row at its version by the journal table's.
+    /// The data is sent only for a snapshot that may be read.
+    /// </remarks>
+    public async Task<JournalSnapshotRead> ReadSnapshotAsync(
+        JournalStreamId stream,
+        int stateVersion,
+        string stateHash,
+        CancellationToken cancellationToken)
+    {
+        JournalEventGuard.CheckStream(stream);
+        ArgumentNullException.ThrowIfNull(stateHash);
+        var statements = _statements.Get(stream.AggregateType);
+
+        await using var connection = await DataSource.OpenConnectionAsync(cancellationToken);
+        await using var batch = new NpgsqlBatch(connection);
+        var read = new NpgsqlBatchCommand(statements.ReadSnapshot);
+        read.Parameters.Add(Text(stream.Organization));
+        read.Parameters.Add(Text(stream.AggregateId));
+        read.Parameters.Add(Integer(stateVersion));
+        read.Parameters.Add(Text(stateHash));
+        batch.BatchCommands.Add(read);
+
+        await using var reader = await batch.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return new JournalSnapshotRead(JournalSnapshotStatus.Missing, null);
+        }
+
+        // In the order of the statement's columns: the reader is sequential.
+        var version = await reader.GetFieldValueAsync<int>(0, cancellationToken);
+        var stateMatches = await reader.GetFieldValueAsync<bool>(1, cancellationToken);
+        var eventMatches = await reader.GetFieldValueAsync<bool>(2, cancellationToken);
+        var data = await GetDataAsync(reader, 3, cancellationToken);
+        if (!stateMatches)
+        {
+            return new JournalSnapshotRead(JournalSnapshotStatus.StateMismatch, null);
+        }
+
+        return eventMatches && data is { } bytes
+            ? new JournalSnapshotRead(
+                JournalSnapshotStatus.Usable,
+                new JournalSnapshot(version, stateVersion, stateHash, bytes))
+            : new JournalSnapshotRead(JournalSnapshotStatus.EventMismatch, null);
+    }
+
+    /// <inheritdoc />
+    public IAsyncEnumerable<RecordedJournalEvent> ReadAfterAsync(
+        JournalStreamId stream,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        // Checked here, not when the enumeration starts.
+        JournalEventGuard.CheckStream(stream);
+        ArgumentOutOfRangeException.ThrowIfNegative(version);
+        var statements = _statements.Get(stream.AggregateType);
+        return ReadCoreAsync(statements.ReadAfter, stream, version, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// One upsert, never in an append's transaction. It copies the event's id from the journal row at the snapshot's
+    /// version, so it writes nothing when that event isn't stored.
+    /// </remarks>
+    public async Task<bool> WriteSnapshotAsync(
+        JournalStreamId stream,
+        JournalSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        JournalEventGuard.CheckSnapshot(stream, snapshot);
+        var statements = _statements.Get(stream.AggregateType);
+
+        await using var connection = await DataSource.OpenConnectionAsync(cancellationToken);
+        await using var batch = new NpgsqlBatch(connection);
+        var upsert = new NpgsqlBatchCommand(statements.UpsertSnapshot);
+        upsert.Parameters.Add(Text(stream.Organization));
+        upsert.Parameters.Add(Text(stream.AggregateId));
+        upsert.Parameters.Add(Integer(snapshot.Version));
+        upsert.Parameters.Add(Integer(snapshot.StateVersion));
+        upsert.Parameters.Add(Text(snapshot.StateHash));
+        upsert.Parameters.Add(Json(snapshot.Data));
+        batch.BatchCommands.Add(upsert);
+        return await batch.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
     private static NpgsqlBatchCommand CreateInsert(string sql, JournalStreamId stream, int version, JournalEvent @event)
@@ -91,7 +179,7 @@ internal sealed class PostgreSqlJournalStore(NpgsqlDataSource dataSource) : IJou
         var parameters = insert.Parameters;
         parameters.Add(Text(stream.Organization));
         parameters.Add(Text(stream.AggregateId));
-        parameters.Add(new NpgsqlParameter<int> { NpgsqlDbType = NpgsqlDbType.Integer, TypedValue = version });
+        parameters.Add(Integer(version));
         parameters.Add(Uuid(@event.Id));
         parameters.Add(Text(@event.Source));
         parameters.Add(Text(@event.Type));
@@ -112,6 +200,9 @@ internal sealed class PostgreSqlJournalStore(NpgsqlDataSource dataSource) : IJou
     }
 
     // Every parameter has its type set, so a null is typed too.
+    private static NpgsqlParameter<int> Integer(int value) =>
+        new() { NpgsqlDbType = NpgsqlDbType.Integer, TypedValue = value };
+
     private static NpgsqlParameter Text(string? value) =>
         new() { NpgsqlDbType = NpgsqlDbType.Text, Value = value ?? (object)DBNull.Value };
 
@@ -173,16 +264,23 @@ internal sealed class PostgreSqlJournalStore(NpgsqlDataSource dataSource) : IJou
         return new RecordedJournalEvent(version, @event, recordedAt);
     }
 
+    // Reads a stream's events with the read statement, or the read after a version with that version.
     private async IAsyncEnumerable<RecordedJournalEvent> ReadCoreAsync(
-        JournalTableStatements statements,
+        string sql,
         JournalStreamId stream,
+        int? afterVersion,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await using var connection = await DataSource.OpenConnectionAsync(cancellationToken);
         await using var batch = new NpgsqlBatch(connection);
-        var read = new NpgsqlBatchCommand(statements.Read);
+        var read = new NpgsqlBatchCommand(sql);
         read.Parameters.Add(Text(stream.Organization));
         read.Parameters.Add(Text(stream.AggregateId));
+        if (afterVersion is { } version)
+        {
+            read.Parameters.Add(Integer(version));
+        }
+
         batch.BatchCommands.Add(read);
 
         // Sequential: rows are streamed from the server, never buffered whole.

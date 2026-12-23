@@ -107,6 +107,73 @@ public class JournalEventGuardTests
     ];
 
     /// <summary>
+    /// Gets snapshots a store rejects, each with what's wrong with it.
+    /// </summary>
+    /// <value>The snapshots.</value>
+    public static TheoryData<int, int, string, string, string> InvalidSnapshots { get; } = new()
+    {
+        { 0, 1, "abc", "{}", "version" },
+        { -1, 1, "abc", "{}", "version" },
+        { 1, 0, "abc", "{}", "state version" },
+        { 1, 1, string.Empty, "{}", "no state hash" },
+        { 1, 1, "a b", "{}", "white space" },
+        { 1, 1, "a\0b", "{}", "NUL" },
+        { 1, 1, "abc", string.Empty, "no data" },
+    };
+
+    /// <summary>
+    /// A snapshot at a version, of a state version, with a state hash and data, is accepted.
+    /// </summary>
+    [Fact]
+    public void GivenValidSnapshotWhenCheckingThenAccepts()
+    {
+        var snapshot = new JournalSnapshot(3, 1, "abc", "{}"u8.ToArray());
+
+        var exception = Record.Exception(() => JournalEventGuard.CheckSnapshot(Stream, snapshot));
+
+        Assert.Null(exception);
+    }
+
+    /// <summary>
+    /// A snapshot that a store couldn't store, or shouldn't, is rejected, naming the snapshot and what's wrong.
+    /// </summary>
+    /// <param name="version">The snapshot's version.</param>
+    /// <param name="stateVersion">Its state version.</param>
+    /// <param name="stateHash">Its state hash.</param>
+    /// <param name="data">Its data, as UTF-8 text.</param>
+    /// <param name="problem">A phrase the message names.</param>
+    [Theory]
+    [MemberData(nameof(InvalidSnapshots))]
+    public void GivenInvalidSnapshotWhenCheckingThenThrowsArgumentException(
+        int version,
+        int stateVersion,
+        string stateHash,
+        string data,
+        string problem)
+    {
+        var snapshot = new JournalSnapshot(version, stateVersion, stateHash, System.Text.Encoding.UTF8.GetBytes(data));
+
+        var exception = Assert.Throws<ArgumentException>(() => JournalEventGuard.CheckSnapshot(Stream, snapshot));
+
+        Assert.Equal("snapshot", exception.ParamName);
+        Assert.Contains(problem, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A snapshot of an invalid stream is rejected, naming the stream.
+    /// </summary>
+    [Fact]
+    public void GivenSnapshotOfInvalidStreamWhenCheckingThenThrowsArgumentException()
+    {
+        var snapshot = new JournalSnapshot(1, 1, "abc", "{}"u8.ToArray());
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => JournalEventGuard.CheckSnapshot(Stream with { Organization = "org/01" }, snapshot));
+
+        Assert.Equal("stream", exception.ParamName);
+    }
+
+    /// <summary>
     /// A valid append, at microsecond precision in UTC, is accepted.
     /// </summary>
     [Fact]

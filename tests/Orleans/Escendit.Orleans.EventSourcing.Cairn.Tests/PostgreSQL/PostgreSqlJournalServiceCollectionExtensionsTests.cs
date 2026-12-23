@@ -100,6 +100,24 @@ public class PostgreSqlJournalServiceCollectionExtensionsTests
     }
 
     /// <summary>
+    /// The journal store is also the snapshot store: one instance, on one data source, for both.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRegisteredStoreWhenResolvingTheSnapshotStoreThenItIsTheSameInstance()
+    {
+        await using var dataSource = NpgsqlDataSource.Create(ConnectionString);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(dataSource)
+            .AddCairnPostgreSqlJournal()
+            .BuildServiceProvider();
+
+        var store = Assert.IsType<PostgreSqlJournalStore>(provider.GetRequiredService<IJournalStore>());
+
+        Assert.Same(store, provider.GetRequiredService<IJournalSnapshotStore>());
+    }
+
+    /// <summary>
     /// The options are validated: a blank key fails when the options are read.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
