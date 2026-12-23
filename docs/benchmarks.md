@@ -142,3 +142,87 @@ In an activation of 1,000 events (`UpcastingActivationBenchmarks`):
   adds an object (about 40 bytes) and a few nanoseconds: one step is within the noise, and three add about 7 %.
 - In an activation, the differences are within the spread of the measurements (BenchmarkDotNet found them
   multimodal). Next to the database read, upcasting doesn't show up as a cost of its own.
+
+## Results: snapshots
+
+The second set, measured on 2026-12-23 with the default BenchmarkDotNet job (`SnapshotQueueBenchmarks`: 1 warm-up and
+10 iterations), from the commit that added the snapshot benchmarks, on the same machine, .NET, BenchmarkDotNet, and
+PostgreSQL as the first set. `--filter '*Snapshot*'` ran in 17 minutes.
+
+### Activation with and without a snapshot
+
+`every` is at its default, 1,000.
+
+| Events | Start | Mean | Median | StdDev | Allocated |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | No snapshots (`Journal`) | 9.45 ms | 9.26 ms | 1.28 ms | 1,956 KB |
+| 1,000 | A snapshot at the last version (`Snapshot`) | 2.59 ms | 2.57 ms | 0.36 ms | 30 KB |
+| 1,000 | A snapshot 999 events back (`Behind`) | 12.01 ms | 11.74 ms | 1.66 ms | 1,958 KB |
+| 10,000 | No snapshots (`Journal`) | 38.90 ms | 24.58 ms | 23.38 ms | 18,854 KB |
+| 10,000 | A snapshot at the last version (`Snapshot`) | 3.70 ms | 3.61 ms | 0.47 ms | 30 KB |
+| 10,000 | A snapshot 999 events back (`Behind`) | 10.25 ms | 10.05 ms | 1.30 ms | 1,959 KB |
+
+- **From a snapshot, an activation costs about what an activation of a short stream does**: 2.6 to 3.7 ms, against
+  9.5 ms for 1,000 events and 25 to 39 ms for 10,000 without one. Its allocations no longer grow with the stream.
+- **The worst case `every` allows**, 999 events after the snapshot, costs about what 1,000 events cost without one,
+  10 to 12 ms, however long the stream is: so with `every` at 1,000, no activation is much slower than a 1,000-event
+  stream is in version 1, as [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) expects. On average,
+  an activation reads half of `every`.
+- At 1,000 events, `Behind` is a snapshot at version 1 and 999 events: the snapshot read buys nothing there, and adds
+  its own cost (about 0.5 ms, below) and noise.
+- BenchmarkDotNet found two of the cases multimodal (mValue 3.1). The 10,000-event replay keeps the wide spread of the
+  first set, from garbage collection.
+
+### What a snapshot write adds to a command
+
+| Command | Mean | StdDev | Allocated |
+| --- | ---: | ---: | ---: |
+| `Post(1)`, without snapshots | 869 µs | 51 µs | 17.8 KB |
+| `Post(1)`, with a snapshot after every command (`every: 1`) | 1,363 µs | 59 µs | 22.1 KB |
+
+- A snapshot write adds about 0.5 ms to the command that awaits it, about what the store's own write costs (below),
+  and a little less than the 0.7 ms of an append the ADR assumed.
+- With `every` at 1,000, one command in 1,000 pays it: about 0.5 µs per command on average.
+
+### Snapshot read and write by state size
+
+As the silo's role, at the store, without deserializing the state:
+
+| State's JSON | Read: mean | Read: allocated | Write: mean | Write: allocated |
+| ---: | ---: | ---: | ---: | ---: |
+| 25 B (the ledger's state) | 536 µs | 3.2 KB | 492 µs | 3.4 KB |
+| 64 KB | 678 µs | 67 KB | 1,702 µs | 67 KB |
+| 1 MB | 3,211 µs | 1,029 KB | 17,484 µs | 1,028 KB |
+
+- A small snapshot costs one round trip, about 0.5 ms, to read or to write. That's the fixed cost an activation from a
+  snapshot adds, along with deserializing the state.
+- Reads grow slowly with the state: 1 MB reads in 3.2 ms, still less than replaying 1,000 events.
+- Writes grow faster, as PostgreSQL compresses and stores the value (TOAST): 1.7 ms for 64 KB, 17 ms for 1 MB. After a
+  command, that's awaited once every `every` commands; a large state that's written often is a reason to raise
+  `every`, not to lower it.
+
+### Background writes under a replay wave
+
+200 streams of 1,000 events, none with a snapshot, activated at once, so 200 background writes are queued:
+
+| Writers | Capacity | `Activate`: mean | `ActivateAndDrain`: mean | StdDev | Writes dropped |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 64 | 758 ms | 710 ms | 197 to 206 ms | 60 to 61 % |
+| 1 | 1,024 | 689 ms | 809 ms | 188 to 213 ms | 0 |
+| 2 | 64 | 795 ms | 749 ms | 103 to 133 ms | 52 to 54 % |
+| 2 (the default) | 1,024 (the default) | 676 ms | 744 ms | 200 to 212 ms | 0 |
+| 4 | 64 | 888 ms | 744 ms | 131 to 154 ms | 45 to 47 % |
+| 4 | 1,024 | 777 ms | 850 ms | 194 to 219 ms | 0 |
+
+The share dropped is over the 12 waves (warm-up included) of each of the two benchmarks.
+
+- **A wave of 200 activations takes about 0.7 to 0.9 s here**, mostly the 200,000 events it replays. Waiting for the
+  queue to drain adds less than the spread of the measurements, and the number of writers doesn't change the wave's
+  time within it: the writes, about 0.5 ms each, are a small load next to the replays.
+- **A queue of 64 drops about half of the wave's writes**, fewer with more writers, as 200 activations queue them
+  faster than they're written. Those streams replay again on their next activation, and queue their write again then.
+- **The default capacity of 1,024 dropped none.** A wave larger than the queue plus what its writers drain meanwhile
+  would drop some, which costs replays, never events.
+- The drain time of 5 seconds covers thousands of queued writes at 0.5 ms each with 2 writers; waiting for this
+  wave's 200 added less than the spread of the measurements.
+
