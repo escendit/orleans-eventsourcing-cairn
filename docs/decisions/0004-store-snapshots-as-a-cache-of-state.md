@@ -34,8 +34,9 @@ in the JSON.
 ### Where they're stored
 
 Each aggregate type gets a snapshot table with **the same name as its journal table, in a schema of its own,
-`journal_snapshot`**: `sales.order` has `journal.sales_order` and `journal_snapshot.sales_order`. The catalog doesn't
-change: every catalogued aggregate type has both tables, whether its grain uses snapshots or not.
+`snapshot`**: `sales.order` has `journal.sales_order` and `snapshot.sales_order`. The catalog doesn't change: every
+catalogued aggregate type has both tables, whether its grain uses snapshots or not. Like `journal`, the schema name
+has no `_`, and isn't configurable.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -62,13 +63,13 @@ The constraints are `<table>_pkey`, and one check `<table>_version_check`, `CHEC
 A snapshot row is written with one statement, an upsert:
 
 ```sql
-INSERT INTO journal_snapshot."sales_order" AS snapshot
+INSERT INTO snapshot."sales_order" AS stored
     (organization, aggregate_id, version, event_id, state_version, data)
 VALUES (@organization, @aggregate_id, @version, @event_id, @state_version, @data)
 ON CONFLICT (organization, aggregate_id) DO UPDATE
 SET version = excluded.version, event_id = excluded.event_id, state_version = excluded.state_version,
     data = excluded.data, recorded_at = now()
-WHERE excluded.state_version <> snapshot.state_version OR excluded.version > snapshot.version;
+WHERE excluded.state_version <> stored.state_version OR excluded.version > stored.version;
 ```
 
 So a later snapshot replaces an earlier one, an older one never replaces a later one of the same state version, and
@@ -144,10 +145,10 @@ without them, the erasure fails and deletes nothing.
 
 ### Rights
 
-| Role | On `journal_snapshot.<table>` | On the schema |
+| Role | On `snapshot.<table>` | On the schema |
 | --- | --- | --- |
-| The silo's role | `SELECT`, `INSERT`, `UPDATE` | `USAGE` on `journal_snapshot` |
-| The eraser's role | `SELECT`, `DELETE` | `USAGE` on `journal_snapshot` |
+| The silo's role | `SELECT`, `INSERT`, `UPDATE` | `USAGE` on `snapshot` |
+| The eraser's role | `SELECT`, `DELETE` | `USAGE` on `snapshot` |
 
 `Create.JournalTable(type, role)` grants the silo's. The silo never needs `DELETE` on a snapshot table, and still
 never needs more than `SELECT` and `INSERT` on a journal table. For an aggregate type with snapshots on, the startup
@@ -167,6 +168,9 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
   types that worked in version 1 rejected); `sales.order.snapshot`'s journal table would take `sales.order`'s snapshot
   table's name; and the silo would hold `UPDATE` in the journal schema, which the privilege check would have to tell
   apart from `UPDATE` on a journal table.
+- **A prefixed schema, such as `journal_snapshot`.** Rejected: it would make a clash with an application's own
+  schema less likely, but Cairn's schema names are single words, like `journal`, and a configurable name is a
+  decision of its own, for both schemas.
 - **One shared snapshot table, with an `aggregate_type` column.** Rejected for the reasons the journal has a table
   per type (see [A table per aggregate type](../design.md#a-table-per-aggregate-type)): every index holds every type's
   rows, and rights can't be granted per type.
@@ -203,12 +207,15 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
 - Grain authors take on two obligations: `TState` round-trips through its JSON, and `stateVersion` goes up when the
   state's JSON or `Apply` changes. Forgetting the second gives a wrong state, silently, until the stream's next
   replay. The README says so where it explains `Snapshots`.
+- Cairn takes a second schema name in the application's database, and a common word. Cairn's migration that creates
+  `snapshot` fails if the schema already exists, rather than sharing it with tables Cairn doesn't own, and the upgrade
+  stops there until the name is free.
 - The snapshot tables hold an organization's data, derived from its events, and are erased with it.
 - A new interface in the core package, beside `IJournalStore`, reads and writes snapshots, so the stores that
   implement `IJournalStore` today don't break. The PostgreSQL store implements both.
 - What changes with the work that follows (#47 to #49, and #54):
-  - the schema: a `journal_snapshot` schema, a migration, `Create.JournalTable` and `Delete.JournalTable`, and the
-    schema version the startup validation needs;
+  - the schema: a `snapshot` schema, a migration, `Create.JournalTable` and `Delete.JournalTable`, and the schema
+    version the startup validation needs;
   - [Schema migrations](../agents/schema-migrations.md), [Security](../agents/security.md#rules-for-agents), and
     [Orleans](../agents/orleans.md): the snapshot tables, the silo's `UPDATE` on them, and the snapshot path of
     `ReadStateFromStorage` and `Execute`;
