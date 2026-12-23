@@ -23,11 +23,14 @@ Version 2 adds:
 - **Snapshots**, opt-in per aggregate type: an activation reads the latest usable snapshot of its state and only the
   events after it, as [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) decides. See
   [Snapshots](#snapshots).
+- **An outbox relay** that publishes stored events to a broker, at least once and in order per stream, in two new
+  packages: `Escendit.Orleans.EventSourcing.Cairn.Relay`, which knows no database, and
+  `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`. It reads the journal below the oldest running transaction,
+  so it never skips an event that commits late, as
+  [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) proposes.
 
 Not in version 1:
 
-- **An outbox relay** that publishes stored events to a broker. It can come later as its own package,
-  `Escendit.Orleans.EventSourcing.Cairn.Relay`, reading the journal in `position` order.
 - **Another database.** The journal store is an interface, `IJournalStore`, but PostgreSQL is the only one.
 - **Importing a log** that Orleans' `LogStorage` provider already stored.
 
@@ -134,7 +137,8 @@ lost append is stored, and no stream ever has a gap.
 **Why `position` isn't exposed.** A sequence hands out its numbers when a row is inserted, not when the transaction
 commits. Transactions commit in a different order, and a rolled-back one leaves a gap. A reader that took `position`
 as a checkpoint ("everything up to 1,042 is read") would skip an event that commits later with a lower number. Reading
-the journal by `position` safely needs more than the column, which is the relay's job. Until then, the column is
+the journal by `position` safely needs more than the column, which is the relay's job
+([ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md)). Until then, the column is
 filled so that no table has to be rewritten to add it.
 
 ## Rows are CloudEvents
@@ -478,3 +482,5 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
   `journal`.
 - [ADR 0006](decisions/0006-prefix-the-aggregate-builders-methods-with-with.md) (#59): the builder's
   methods start with `With`.
+- [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) (#50): how the relay reads the
+  journal, through a strategy per database, starting with PostgreSQL's transaction horizon.
