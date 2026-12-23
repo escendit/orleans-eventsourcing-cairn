@@ -115,6 +115,57 @@ public class PostgreSqlJournalEraserTests(PostgreSqlContainerFixture postgres)
         Assert.Equal(5, await CountAsync(database, organization: null, cancellationToken));
     }
 
+    /// <summary>
+    /// Erasing an organization deletes its snapshots from every snapshot table too, and no other organization's. The
+    /// number returned is still the number of events.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotsOfTwoOrganizationsWhenErasingOneThenOnlyItsSnapshotsAreDeleted()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "eraser_snapshots", cancellationToken);
+        await using var services = CreateEraserServices(database.DataSource);
+        await AppendBothOrganizationsAsync(services.GetRequiredService<IJournalStore>(), cancellationToken);
+        await WriteSnapshotsAsync(services.GetRequiredService<IJournalSnapshotStore>(), cancellationToken);
+
+        var erased = await services.GetRequiredService<IJournalEraser>()
+            .EraseOrganizationAsync("org-01", cancellationToken);
+
+        Assert.Equal(3, erased);
+        Assert.Equal(0, await CountSnapshotsAsync(database, "org-01", cancellationToken));
+        Assert.Equal(2, await CountSnapshotsAsync(database, "org-02", cancellationToken));
+    }
+
+    /// <summary>
+    /// A role that may delete events but not snapshots can't erase: the erasure throws, and deletes neither.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRoleWithoutDeleteOnSnapshotsWhenErasingThenThrowsAndDeletesNothing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "eraser_no_snapshot_delete", cancellationToken);
+        await using (var setup = CreateEraserServices(database.DataSource))
+        {
+            await AppendBothOrganizationsAsync(setup.GetRequiredService<IJournalStore>(), cancellationToken);
+            await WriteSnapshotsAsync(setup.GetRequiredService<IJournalSnapshotStore>(), cancellationToken);
+        }
+
+        await database.ScalarAsync<object>(
+            $"GRANT SELECT, DELETE ON journals.sales_invoice, journals.sales_order TO {M20261221130000CreateSalesOrderJournal.Role}",
+            cancellationToken);
+        await using var siloRole = CreateSiloRoleDataSource(database);
+        await using var services = CreateEraserServices(siloRole);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            () => services.GetRequiredService<IJournalEraser>().EraseOrganizationAsync("org-01", cancellationToken));
+
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
+        Assert.Equal(5, await CountAsync(database, organization: null, cancellationToken));
+        Assert.Equal(2, await CountSnapshotsAsync(database, "org-01", cancellationToken));
+    }
+
     private static ServiceProvider CreateEraserServices(NpgsqlDataSource dataSource) =>
         new ServiceCollection()
             .AddSingleton(dataSource)
@@ -130,6 +181,33 @@ public class PostgreSqlJournalEraserTests(PostgreSqlContainerFixture postgres)
         Assert.True(await store.AppendAsync(Order with { Organization = "org-02" }, 0, [CreateEvent(4)], cancellationToken));
         Assert.True(await store.AppendAsync(Invoice with { Organization = "org-02" }, 0, [CreateEvent(5)], cancellationToken));
     }
+
+    // A snapshot of each of the four streams, at its last event.
+    private static async Task WriteSnapshotsAsync(IJournalSnapshotStore snapshots, CancellationToken cancellationToken)
+    {
+        foreach (var (stream, version) in new[]
+        {
+            (Order, 2), (Invoice, 1), (Order with { Organization = "org-02" }, 1), (Invoice with { Organization = "org-02" }, 1),
+        })
+        {
+            Assert.True(await snapshots.WriteSnapshotAsync(
+                stream,
+                new JournalSnapshot(version, 1, "hash-a", "{}"u8.ToArray()),
+                cancellationToken));
+        }
+    }
+
+    private static async Task<long> CountSnapshotsAsync(
+        JournalDatabase database,
+        string organization,
+        CancellationToken cancellationToken) =>
+        await database.ScalarAsync<long>(
+            """
+            SELECT (SELECT count(*) FROM snapshots.sales_order WHERE organization = $1)
+                 + (SELECT count(*) FROM snapshots.sales_invoice WHERE organization = $1)
+            """,
+            cancellationToken,
+            organization);
 
     private static async Task<long> CountAsync(
         JournalDatabase database,

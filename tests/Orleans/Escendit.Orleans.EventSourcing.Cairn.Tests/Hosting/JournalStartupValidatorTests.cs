@@ -33,6 +33,12 @@ public sealed class JournalStartupValidatorTests : IDisposable
     private static readonly JournalValidationFinding ExcessUpdate =
         new(Order, JournalFindingKind.ExcessPrivilege, "The role 'journal_writer' has UPDATE on journals.sales_order.");
 
+    private static readonly JournalValidationFinding MissingSnapshotTable =
+        new(Order, JournalFindingKind.Missing, "The snapshot table snapshots.sales_order doesn't exist.");
+
+    private static readonly JournalValidationFinding ExcessSnapshotDelete =
+        new(Order, JournalFindingKind.ExcessPrivilege, "The role 'journal_writer' has DELETE on snapshots.sales_order.");
+
     private static readonly JournalValidationFinding UnknownInvoice =
         new("sales.invoice", JournalFindingKind.UnknownAggregate, "The catalog has the aggregate type 'sales.invoice'.");
 
@@ -401,6 +407,153 @@ public sealed class JournalStartupValidatorTests : IDisposable
         Assert.Contains(Warnings(), message => message.Contains("'sales.order'", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Under <c>CustomStorage</c>, an aggregate type with snapshots and no snapshot store stops the silo, naming the
+    /// aggregate type and what to register: a misconfiguration never falls back to reading without snapshots.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotsAndNoSnapshotStoreWhenStartingThenThrowsNamingTheRegistration()
+    {
+        await using var services = Silo(
+            new FakeJournalValidator().Returns(),
+            snapshots: true,
+            snapshotStore: false,
+            snapshotValidator: new FakeJournalSnapshotValidator().Returns());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(services));
+
+        Assert.Contains("'sales.order'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(IJournalSnapshotStore), exception.Message, StringComparison.Ordinal);
+        Assert.Equal(JournalValidationStatus.Failed, State(services).Status);
+    }
+
+    /// <summary>
+    /// Under <c>CustomStorage</c>, an aggregate type with snapshots and no snapshot validator stops the silo, naming
+    /// the aggregate type: the snapshot tables are never used unchecked.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotsAndNoSnapshotValidatorWhenStartingThenThrowsNamingTheRegistration()
+    {
+        await using var services = Silo(new FakeJournalValidator().Returns(), snapshots: true);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(services));
+
+        Assert.Contains("'sales.order'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(IJournalSnapshotValidator), exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The snapshot validator is asked about the aggregate types with snapshots, and what's missing stops the silo,
+    /// whatever the privilege check.
+    /// </summary>
+    /// <param name="privilegeCheck">The privilege check.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [MemberData(nameof(PrivilegeChecks))]
+    public async Task GivenASnapshotTableMissingWhenStartingThenThrowsNamingIt(JournalPrivilegeCheck privilegeCheck)
+    {
+        var snapshotValidator = new FakeJournalSnapshotValidator().Returns(MissingSnapshotTable);
+        await using var services = Silo(
+            new FakeJournalValidator().Returns(),
+            options => options.PrivilegeCheck = privilegeCheck,
+            snapshots: true,
+            snapshotValidator: snapshotValidator);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(services));
+
+        Assert.Equal([[Order]], snapshotValidator.Calls);
+        Assert.Contains(MissingSnapshotTable.Message, exception.Message, StringComparison.Ordinal);
+        Assert.Equal([MissingSnapshotTable.Message], State(services).Messages);
+    }
+
+    /// <summary>
+    /// Excess rights on a snapshot table follow the privilege check, like those on a journal table.
+    /// </summary>
+    /// <param name="privilegeCheck">The privilege check.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [MemberData(nameof(PrivilegeChecks))]
+    public async Task GivenExcessSnapshotRightsWhenStartingThenFollowsThePrivilegeCheck(JournalPrivilegeCheck privilegeCheck)
+    {
+        await using var services = Silo(
+            new FakeJournalValidator().Returns(),
+            options => options.PrivilegeCheck = privilegeCheck,
+            snapshots: true,
+            snapshotValidator: new FakeJournalSnapshotValidator().Returns(ExcessSnapshotDelete));
+
+        var exception = await Record.ExceptionAsync(() => StartAsync(services));
+
+        Assert.Equal(privilegeCheck == JournalPrivilegeCheck.Fail, exception is InvalidOperationException);
+        Assert.Equal(
+            privilegeCheck == JournalPrivilegeCheck.Warn,
+            Warnings().Any(message => message.Contains(ExcessSnapshotDelete.Message, StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// A snapshot store that's unavailable, then available, is retried, and the start goes on.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotStoreUnavailableThenAvailableWhenStartingThenRetriesAndPasses()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var snapshotValidator = new FakeJournalSnapshotValidator()
+            .Throws(new JournalUnavailableException("Connection refused."))
+            .Returns();
+        await using var services = Silo(
+            new FakeJournalValidator().Returns(),
+            snapshots: true,
+            snapshotValidator: snapshotValidator);
+
+        var start = StartAsync(services);
+        await AdvanceToNextTimerAsync(start, cancellationToken);
+        await start;
+
+        Assert.Equal(2, snapshotValidator.Calls.Count);
+        Assert.Equal(JournalValidationStatus.Passed, State(services).Status);
+    }
+
+    /// <summary>
+    /// Without snapshots, the snapshot store isn't checked, nor needed.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoSnapshotsWhenStartingThenNeverChecksTheSnapshotStore()
+    {
+        var snapshotValidator = new FakeJournalSnapshotValidator().Returns(MissingSnapshotTable);
+        await using var services = Silo(
+            new FakeJournalValidator().Returns(),
+            snapshotStore: false,
+            snapshotValidator: snapshotValidator);
+
+        await StartAsync(services);
+
+        Assert.Empty(snapshotValidator.Calls);
+        Assert.Equal(JournalValidationStatus.Passed, State(services).Status);
+    }
+
+    /// <summary>
+    /// Under <c>LogStorage</c>, snapshots don't apply: an aggregate type with them needs no snapshot store, and none
+    /// is checked.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenLogStorageAndSnapshotsWhenStartingThenNeedsNoSnapshotStore()
+    {
+        await using var services = Silo(
+            validator: null,
+            store: false,
+            customStorage: false,
+            snapshots: true,
+            snapshotStore: false);
+
+        await StartAsync(services);
+
+        Assert.Equal(JournalValidationStatus.Passed, State(services).Status);
+    }
+
     /// <inheritdoc />
     public void Dispose() => _logs.Dispose();
 
@@ -422,7 +575,10 @@ public sealed class JournalStartupValidatorTests : IDisposable
         IJournalValidator? validator,
         Action<EventJournalOptions>? configure = null,
         bool store = true,
-        bool customStorage = true)
+        bool customStorage = true,
+        bool snapshots = false,
+        bool snapshotStore = true,
+        IJournalSnapshotValidator? snapshotValidator = null)
     {
         var silo = new ServiceSiloBuilder();
         if (customStorage)
@@ -442,15 +598,28 @@ public sealed class JournalStartupValidatorTests : IDisposable
         silo.Services
             .AddSingleton<TimeProvider>(_time)
             .AddLogging(logging => logging.AddProvider(_logs))
-            .AddJournalAggregate<SalesOrderGrain>(SalesOrderRegistration.Configure);
+            .AddJournalAggregate<SalesOrderGrain>(snapshots
+                ? aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, every: 10)
+                : SalesOrderRegistration.Configure);
+        var journal = new InMemoryJournalStore();
         if (store)
         {
-            silo.Services.AddSingleton<IJournalStore>(new InMemoryJournalStore());
+            silo.Services.AddSingleton<IJournalStore>(journal);
+        }
+
+        if (snapshotStore)
+        {
+            silo.Services.AddSingleton<IJournalSnapshotStore>(journal);
         }
 
         if (validator is not null)
         {
             silo.Services.AddSingleton(validator);
+        }
+
+        if (snapshotValidator is not null)
+        {
+            silo.Services.AddSingleton(snapshotValidator);
         }
 
         return silo.Services.BuildServiceProvider();

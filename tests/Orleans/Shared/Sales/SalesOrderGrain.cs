@@ -44,8 +44,8 @@ public sealed class SalesOrderGrain : JournaledAggregate<SalesOrderState, SalesO
             : throw new InvalidOperationException(NotPlaced));
 
     /// <inheritdoc />
-    public Task<SalesOrderSnapshot> GetSnapshot(CancellationToken cancellationToken) =>
-        Task.FromResult(new SalesOrderSnapshot(Version, State.Placed, State.Amount, State.Currency, State.Quantity));
+    public Task<SalesOrderView> GetView(CancellationToken cancellationToken) =>
+        Task.FromResult(new SalesOrderView(Version, State.Placed, State.Amount, State.Currency, State.Quantity));
 
     /// <inheritdoc />
     public Task Deactivate(CancellationToken cancellationToken)
@@ -53,6 +53,9 @@ public sealed class SalesOrderGrain : JournaledAggregate<SalesOrderState, SalesO
         DeactivateOnIdle();
         return Task.CompletedTask;
     }
+
+    /// <inheritdoc />
+    public Task TakeSnapshot(CancellationToken cancellationToken) => TakeSnapshot();
 
     /// <inheritdoc />
     protected override void Apply(SalesOrderState state, SalesOrderEvent domainEvent)

@@ -70,7 +70,12 @@ public static class JournalStoreDatabase
     {
         ArgumentNullException.ThrowIfNull(database);
         const string setRole = $"SET ROLE {M20261221130000CreateSalesOrderJournal.Role}";
-        return new NpgsqlDataSourceBuilder(database.ConnectionString)
+
+        // The role is set once per physical connection, so a pooled connection must keep it: by default, Npgsql
+        // resets a connection's session (DISCARD ALL) when it goes back to the pool, which resets the role too.
+        var builder = new NpgsqlDataSourceBuilder(database.ConnectionString);
+        builder.ConnectionStringBuilder.NoResetOnClose = true;
+        return builder
             .UsePhysicalConnectionInitializer(
                 connection =>
                 {

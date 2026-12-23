@@ -18,11 +18,14 @@ Version 1 is:
 - the upcaster pipeline, which brings events stored in an older shape up to the current one as they're read;
 - the checks a silo runs when it starts, and the telemetry of the journal.
 
+Version 2 adds:
+
+- **Snapshots**, opt-in per aggregate type: an activation reads the latest usable snapshot of its state and only the
+  events after it, as [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) decides. See
+  [Snapshots](#snapshots).
+
 Not in version 1:
 
-- **Snapshots.** Every activation reads its aggregate's whole stream. The [benchmarks](benchmarks.md) show when that
-  starts to matter. Version 2 adds them, as
-  [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) decides.
 - **An outbox relay** that publishes stored events to a broker. It can come later as its own package,
   `Escendit.Orleans.EventSourcing.Cairn.Relay`, reading the journal in `position` order.
 - **Another database.** The journal store is an interface, `IJournalStore`, but PostgreSQL is the only one.
@@ -39,26 +42,34 @@ flowchart LR
   subgraph silo[Silo, as the silo role]
     G["Grain<br/>JournaledAggregate#60;TState, TEvent#62;"]
     R["Event registry<br/>and upcasters"]
-    S["IJournalStore<br/>PostgreSqlJournalStore"]
+    S["IJournalStore and IJournalSnapshotStore<br/>PostgreSqlJournalStore"]
+    W["Background snapshot writes<br/>JournalSnapshotWriter"]
     V["Startup validation<br/>and health check"]
   end
   E["IJournalEraser<br/>as the eraser role"]
   subgraph pg[PostgreSQL]
     J[("journals schema:<br/>aggregates, position,<br/>schema_version,<br/>one table per aggregate type")]
+    N[("snapshots schema:<br/>one table per aggregate type")]
   end
   CM --> J
+  CM --> N
   AM --> J
+  AM --> N
   G --> R
   G --> S
+  G --> W
+  W --> S
   V --> S
   S --> J
+  S --> N
   E --> J
+  E --> N
 ```
 
 | Package | What it holds | Where it runs |
 | --- | --- | --- |
-| `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, `Recorded<TEvent>`, the event registry and upcasters, the startup validation, the health check, and the telemetry. | The silo. |
-| `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal store, its startup checks, and the eraser, on Npgsql. | The silo. |
+| `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, `Recorded<TEvent>`, the event registry and upcasters, the snapshot settings and the queue of background snapshot writes, the startup validation, the health check, and the telemetry. | The silo. |
+| `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal and snapshot store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, with a version table of their own, and the `Create.JournalTable` and `Delete.JournalTable` helpers. | Wherever the application runs its migrations. |
 
 **Why three packages.** The migrations run with the rights to create tables, usually in a deployment step. The silo
@@ -325,6 +336,38 @@ sequenceDiagram
 **Why the decision is pure.** It runs again after a conflict, so it must not read a clock, create an id, or call
 anything. The metadata is created by `Execute`, once per attempt, outside the decision.
 
+## Snapshots
+
+A snapshot is an aggregate's confirmed state at its confirmed version, as JSON, in a table of its own per aggregate
+type: `snapshots.sales_order` beside `journals.sales_order`, one row per stream. It's a cache of what the events fold
+into, never the source of truth.
+
+- **Opt-in**, per aggregate type, with `WithSnapshots(typeInfo, stateVersion, every = 1000)`. Without it, nothing
+  changes from version 1.
+- **Reading.** `ReadStateFromStorage` asks the snapshot store for the stream's snapshot with the build's state version
+  and state hash, and checks, in the same statement, that the event it was taken at is still stored. A usable one is
+  the state the read starts from, and only the events after it are read, with the same gap check. Otherwise (none,
+  another state, another event, data that isn't a state, or a read that fails) the stream is read from its first
+  event. Snapshots are never upcast.
+- **Writing.** The grain takes one when it's at least `every` events past its last: after a confirmed `Execute`,
+  awaited; after a read that replayed that many, in the background; and on request, with `TakeSnapshot()`. The
+  write is one upsert, never in the append's transaction, that copies the event's id from the journal row at the
+  version, writes nothing without one, and only moves the row forward, or to the build's state.
+- **The background queue** is one per silo, bounded, and drained by a few writers that start from the silo lifecycle,
+  off the grains' schedulers (`EventJournalOptions.SnapshotQueueCapacity`, `SnapshotWriters`,
+  `SnapshotDrainTimeout`). A full queue drops the write; the stream's next read queues it again. When the silo stops,
+  it drains for a short, fixed time, then drops the rest.
+- **What goes stale.** `state_hash`, a SHA-256 of the state's JSON contract computed when the silo starts, changes
+  with the state's shape. `stateVersion`, from the registration, is raised by the grain author when what `Apply` does
+  changes. A snapshot of either another hash or another version is ignored.
+- **Erasure** deletes an organization's snapshots in the same transaction as its events.
+
+**Why.** An activation costs about 2.5 ms plus a few microseconds per event (see [Performance](#performance)); with
+snapshots, it reads at most about `every` events. A failed snapshot costs a replay, never a command, so the snapshot
+write is never in the append's path, and a read never fails for a snapshot it could do without. A misconfigured
+snapshot store, though, stops the silo at startup: a silo that quietly runs without its snapshots is slow where
+nobody looks. See [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md).
+
 ## Startup validation and health
 
 A silo checks its journal before it becomes active, as a silo lifecycle participant
@@ -338,9 +381,13 @@ A silo checks its journal before it becomes active, as a silo lifecycle particip
    - the role may `SELECT` and `INSERT`;
    - Cairn's schema version, from the view `journals.schema_version`, is at least the one the build needs
      ([ADR 0003](decisions/0003-expose-the-schema-version-to-the-silo-role.md)). A newer schema is fine.
+3. **The snapshot store**, for the grains among them that take snapshots, through its `IJournalSnapshotValidator`:
+   each snapshot table exists, every column can be selected, and the role may `SELECT`, `INSERT`, and `UPDATE`. Such
+   a grain needs a snapshot store and its validator, or the silo stops.
 
 Something missing stops the silo, with a message that names the aggregate type and what's missing. Rights the store
-doesn't need (`UPDATE`, `DELETE`, `TRUNCATE`, owning a table, superuser) follow `EventJournalOptions.PrivilegeCheck`:
+doesn't need (`UPDATE`, `DELETE`, `TRUNCATE`, owning a table, superuser; on a snapshot table, `DELETE`, `TRUNCATE`,
+or owning it) follow `EventJournalOptions.PrivilegeCheck`:
 `Warn` (the default), `Fail`, or `Off`. A catalog row that no grain in the build uses is a warning. A database that
 can't be reached is tried again with backoff, within `StartupRetryTimeout`; every other failure stops the start at
 once.
@@ -394,16 +441,16 @@ journal, and under `LogStorage`, where Orleans keeps the whole log in grain stor
 **Why.** Grain behaviour can be developed and tested without a database, and the journal stays a storage decision,
 not something grain code knows about.
 
-Under `LogStorage`, what Cairn adds isn't there: upcasters don't run, the database checks are skipped, nothing is
-reported, and a long log gets slow, since grain storage writes the whole log every time. The README says so for grain
-authors.
+Under `LogStorage`, what Cairn adds isn't there: upcasters don't run, the database checks are skipped, snapshots
+don't apply (`WithSnapshots` is ignored, and `TakeSnapshot()` does nothing), nothing is reported, and a long log gets
+slow, since grain storage writes the whole log every time. The README says so for grain authors.
 
 ## Performance
 
 The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 
 - An activation costs about 2.5 ms, plus a few microseconds per event read: about 10 ms for 1,000 events, and 27 to
-  39 ms for 10,000. So snapshots are worth considering for streams of thousands of events, not below.
+  39 ms for 10,000. So [snapshots](#snapshots) are worth turning on for streams of thousands of events, not below.
 - One append costs about 0.7 ms however small it is, so a command that raises several events in one `Execute`
   costs much less per event than several commands.
 - Upcasting costs a few nanoseconds per step, next to a quarter of a microsecond to deserialize an event.

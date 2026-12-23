@@ -21,7 +21,7 @@ public class OldEventVersionTests(PostgreSqlContainerFixture postgres)
     private const string OlderMajor = "order-0001";
 
     /// <summary>
-    /// Gets every stream the fixtures record, with the placed order's snapshot it activates to, field by field so
+    /// Gets every stream the fixtures record, with the placed order's view it activates to, field by field so
     /// each row stays serializable: an older major (<c>placed.v1</c>, upcast to
     /// <see cref="SalesOrderUpcasters.DefaultCurrency"/>), an older minor (<c>placed.v2.0</c>), and the current version
     /// (<c>placed.v2.1</c>).
@@ -63,9 +63,9 @@ public class OldEventVersionTests(PostgreSqlContainerFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var silo = await SeededSiloAsync("activate", aggregateId, cancellationToken);
 
-        var snapshot = await silo.Order($"org-01/{aggregateId}").GetSnapshot(cancellationToken);
+        var view = await silo.Order($"org-01/{aggregateId}").GetView(cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(version, true, amount, currency, quantity), snapshot);
+        Assert.Equal(new SalesOrderView(version, true, amount, currency, quantity), view);
     }
 
     /// <summary>
@@ -135,9 +135,9 @@ public class OldEventVersionTests(PostgreSqlContainerFixture postgres)
         await order.AddLine("sku-9", 4, cancellationToken);
 
         await order.Deactivate(cancellationToken);
-        var snapshot = await order.GetSnapshot(cancellationToken);
+        var view = await order.GetView(cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(3, true, 120.50m, SalesOrderUpcasters.DefaultCurrency, 7), snapshot);
+        Assert.Equal(new SalesOrderView(3, true, 120.50m, SalesOrderUpcasters.DefaultCurrency, 7), view);
     }
 
     private static IEnumerable<EventFixture> Fixtures(string aggregateId) =>

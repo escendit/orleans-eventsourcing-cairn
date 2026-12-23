@@ -16,19 +16,21 @@ using Npgsql;
 public static class PostgreSqlJournalServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the PostgreSQL journal store as the <see cref="IJournalStore"/>, and its checks as the
-    /// <see cref="IJournalValidator"/>, both singletons.
+    /// Registers the PostgreSQL journal store as the <see cref="IJournalStore"/> and the
+    /// <see cref="IJournalSnapshotStore"/>, one singleton for both, and its checks as the
+    /// <see cref="IJournalValidator"/> and the <see cref="IJournalSnapshotValidator"/>, one singleton for both.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The store takes the <see cref="NpgsqlDataSource"/> registered under
     /// <see cref="PostgreSqlJournalOptions.DataSourceKey"/>, or the unkeyed one. Register it yourself, with the
     /// connection string and credentials of the role the silo runs as. That role needs <c>SELECT</c> and
-    /// <c>INSERT</c> on the journal tables, which <c>Create.JournalTable</c> grants, and nothing more.
+    /// <c>INSERT</c> on the journal tables, and <c>SELECT</c>, <c>INSERT</c>, and <c>UPDATE</c> on the snapshot
+    /// tables, which <c>Create.JournalTable</c> grants, and nothing more.
     /// </para>
     /// <para>
     /// The validator connects through the same data source, so it checks the rights of the same role. It only reads:
-    /// the schema version, the catalog, and each journal table's rights and columns.
+    /// the schema version, the catalog, and each journal table's and snapshot table's rights and columns.
     /// </para>
     /// <para>
     /// The options are validated when the host starts.
@@ -52,12 +54,22 @@ public static class PostgreSqlJournalServiceCollectionExtensions
         options.ValidateOnStart();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<PostgreSqlJournalOptions>, PostgreSqlJournalOptionsValidator>());
-        services.TryAddSingleton<IJournalStore>(provider => new PostgreSqlJournalStore(GetDataSource(
+
+        // One store for both interfaces: snapshots are read and written on the journal's own data source, so a
+        // snapshot is only ever checked against the events it was taken from.
+        services.TryAddSingleton(provider => new PostgreSqlJournalStore(GetDataSource(
             provider,
             provider.GetRequiredService<IOptions<PostgreSqlJournalOptions>>().Value.DataSourceKey)));
-        services.TryAddSingleton<IJournalValidator>(provider => new PostgreSqlJournalValidator(GetDataSource(
+        services.TryAddSingleton<IJournalStore>(provider => provider.GetRequiredService<PostgreSqlJournalStore>());
+        services.TryAddSingleton<IJournalSnapshotStore>(
+            provider => provider.GetRequiredService<PostgreSqlJournalStore>());
+        services.TryAddSingleton(provider => new PostgreSqlJournalValidator(GetDataSource(
             provider,
             provider.GetRequiredService<IOptions<PostgreSqlJournalOptions>>().Value.DataSourceKey)));
+        services.TryAddSingleton<IJournalValidator>(
+            provider => provider.GetRequiredService<PostgreSqlJournalValidator>());
+        services.TryAddSingleton<IJournalSnapshotValidator>(
+            provider => provider.GetRequiredService<PostgreSqlJournalValidator>());
 
         return services;
     }

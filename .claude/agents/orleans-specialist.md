@@ -57,7 +57,8 @@ These rules win over the `orleans` skill and its references. They summarise
 - `Apply` and upcasters are pure. Upcasters are one step (`v<N>` → `v<N+1>`), run after the read and before `Apply`,
   and never change once released. Stored events are never rewritten.
 - `data` is stored exactly as given, in a `json` column, and never interpreted by Cairn.
-- Orleans streams, the outbox, and snapshots aren't part of Cairn v1. Don't add them.
+- Orleans streams and the outbox aren't part of Cairn yet. Don't add them. Snapshots follow ADR 0004 and
+  `docs/agents/orleans.md` → Snapshots: a cache of the confirmed state, never upcast, and strict about configuration.
 
 ### Runtime rules
 

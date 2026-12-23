@@ -17,4 +17,10 @@ public enum JournalProvider
     /// <c>LogStorage</c>: Orleans keeps the aggregate's log in grain storage, in memory here.
     /// </summary>
     LogStorage,
+
+    /// <summary>
+    /// <c>CustomStorage</c> with snapshots on: the aggregate reads its snapshot and the events after it, and takes
+    /// snapshots every few events.
+    /// </summary>
+    CustomStorageWithSnapshots,
 }

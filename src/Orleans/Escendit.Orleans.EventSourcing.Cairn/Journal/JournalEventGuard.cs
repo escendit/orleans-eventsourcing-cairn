@@ -110,6 +110,23 @@ internal static class JournalEventGuard
     }
 
     /// <summary>
+    /// Checks a snapshot write: the stream, and a snapshot at a version and of a state version from 1, with a state
+    /// hash of text without white space, and some data.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="snapshot">The snapshot.</param>
+    /// <exception cref="ArgumentException">An argument is invalid.</exception>
+    public static void CheckSnapshot(JournalStreamId stream, JournalSnapshot snapshot)
+    {
+        CheckStream(stream);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (FindSnapshotProblem(snapshot) is { } problem)
+        {
+            throw new ArgumentException($"The snapshot {problem}.", nameof(snapshot));
+        }
+    }
+
+    /// <summary>
     /// Finds what makes a key part (an organization or an aggregate id) unstorable: a lone surrogate, a NUL, more than
     /// <see cref="MaxKeyPartBytes"/> bytes in UTF-8, or, unless allowed, a <c>/</c>.
     /// </summary>
@@ -226,4 +243,29 @@ internal static class JournalEventGuard
     // different, so it's rejected rather than silently changed.
     private static bool IsStorable(DateTimeOffset value) =>
         value.Offset == TimeSpan.Zero && value.Ticks % TimeSpan.TicksPerMicrosecond == 0;
+
+    private static string? FindSnapshotProblem(JournalSnapshot snapshot)
+    {
+        if (snapshot.Version < 1)
+        {
+            return $"is at version {snapshot.Version}, not from 1";
+        }
+
+        if (snapshot.StateVersion < 1)
+        {
+            return $"has the state version {snapshot.StateVersion}, not from 1";
+        }
+
+        if (string.IsNullOrEmpty(snapshot.StateHash))
+        {
+            return "has no state hash";
+        }
+
+        if (FindTextAttributeProblem(snapshot.StateHash, TextRule.NoWhiteSpace) is { } hashProblem)
+        {
+            return $"has a state hash that {hashProblem}";
+        }
+
+        return snapshot.Data.IsEmpty ? "has no data" : null;
+    }
 }

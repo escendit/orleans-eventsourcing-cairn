@@ -27,6 +27,11 @@ public sealed class AggregateSilo : IAsyncDisposable
     public const string Source = "/sales/order-service";
 
     /// <summary>
+    /// How many events between snapshots, unless a test sets another: few, so a short scenario takes several.
+    /// </summary>
+    public const int SnapshotEvery = 2;
+
+    /// <summary>
     /// The silo's clock: off UTC, and a tenth of a microsecond past a whole one.
     /// </summary>
     public static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.FromHours(2))
@@ -77,6 +82,15 @@ public sealed class AggregateSilo : IAsyncDisposable
         ?? throw new InvalidOperationException("Only a CustomStorage silo has a journal.");
 
     /// <summary>
+    /// Gets the silo's snapshot store, which signals every snapshot write, so a test waits for a background write.
+    /// </summary>
+    /// <value>The snapshot store.</value>
+    /// <exception cref="InvalidOperationException">The silo takes no snapshots.</exception>
+    public SignallingSnapshotStore Snapshots =>
+        Cluster.GetSiloServiceProvider().GetService<IJournalSnapshotStore>() as SignallingSnapshotStore
+        ?? throw new InvalidOperationException("Only a CustomStorage silo with snapshots has a snapshot store.");
+
+    /// <summary>
     /// Starts a silo.
     /// </summary>
     /// <param name="postgres">The PostgreSQL server.</param>
@@ -84,16 +98,35 @@ public sealed class AggregateSilo : IAsyncDisposable
     /// <param name="database">The name of the silo's journal database, unique to the test.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The silo, started.</returns>
+    public static Task<AggregateSilo> StartAsync(
+        PostgreSqlContainerFixture postgres,
+        JournalProvider provider,
+        string database,
+        CancellationToken cancellationToken) =>
+        StartAsync(postgres, provider, database, SnapshotEvery, cancellationToken);
+
+    /// <summary>
+    /// Starts a silo with the <c>sales.order</c> aggregate under a provider, taking snapshots every given number of
+    /// events when the provider is <see cref="JournalProvider.CustomStorageWithSnapshots"/>.
+    /// </summary>
+    /// <param name="postgres">The PostgreSQL server.</param>
+    /// <param name="provider">The log-consistency provider.</param>
+    /// <param name="database">The database name, unique to the test.</param>
+    /// <param name="every">How many events between snapshots.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The silo.</returns>
     public static async Task<AggregateSilo> StartAsync(
         PostgreSqlContainerFixture postgres,
         JournalProvider provider,
         string database,
+        int every,
         CancellationToken cancellationToken)
     {
         JournalDatabase? journal = null;
         NpgsqlDataSource? siloDataSource = null;
         ServiceProvider? services = null;
-        if (provider == JournalProvider.CustomStorage)
+        var snapshots = provider == JournalProvider.CustomStorageWithSnapshots;
+        if (provider != JournalProvider.LogStorage)
         {
             journal = await JournalStoreDatabase.MigrateAsync(postgres, database, cancellationToken);
             siloDataSource = JournalStoreDatabase.CreateSiloRoleDataSource(journal);
@@ -101,25 +134,7 @@ public sealed class AggregateSilo : IAsyncDisposable
         }
 
         var builder = new InProcessTestClusterBuilder(1);
-        builder.ConfigureSilo((_, silo) =>
-        {
-            if (siloDataSource is null)
-            {
-                silo.AddLogStorageBasedLogConsistencyProvider(SalesOrderGrain.ProviderName);
-                silo.AddMemoryGrainStorageAsDefault();
-            }
-            else
-            {
-                silo.AddCustomStorageBasedLogConsistencyProvider(SalesOrderGrain.ProviderName);
-                silo.Services.AddSingleton(siloDataSource).AddCairnPostgreSqlJournal();
-            }
-
-            silo.Services
-                .AddSingleton<TimeProvider>(new FixedTimeProvider(Now))
-                .AddSingleton<IJournalEventIdGenerator>(new SequentialJournalEventIdGenerator())
-                .AddJournalAggregate<SalesOrderGrain>(SalesOrderRegistration.Configure);
-            silo.AddEventJournal(options => options.Source = Source);
-        });
+        builder.ConfigureSilo((_, silo) => ConfigureSilo(silo, siloDataSource, snapshots, every));
         var cluster = builder.Build();
         await cluster.DeployAsync(cancellationToken);
         return new AggregateSilo(cluster, journal, siloDataSource, services);
@@ -175,5 +190,34 @@ public sealed class AggregateSilo : IAsyncDisposable
         {
             await _database.DisposeAsync();
         }
+    }
+
+    private static void ConfigureSilo(ISiloBuilder silo, NpgsqlDataSource? siloDataSource, bool snapshots, int every)
+    {
+        if (siloDataSource is null)
+        {
+            silo.AddLogStorageBasedLogConsistencyProvider(SalesOrderGrain.ProviderName);
+            silo.AddMemoryGrainStorageAsDefault();
+        }
+        else
+        {
+            silo.AddCustomStorageBasedLogConsistencyProvider(SalesOrderGrain.ProviderName);
+            if (snapshots)
+            {
+                // Registered first, so AddCairnPostgreSqlJournal keeps it: the PostgreSQL store, signalling.
+                silo.Services.AddSingleton<IJournalSnapshotStore>(provider => new SignallingSnapshotStore(
+                    (IJournalSnapshotStore)provider.GetRequiredService<IJournalStore>()));
+            }
+
+            silo.Services.AddSingleton(siloDataSource).AddCairnPostgreSqlJournal();
+        }
+
+        silo.Services
+            .AddSingleton<TimeProvider>(new FixedTimeProvider(Now))
+            .AddSingleton<IJournalEventIdGenerator>(new SequentialJournalEventIdGenerator())
+            .AddJournalAggregate<SalesOrderGrain>(snapshots
+                ? aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, every)
+                : SalesOrderRegistration.Configure);
+        silo.AddEventJournal(options => options.Source = Source);
     }
 }

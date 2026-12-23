@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events;
 
 using Escendit.Orleans.EventSourcing.Cairn.Events;
+using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
@@ -54,5 +55,34 @@ public class JournalAggregateCatalogTests
         var exception = Assert.Throws<InvalidOperationException>(() => catalog.GetRegistry(typeof(WidgetGrain)));
 
         Assert.Contains(typeof(WidgetGrain).FullName!, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A grain without snapshots has no snapshot settings.
+    /// </summary>
+    [Fact]
+    public void GivenAGrainWithoutSnapshotsWhenGettingItsSnapshotsThenThereAreNone()
+    {
+        var catalog = JournalAggregateCatalog.Create([SalesOrderRegistrations.Build()]);
+
+        Assert.Null(catalog.GetSnapshots(typeof(SalesOrderGrain)));
+    }
+
+    /// <summary>
+    /// A grain with snapshots gets its settings, with the hash of its state's contract computed when the catalog is
+    /// built.
+    /// </summary>
+    [Fact]
+    public void GivenAGrainWithSnapshotsWhenGettingItsSnapshotsThenTheyHoldTheStateHash()
+    {
+        var catalog = JournalAggregateCatalog.Create(
+            [SalesOrderRegistrations.Build(aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, 5, 3))]);
+
+        var snapshots = catalog.GetSnapshots(typeof(SalesOrderGrain));
+
+        Assert.NotNull(snapshots);
+        Assert.Equal(
+            (3, 5, StateContractHash.Compute(SalesOrderJson.Default.SalesOrderState)),
+            (snapshots.StateVersion, snapshots.Every, snapshots.StateHash));
     }
 }

@@ -6,6 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Reflection;
+using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -210,6 +211,56 @@ internal sealed partial class JournalTelemetry
     public void ConflictsExhausted(string aggregateType, int attempts) =>
         LogConflictsExhausted(_logger, aggregateType, attempts);
 
+    /// <summary>
+    /// Reports a snapshot that couldn't be read, so the aggregate is read from its first event.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    /// <param name="exception">The error, whose message isn't logged: it may name the organization or the aggregate.</param>
+    public void SnapshotReadFailed(string aggregateType, Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        LogSnapshotReadFailed(_logger, aggregateType, exception.GetType().FullName);
+    }
+
+    /// <summary>
+    /// Reports a snapshot whose data isn't a state of the build, so the aggregate is read from its first event.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    /// <param name="exception">The error, if there was one; its message isn't logged.</param>
+    public void SnapshotUnreadable(string aggregateType, Exception? exception) =>
+        LogSnapshotUnreadable(_logger, aggregateType, exception?.GetType().FullName ?? "null");
+
+    /// <summary>
+    /// Reports a snapshot that's of another state, or at an event that isn't stored, so it's ignored.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    /// <param name="status">Why it's ignored.</param>
+    public void SnapshotIgnored(string aggregateType, JournalSnapshotStatus status) =>
+        LogSnapshotIgnored(_logger, aggregateType, status);
+
+    /// <summary>
+    /// Reports a snapshot that couldn't be written. The command or read it followed isn't affected.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    /// <param name="exception">The error, whose message isn't logged.</param>
+    public void SnapshotWriteFailed(string aggregateType, Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        LogSnapshotWriteFailed(_logger, aggregateType, exception.GetType().FullName);
+    }
+
+    /// <summary>
+    /// Reports a background snapshot write that was dropped because the queue was full or stopped.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    public void SnapshotWriteDropped(string aggregateType) => LogSnapshotWriteDropped(_logger, aggregateType);
+
+    /// <summary>
+    /// Reports the background snapshot writes dropped when the silo stopped before they ran.
+    /// </summary>
+    /// <param name="count">The number of writes dropped.</param>
+    public void SnapshotsDroppedAtShutdown(int count) => LogSnapshotsDroppedAtShutdown(_logger, count);
+
     private static string? GetVersion() =>
         typeof(JournalTelemetry).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
@@ -242,6 +293,46 @@ internal sealed partial class JournalTelemetry
         Level = LogLevel.Warning,
         Message = "A command on a '{AggregateType}' aggregate lost a conflict on each of its {Attempts} attempt(s).")]
     private static partial void LogConflictsExhausted(ILogger logger, string aggregateType, int attempts);
+
+    [LoggerMessage(
+        EventId = 105,
+        Level = LogLevel.Warning,
+        Message = "The snapshot of a '{AggregateType}' aggregate couldn't be read ({ErrorType}), so it's read from its "
+            + "first event.")]
+    private static partial void LogSnapshotReadFailed(ILogger logger, string aggregateType, string? errorType);
+
+    [LoggerMessage(
+        EventId = 106,
+        Level = LogLevel.Warning,
+        Message = "The snapshot of a '{AggregateType}' aggregate isn't a state of this build ({ErrorType}), so it's read "
+            + "from its first event.")]
+    private static partial void LogSnapshotUnreadable(ILogger logger, string aggregateType, string errorType);
+
+    [LoggerMessage(
+        EventId = 107,
+        Level = LogLevel.Debug,
+        Message = "The snapshot of a '{AggregateType}' aggregate is ignored ({Status}), so it's read from its first event.")]
+    private static partial void LogSnapshotIgnored(ILogger logger, string aggregateType, JournalSnapshotStatus status);
+
+    [LoggerMessage(
+        EventId = 108,
+        Level = LogLevel.Warning,
+        Message = "A snapshot of a '{AggregateType}' aggregate couldn't be written ({ErrorType}). Its events are stored; "
+            + "the next read or command tries again.")]
+    private static partial void LogSnapshotWriteFailed(ILogger logger, string aggregateType, string? errorType);
+
+    [LoggerMessage(
+        EventId = 109,
+        Level = LogLevel.Warning,
+        Message = "A snapshot write of a '{AggregateType}' aggregate was dropped: the queue of background writes is full "
+            + "or stopped. The aggregate's next read queues it again.")]
+    private static partial void LogSnapshotWriteDropped(ILogger logger, string aggregateType);
+
+    [LoggerMessage(
+        EventId = 110,
+        Level = LogLevel.Warning,
+        Message = "The silo stopped before {Count} background snapshot write(s) ran; they were dropped.")]
+    private static partial void LogSnapshotsDroppedAtShutdown(ILogger logger, int count);
 
     private void Fail(JournalOperation operation, Exception exception, Histogram<double> duration)
     {

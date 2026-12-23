@@ -6,7 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 /// <summary>
 /// One script of commands on a new <c>sales.order</c>, the same under every log-consistency provider: both of the
 /// order's rules, accepted commands, and two deactivations, each followed by a replay. Each step records its outcome
-/// and the snapshot after it.
+/// and the view after it.
 /// </summary>
 public static class SalesOrderScenario
 {
@@ -50,10 +50,10 @@ public static class SalesOrderScenario
                 call,
                 rejection is null ? SalesOrderStepOutcome.Accepted : SalesOrderStepOutcome.Rejected,
                 rejection,
-                await order.GetSnapshot(cancellationToken)));
+                await order.GetView(cancellationToken)));
         }
 
-        await Step("GetSnapshot()", () => Task.CompletedTask);
+        await Step("GetView()", () => Task.CompletedTask);
         await Step("AddLine(sku-1, 1)", () => order.AddLine("sku-1", 1, cancellationToken));
         await Step("Place(80.00, CHF)", () => order.Place(80.00m, "CHF", cancellationToken));
         await Step("Place(90.00, EUR)", () => order.Place(90.00m, "EUR", cancellationToken));

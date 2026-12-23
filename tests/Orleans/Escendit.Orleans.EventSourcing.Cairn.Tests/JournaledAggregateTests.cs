@@ -42,7 +42,7 @@ public class JournaledAggregateTests
 
         await order.AddLine("sku-1", 2, cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(3, true, 80.00m, "CHF", 4), await order.GetSnapshot(cancellationToken));
+        Assert.Equal(new SalesOrderView(3, true, 80.00m, "CHF", 4), await order.GetView(cancellationToken));
         var reads = capture.Of("cairn.journal.read.events");
         Assert.True(reads.Count >= 2, $"Expected the activation's read and a reload, but got {reads.Count} read(s).");
         Assert.Equal((0d, "activation"), (reads[0].Value, reads[0].Tags["cairn.read.reason"]));
@@ -72,7 +72,7 @@ public class JournaledAggregateTests
 
         await order.Place(80.00m, "CHF", cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(1, true, 80.00m, "CHF", 0), await order.GetSnapshot(cancellationToken));
+        Assert.Equal(new SalesOrderView(1, true, 80.00m, "CHF", 0), await order.GetView(cancellationToken));
         var reads = capture.Of("cairn.journal.read.duration");
         Assert.Equal(2, reads.Count);
         Assert.All(reads, read => Assert.Equal("activation", read.Tags["cairn.read.reason"]));

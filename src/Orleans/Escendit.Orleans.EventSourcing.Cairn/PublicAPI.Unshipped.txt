@@ -172,3 +172,58 @@ static readonly Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.Default
 Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry
 const Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry.ActivitySourceName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
 const Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry.MeterName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.DefaultSnapshotEvery = 1000 -> int
+Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.WithSnapshots<TState>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TState!>! typeInfo, int stateVersion, int every = 1000) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotStore
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotStore.ReadAfterAsync(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId stream, int version, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent!>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotStore.ReadSnapshotAsync(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId stream, int stateVersion, string! stateHash, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead!>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotStore.WriteSnapshotAsync(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId stream, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot! snapshot, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.Data.get -> System.ReadOnlyMemory<byte>
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.Data.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.Deconstruct(out int Version, out int StateVersion, out string! StateHash, out System.ReadOnlyMemory<byte> Data) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.Equals(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.JournalSnapshot(int Version, int StateVersion, string! StateHash, System.ReadOnlyMemory<byte> Data) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.Deconstruct(out Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus Status, out Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot? Snapshot) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.Equals(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.JournalSnapshotRead(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus Status, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot? Snapshot) -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.Snapshot.get -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot?
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.Snapshot.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.Status.get -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.Status.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.StateHash.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.StateHash.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.StateVersion.get -> int
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.StateVersion.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus.EventMismatch = 3 -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus.Missing = 1 -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus.StateMismatch = 2 -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus.Usable = 0 -> Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotStatus
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.Version.get -> int
+Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.Version.init -> void
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.ToString() -> string!
+override Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.ToString() -> string!
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshot? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.operator !=(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead? right) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotValidator
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotValidator.ValidateSnapshotsAsync(System.Collections.Generic.IReadOnlyList<string!>! aggregateTypes, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding!>!>!
+const Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultSnapshotQueueCapacity = 1024 -> int
+const Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultSnapshotWriters = 2 -> int
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotDrainTimeout.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotDrainTimeout.set -> void
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotQueueCapacity.get -> int
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotQueueCapacity.set -> void
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotWriters.get -> int
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotWriters.set -> void
+static readonly Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultSnapshotDrainTimeout -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.TakeSnapshot() -> System.Threading.Tasks.Task!

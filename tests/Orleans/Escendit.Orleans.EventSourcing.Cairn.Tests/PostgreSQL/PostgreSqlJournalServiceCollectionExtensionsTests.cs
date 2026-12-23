@@ -97,6 +97,25 @@ public class PostgreSqlJournalServiceCollectionExtensionsTests
 
         Assert.Same(keyed, validator.DataSource);
         Assert.Same(validator, provider.GetRequiredService<IJournalValidator>());
+        Assert.Same(validator, provider.GetRequiredService<IJournalSnapshotValidator>());
+    }
+
+    /// <summary>
+    /// The journal store is also the snapshot store: one instance, on one data source, for both.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRegisteredStoreWhenResolvingTheSnapshotStoreThenItIsTheSameInstance()
+    {
+        await using var dataSource = NpgsqlDataSource.Create(ConnectionString);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(dataSource)
+            .AddCairnPostgreSqlJournal()
+            .BuildServiceProvider();
+
+        var store = Assert.IsType<PostgreSqlJournalStore>(provider.GetRequiredService<IJournalStore>());
+
+        Assert.Same(store, provider.GetRequiredService<IJournalSnapshotStore>());
     }
 
     /// <summary>

@@ -41,7 +41,7 @@ public class JournalTelemetryTests(PostgreSqlContainerFixture postgres)
         await order.Place(80.00m, "CHF", cancellationToken);
         await order.AddLine("sku-1", 2, cancellationToken);
         await order.Deactivate(cancellationToken);
-        await order.GetSnapshot(cancellationToken);
+        await order.GetView(cancellationToken);
 
         Assert.Equal(
             [(0d, "activation"), (2d, "activation")],
@@ -174,7 +174,7 @@ public class JournalTelemetryTests(PostgreSqlContainerFixture postgres)
         await order.Place(80.00m, "CHF", cancellationToken);
         await order.AddLine("sku-1", 2, cancellationToken);
 
-        Assert.Equal(new SalesOrderSnapshot(2, true, 80.00m, "CHF", 2), await order.GetSnapshot(cancellationToken));
+        Assert.Equal(new SalesOrderView(2, true, 80.00m, "CHF", 2), await order.GetView(cancellationToken));
         Assert.Empty(metrics.Measurements);
     }
 

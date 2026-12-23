@@ -14,8 +14,8 @@ using global::Orleans;
 /// <param name="Currency">The currency.</param>
 /// <param name="Quantity">The total quantity of the lines.</param>
 [GenerateSerializer]
-[Alias("cairn.testing.sales.order-snapshot")]
-public sealed record SalesOrderSnapshot(
+[Alias("cairn.testing.sales.order-view")]
+public sealed record SalesOrderView(
     [property: Id(0)] int Version,
     [property: Id(1)] bool Placed,
     [property: Id(2)] decimal Amount,
