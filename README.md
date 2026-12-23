@@ -235,6 +235,9 @@ Set with `silo.AddEventJournal(options => ...)`, and validated when the silo sta
 | `MaxExecuteAttempts` | `3` | The most times a command runs: once, and again after each conflict it loses. From 1. |
 | `PrivilegeCheck` | `Warn` | What the silo does when its journal role has more rights than it needs: `Off`, `Warn`, or `Fail`. |
 | `StartupRetryTimeout` | 1 minute | How long the silo keeps trying to reach an unavailable journal when it starts. Zero tries once. |
+| `SnapshotQueueCapacity` | `1024` | How many background snapshot writes the silo's queue holds. When it's full, a write is dropped and logged. From 1. See [Snapshots](#snapshots). |
+| `SnapshotWriters` | `2` | How many writers drain that queue, one write at a time each. From 1. |
+| `SnapshotDrainTimeout` | 5 seconds | How long the silo waits for the queued snapshot writes when it stops; what's left is dropped. Zero or more. |
 
 `AddEventJournal` also registers `TimeProvider.System` and the UUIDv7 `IJournalEventIdGenerator`, unless you
 registered your own, the startup checks, the health check, and the telemetry.
@@ -314,8 +317,15 @@ one `AddCairnPostgreSqlJournal()` registers. It only reads.
   and so on up to 30, within `EventJournalOptions.StartupRetryTimeout`. Other errors, such as a failed login, stop
   the silo at once.
 
+For each grain under `CustomStorage` that takes [snapshots](#snapshots), it also checks the snapshot store through
+its `IJournalSnapshotValidator`, the same way: the snapshot table `snapshots.<table>` must exist, the role must have
+`SELECT`, `INSERT`, and `UPDATE` on it and be able to read every column, or the silo stops. `DELETE`, `TRUNCATE`, or
+owning the table are excess rights, and follow `PrivilegeCheck`.
+
 Under `CustomStorage`, a journal store must be registered, or the silo stops. A store without a validator is used
-unchecked, with a warning.
+unchecked, with a warning. A grain that takes snapshots needs an `IJournalSnapshotStore` and an
+`IJournalSnapshotValidator` too, such as the ones `AddCairnPostgreSqlJournal()` registers, or the silo stops: it never
+runs without its snapshots.
 
 The outcome is the health check `cairn-journal`, tagged `startup` and `ready`: unhealthy until the checks have
 passed, degraded when they passed with warnings, and healthy otherwise. It reports what the silo found when it
@@ -485,6 +495,54 @@ Under `LogStorage`, Orleans keeps the whole log in grain storage, and never call
   the log grows.
 - **The events must be readable by the grain storage's serializer**, which is JSON by default.
 - **Nothing is reported** through Cairn's telemetry.
+- **Snapshots don't apply.** `WithSnapshots` is accepted and ignored, and `TakeSnapshot()` does nothing, so the
+  grain's code and registration don't change between providers.
+
+### Snapshots
+
+Every activation reads its aggregate's events. For a long stream, turn snapshots on: the activation then reads the
+latest snapshot of the state, and only the events after it. A snapshot is a cache, never the source of truth:
+deleting every snapshot only makes activations slower.
+
+```csharp
+silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
+    .WithEvent(OrderJson.Default.OrderPlaced, "com.example.sales.order.placed.v2", "https://example.com/schemas/sales/order/placed/v2.1.json")
+    .WithSnapshots(OrderJson.Default.OrderState, stateVersion: 1));
+```
+
+- **When one is taken.** When the activation is at least `every` events past its last snapshot (1,000 by default;
+  `.WithSnapshots(..., every: 500)` sets another): after a command, before the call returns, and after a read that
+  replayed that many, in the background, so the read doesn't wait. A grain can also take one on request, such as after
+  a command that closes the aggregate, with `await TakeSnapshot();`. A snapshot is of the confirmed state, and a
+  failed write is logged, never the command's failure.
+- **When one is ignored.** A snapshot is read only if it was written with the same `stateVersion`, the same JSON
+  contract of the state, and at an event that's still stored. Otherwise, or if its data can't be read, or the read
+  fails, the stream is read from its first event, and the activation writes a new snapshot in the background.
+  Snapshots are never upcast.
+- **`TState` must round-trip through its JSON**: applying the same events to a state, and to its deserialized copy,
+  gives the same state. Write it with `[JsonPropertyName]` on every property, as for events, and test it:
+
+  ```csharp
+  var state = new OrderState();
+  foreach (var @event in events) state.Apply(@event);
+  var copy = JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(state, OrderJson.Default.OrderState), OrderJson.Default.OrderState)!;
+  copy.Apply(next);
+  state.Apply(next);
+  Assert.Equivalent(state, copy);
+  ```
+
+- **Raise `stateVersion`** when what `Apply` makes of an event changes, such as after a bug fix, or when a custom
+  `JsonConverter` in the state writes different JSON. A change to the state's JSON shape (a property renamed, added,
+  removed, or retyped) is noticed without it, from a hash of the state's JSON contract. Forgetting to raise it gives a
+  wrong state, silently, until the stream's next full replay.
+- **After a release that changes `TState`**, every snapshot of the aggregate type is ignored at once: each stream's
+  first activation replays all its events, as without snapshots, and queues a new snapshot. The queue is bounded
+  (`SnapshotQueueCapacity`), so the database sees a steady trickle; a write it drops is queued again by the stream's
+  next read. Expect slower activations until each stream has been read once.
+- **Under `LogStorage`**, snapshots don't apply (see [What differs under `LogStorage`](#what-differs-under-logstorage)).
+
+The silo's role needs `SELECT`, `INSERT`, and `UPDATE` on the snapshot tables, which `Create.JournalTable(type, role)`
+grants (see [Database roles](#database-roles)), and the startup checks make sure of it.
 
 ### Moving from a plain `JournaledGrain`
 
@@ -570,9 +628,10 @@ The journal stores the bytes your `JsonTypeInfo` writes, exactly, in a `json` co
 
 ## Erasing an organization
 
-Cairn can delete every event of one organization, from every journal table, in one transaction. When to do it is the
-application's decision. The eraser deletes, which the silo's role can't, so give it a data source of its own, for a
-role with `DELETE` (see [Database roles](#database-roles)):
+Cairn can delete every event of one organization, from every journal table, with its snapshots, in one transaction.
+The number it returns is the number of events. When to do it is the application's decision. The eraser deletes, which
+the silo's role can't, so give it a data source of its own, for a role with `DELETE` (see
+[Database roles](#database-roles)):
 
 ```csharp
 services.AddKeyedSingleton("journal_eraser", NpgsqlDataSource.Create(eraserConnectionString));
@@ -595,10 +654,9 @@ after the erasure started isn't deleted.
 - **Event types:** a `type` ends in `.v<major>`, with a major from 1 and no leading zero. A `dataschema` is an absolute
   URI. Neither holds white space.
 - **Versions:** an aggregate's version is an `int`, as in Orleans: at most 2,147,483,647 events per aggregate.
-- **No snapshots.** Every activation reads its aggregate's whole stream. On the
+- **Snapshots are opt-in.** Without them, every activation reads its aggregate's whole stream. On the
   [benchmark machine](docs/benchmarks.md), that's about 2.5 ms plus a few microseconds per event: 10 ms for 1,000
-  events, 27 to 39 ms for 10,000. Keep streams short, such as by closing an aggregate and starting a new one, if
-  activation time matters.
+  events, 27 to 39 ms for 10,000. Turn on [snapshots](#snapshots) for an aggregate type whose streams get long.
 - **No outbox or relay**, and no way to read the journal across aggregates: `position` is never exposed. A relay may
   come later as its own package.
 - **PostgreSQL only.**

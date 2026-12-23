@@ -67,8 +67,9 @@ So:
   mapped to two CLR types, no aggregate type used by two grains) stop the silo on failure. Don't turn one into a
   warning.
 - Then, for the grains under `CustomStorage` only, `JournalStartupValidator` checks the journal through the store's
-  `IJournalValidator`, which only reads and only reports. Something missing (a table, catalog row, column, right, or a
-  schema too old) stops the silo, and never becomes a warning. Excess rights follow
+  `IJournalValidator`, which only reads and only reports, and, for the grains that take snapshots, the snapshot store
+  through its `IJournalSnapshotValidator`. Something missing (a table, catalog row, column, right, a schema too old,
+  or a snapshot store or its validator) stops the silo, and never becomes a warning. Excess rights follow
   `EventJournalOptions.PrivilegeCheck`; an aggregate type in the journal that the build doesn't register is a
   warning. An unavailable journal is retried on the injected `TimeProvider`, within `StartupRetryTimeout`. The
   outcome is the health check `cairn-journal` (see
@@ -92,6 +93,27 @@ Cairn stores `data` exactly as given and never interprets it.
   [JSON for stored events](../../README.md#json-for-stored-events) describes, and as `tests/Orleans/Shared/Sales`
   does: explicit `[JsonPropertyName]` on every property, enums as strings, `WhenWritingNull`, and required parameters
   and nullable annotations respected. Cairn documents these rules but doesn't enforce them.
+
+## Snapshots
+
+Snapshots follow [ADR 0004](../decisions/0004-store-snapshots-as-a-cache-of-state.md). A snapshot is a cache of the
+state, never the source of truth.
+
+- They're opt-in per aggregate type, with `WithSnapshots`. Without it, nothing of this runs.
+- A snapshot is the **confirmed** state at the **confirmed** version: Orleans' `State` and `Version`, never
+  `TentativeState`, which in a reentrant grain can hold another call's events that aren't stored yet.
+- `ReadStateFromStorage` starts from the stream's snapshot only if its state version, state hash, and event id all
+  match, and reads the events after it. A snapshot is never upcast or repaired.
+- Fall back to a full replay only for a **data or runtime** condition on one stream: no snapshot, a stale one, data
+  that isn't a state, or a failed snapshot read. A **configuration** problem (no snapshot store, no snapshot
+  validator, a missing table, column, or right) stops the silo at startup, and never becomes a fallback.
+- A snapshot write never fails a command or a read, and is never in the append's transaction. After a command it's
+  awaited; after a read it's queued to the silo's `JournalSnapshotWriter`, in the background.
+- The state is serialized on the grain's scheduler, before anything else can change it. The JSON is the copy.
+- `TakeSnapshot()` and every snapshot hook do nothing unless the state was read through `ReadStateFromStorage`, so
+  they do nothing under `LogStorage`, with no check of the provider.
+- Logs and telemetry about snapshots name the aggregate type and the error's type only, never an exception's
+  message, an organization, or an aggregate id.
 
 ## Time and IDs
 
@@ -121,6 +143,11 @@ Cairn's code runs on the Orleans scheduler, inside grain turns.
 - No `ConfigureAwait(false)`, `Task.Run`, `Task.Factory.StartNew`, `Parallel.*`, or blocking calls (`.Result`,
   `.Wait()`, `GetAwaiter().GetResult()`).
 - No static mutable state, and no state shared across activations outside what Orleans provides.
+- **The one exception is `JournalSnapshotWriter`**, the silo's queue of background snapshot writes (ADR 0004). It's a
+  silo singleton and lifecycle participant, and its writers start from the silo lifecycle, at
+  `ServiceLifecycleStage.ApplicationServices`, so they run outside any grain's scheduler, still without `Task.Run`. A
+  grain only queues a write, which never blocks, and reads whether a queued write is done; it never awaits it or runs
+  a continuation on it. Don't add other background work to grains, and don't widen this exception without an ADR.
 
 ## Packages
 

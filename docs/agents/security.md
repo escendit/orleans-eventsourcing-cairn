@@ -87,7 +87,11 @@ in the merge queue, and on pushes to `main`, with no `paths` filter.
   is an error; don't suppress it.
 - **Least privilege.** Cairn never needs more than `SELECT` and `INSERT` on a journal table at runtime, and more than
   `SELECT`, `INSERT`, and `UPDATE` on a snapshot table. Don't add code that needs `UPDATE` on a journal table,
-  `DELETE`, `TRUNCATE`, or DDL, except the organization erasure, which deletes.
+  `DELETE`, `TRUNCATE`, or DDL, except the organization erasure, which deletes. The silo never needs `DELETE` on a
+  snapshot table, and a snapshot write is never in the append's transaction.
+- **Snapshots are an organization's data**, derived from its events: they're erased with them, never logged, and logs
+  and telemetry about snapshots carry the aggregate type only, never an exception's message, which may name the
+  organization or the aggregate.
 - Don't add a dependency, action, image, or tool without pinning it (see [Dependencies](dependencies.md)) and a
   reason in the PR.
 - Add a **Security** section to the PR description for a change to input handling, SQL, secrets, permissions,
