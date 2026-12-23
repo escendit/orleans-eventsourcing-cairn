@@ -295,8 +295,9 @@ Create.RelayAccess("cairn_relay", "sales.order");  // or the listed aggregate ty
 - An aggregate type that isn't catalogued throws, and grants nothing. The role can't be `public`.
 - `Delete.RelayAccess` revokes the same, for `Down()`.
 
-When the relay starts, its strategy checks every table it will read, the columns, the index, the checkpoint table,
-the rights, and the schema version, and the relay doesn't publish anything while one is missing. It names the aggregate type and
+When the relay starts, its strategy checks every table it will read, the columns, the checkpoint table, the rights,
+and the schema version, and the relay doesn't publish anything while one is missing. An index that's missing or
+invalid is a warning, since the relay is only slower without it. Each finding names the aggregate type and
 what's missing, as the silo's checks do. More than it needs, such as `INSERT` on a journal table, is reported like the
 silo's `PrivilegeCheck`.
 
