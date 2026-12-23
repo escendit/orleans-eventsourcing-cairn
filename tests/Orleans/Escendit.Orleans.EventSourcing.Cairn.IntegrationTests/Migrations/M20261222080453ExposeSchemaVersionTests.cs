@@ -13,7 +13,8 @@ using Xunit;
 /// <param name="postgres">The PostgreSQL server.</param>
 public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture postgres)
 {
-    private const long Version = 20261222080453;
+    // The view reports the version of Cairn's latest migration, which is later than this one.
+    private const long LatestVersion = 20261223131742;
 
     private const long PreviousVersion = 20261221120000;
 
@@ -36,7 +37,7 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
 
         database.MigrateCairnUp();
 
-        Assert.Equal(Version, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
+        Assert.Equal(LatestVersion, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
     }
 
     /// <summary>
@@ -53,7 +54,7 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
 
         database.MigrateCairnUp();
 
-        Assert.Equal(Version, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
+        Assert.Equal(LatestVersion, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
     }
 
     /// <summary>
@@ -89,7 +90,7 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
 
         database.MigrateCairnUp();
 
-        Assert.Equal(Version, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
+        Assert.Equal(LatestVersion, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
     }
 
     /// <summary>
@@ -138,7 +139,7 @@ public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture 
             options.VersionTableName = "journal_versions";
         });
 
-        Assert.Equal(Version, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
+        Assert.Equal(LatestVersion, await database.ScalarAsync<long>(ReadVersion, cancellationToken));
         Assert.True(await database.ExistsAsync(
             """
             SELECT 1 FROM pg_catalog.pg_depend AS dependency

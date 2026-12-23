@@ -101,8 +101,9 @@ The example is an order, the aggregate type `sales.order`, in the organization `
 ### 1. Migrate the database
 
 Run Cairn's migrations first, in a FluentMigrator runner of their own: they create the `journals` schema, the catalog
-`journals.aggregates`, the shared sequence `journals.position`, and the view `journals.schema_version`, and keep their
-own version table (`public.cairn_version_info`).
+`journals.aggregates`, the shared sequence `journals.position`, the view `journals.schema_version`, and the
+`snapshots` schema, and keep their own version table (`public.cairn_version_info`). The migration that creates
+`snapshots` fails if a schema of that name already exists: Cairn doesn't share it.
 
 ```csharp
 using var cairn = new ServiceCollection()
@@ -131,7 +132,8 @@ public sealed class M20270115093000CreateSalesOrderJournal : Migration
 }
 ```
 
-`Create.JournalTable("sales.order")` creates `journals.sales_order` and its catalog row. Run the application's runner
+`Create.JournalTable("sales.order")` creates `journals.sales_order`, its catalog row, and its snapshot table
+`snapshots.sales_order`, and `Delete.JournalTable("sales.order")` deletes all three. Run the application's runner
 (`.WithMigrationsIn(typeof(M20270115093000CreateSalesOrderJournal).Assembly)`) after Cairn's.
 
 ### 2. Write the events
@@ -256,7 +258,7 @@ Set with `runner.AddCairnJournal(options => ...)`.
 
 | Option | Default | What it is |
 | --- | --- | --- |
-| `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journals`. |
+| `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journals` or `snapshots`. |
 | `VersionTableName` | `cairn_version_info` | The name of Cairn's version table, apart from the application's. At most 51 bytes. |
 
 Both match `^[a-z][a-z0-9_]*$`.
@@ -284,11 +286,12 @@ Use three roles, never one:
 
 | Role | Rights | Granted by |
 | --- | --- | --- |
-| The migration role | Creates the `journals` schema, its tables, and the grants. | You. |
-| The silo's role | `SELECT` and `INSERT` on its journal tables; `USAGE` on the `journals` schema and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`. |
-| The eraser's role | `DELETE` and `SELECT` on every journal table, `SELECT` on `journals.aggregates`, and `USAGE` on the `journals` schema. Only if you erase organizations. | You. |
+| The migration role | Creates the `journals` and `snapshots` schemas, their tables, and the grants. | You. |
+| The silo's role | `SELECT` and `INSERT` on its journal tables; `SELECT`, `INSERT`, and `UPDATE` on its snapshot tables; `USAGE` on the `journals` and `snapshots` schemas and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`, and Cairn's migration that creates `snapshots`, for the roles of journal tables created before it. |
+| The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table, `SELECT` on `journals.aggregates`, and `USAGE` on the `journals` and `snapshots` schemas. Only if you erase organizations. | You. |
 
-The silo's role can't update or delete events, so the silo can't rewrite the journal. Don't run the silo as the
+The silo's role can't update or delete events, so the silo can't rewrite the journal. It may replace a snapshot, a
+cache of an aggregate's state, but never delete one. Don't run the silo as the
 migration role: the startup checks report the excess rights (see `PrivilegeCheck`).
 
 ## Startup checks and health

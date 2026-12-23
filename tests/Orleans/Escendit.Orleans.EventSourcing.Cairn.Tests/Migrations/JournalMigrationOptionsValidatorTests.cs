@@ -76,12 +76,16 @@ public class JournalMigrationOptionsValidatorTests
     }
 
     /// <summary>
-    /// The version table can't live in the <c>journals</c> schema, which Cairn's first migration creates and drops.
+    /// The version table can't live in the <c>journals</c> schema, which Cairn's first migration creates and drops, or
+    /// in the <c>snapshots</c> schema, which a later one creates, and fails to if it exists.
     /// </summary>
-    [Fact]
-    public void GivenJournalSchemaWhenValidatingThenFails()
+    /// <param name="schemaName">The schema Cairn owns.</param>
+    [Theory]
+    [InlineData("journals")]
+    [InlineData("snapshots")]
+    public void GivenCairnsSchemaWhenValidatingThenFails(string schemaName)
     {
-        var options = new JournalMigrationOptions { VersionTableSchemaName = "journals" };
+        var options = new JournalMigrationOptions { VersionTableSchemaName = schemaName };
 
         var result = new JournalMigrationOptionsValidator().Validate(name: null, options);
 

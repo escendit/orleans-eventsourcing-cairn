@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Validates <see cref="JournalMigrationOptions"/>: both names are simple identifiers, the schema isn't
-/// <c>journals</c>, and the table name leaves room for its unique index, <c>&lt;table&gt;_version_key</c>, within
+/// <c>journals</c> or <c>snapshots</c>, and the table name leaves room for its unique index, <c>&lt;table&gt;_version_key</c>, within
 /// PostgreSQL's 63-byte limit.
 /// </summary>
 internal sealed class JournalMigrationOptionsValidator : IValidateOptions<JournalMigrationOptions>
@@ -25,11 +25,11 @@ internal sealed class JournalMigrationOptionsValidator : IValidateOptions<Journa
                 $"{nameof(JournalMigrationOptions.VersionTableSchemaName)} '{options.VersionTableSchemaName}' must "
                 + $"match ^[a-z][a-z0-9_]*$ and be at most {PostgreSqlIdentifier.MaxBytes} bytes long.");
         }
-        else if (options.VersionTableSchemaName == JournalSchema.Name)
+        else if (options.VersionTableSchemaName is JournalSchema.Name or SnapshotSchema.Name)
         {
             failures.Add(
-                $"{nameof(JournalMigrationOptions.VersionTableSchemaName)} must not be '{JournalSchema.Name}', which "
-                + "Cairn's first migration creates and drops.");
+                $"{nameof(JournalMigrationOptions.VersionTableSchemaName)} must not be "
+                + $"'{options.VersionTableSchemaName}', which Cairn's migrations create and drop.");
         }
 
         var maxTableNameBytes = PostgreSqlIdentifier.MaxBytes - JournalVersionTableMetaData.UniqueIndexSuffix.Length;

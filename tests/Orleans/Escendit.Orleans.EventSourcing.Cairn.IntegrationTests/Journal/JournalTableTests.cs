@@ -262,7 +262,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         await using var readTable = new NpgsqlCommand("SELECT version FROM public.cairn_version_info", connection);
         var exception = await Assert.ThrowsAsync<PostgresException>(() => readTable.ExecuteScalarAsync(cancellationToken));
 
-        Assert.Equal(20261222080453L, version);
+        Assert.Equal(20261223131742L, version);
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
     }
 
@@ -389,7 +389,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
 
     /// <summary>
     /// A table name at the 49-byte limit keeps its constraint names whole, up to the 63-byte
-    /// <c>&lt;table&gt;_version_check</c>, and goes down again.
+    /// <c>&lt;table&gt;_version_check</c>, in the journal table and the snapshot table, and goes down again.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
@@ -399,6 +399,11 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             """
             SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint
             WHERE conrelid = to_regclass('journals.' || $1) AND contype <> 'n'
+            """;
+        const string snapshotConstraintNames =
+            """
+            SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint
+            WHERE conrelid = to_regclass('snapshots.' || $1) AND contype <> 'n'
             """;
         var longName = typeof(LongNameJournal).Namespace!;
         var tableName = LongNameJournal.AggregateType.Replace('.', '_');
@@ -411,9 +416,13 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.Equal(
             $"{tableName}_id_key,{tableName}_pkey,{tableName}_version_check",
             await database.ScalarAsync<string>(constraintNames, cancellationToken, tableName));
+        Assert.Equal(
+            $"{tableName}_pkey,{tableName}_version_check",
+            await database.ScalarAsync<string>(snapshotConstraintNames, cancellationToken, tableName));
         database.MigrateApplicationDown(longName, 0);
         Assert.False(await database.ExistsAsync("SELECT 1 FROM journals.aggregates", cancellationToken));
         Assert.Null(await database.ScalarAsync<string>("SELECT to_regclass('journals.' || $1)::text", cancellationToken, tableName));
+        Assert.Null(await database.ScalarAsync<string>("SELECT to_regclass('snapshots.' || $1)::text", cancellationToken, tableName));
     }
 
     /// <summary>
@@ -486,7 +495,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
 
     /// <summary>
     /// Deleting a journal table fails, and changes nothing, when its catalog row is missing, names another table, or
-    /// the table itself is missing.
+    /// the table itself, or its snapshot table, is missing.
     /// </summary>
     /// <param name="breakTheJournal">The statement that breaks the journal before the application goes down.</param>
     /// <param name="databaseName">The test's database.</param>
@@ -497,6 +506,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         "UPDATE journals.aggregates SET table_name = 'sales_bill' WHERE aggregate_type = 'sales.invoice'",
         "journal_table_other_row")]
     [InlineData("DROP TABLE journals.sales_invoice", "journal_table_no_table")]
+    [InlineData("DROP TABLE snapshots.sales_invoice", "journal_table_no_snapshot_table")]
     public async Task GivenBrokenCatalogWhenDeletingAJournalTableThenFailsAndChangesNothing(
         string breakTheJournal,
         string databaseName)
@@ -505,8 +515,8 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             """
             SELECT (SELECT string_agg(aggregate_type || '=' || table_name, ',' ORDER BY aggregate_type)
                     FROM journals.aggregates)
-                || ';' || (SELECT string_agg(table_name, ',' ORDER BY table_name)
-                    FROM information_schema.tables WHERE table_schema = 'journals')
+                || ';' || (SELECT string_agg(table_schema || '.' || table_name, ',' ORDER BY table_schema, table_name)
+                    FROM information_schema.tables WHERE table_schema IN ('journals', 'snapshots'))
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync(databaseName, cancellationToken);
@@ -521,6 +531,183 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             "SELECT 1 FROM public.\"VersionInfo\" WHERE \"Version\" = $1",
             cancellationToken,
             SecondApplicationVersion));
+    }
+
+    /// <summary>
+    /// <c>Create.JournalTable</c> creates the aggregate type's snapshot table too, in the shape Cairn's migration
+    /// gives the snapshot tables of aggregate types created before it.
+    /// </summary>
+    /// <param name="tableName">The snapshot table.</param>
+    /// <param name="databaseName">The test's database.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData("sales_order", "journal_table_snapshot_order")]
+    [InlineData("sales_invoice", "journal_table_snapshot_invoice")]
+    public async Task GivenJournalWhenCreatingAJournalTableThenCreatesItsSnapshotTable(
+        string tableName,
+        string databaseName)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(databaseName, cancellationToken);
+
+        var columns = await SnapshotTableShape.ReadColumnsAsync(database, tableName, cancellationToken);
+        var constraints = await SnapshotTableShape.ReadConstraintsAsync(database, tableName, cancellationToken);
+
+        Assert.Equal(SnapshotTableShape.ExpectedColumns, columns);
+        Assert.Equal(SnapshotTableShape.ExpectedConstraints(tableName), constraints);
+    }
+
+    /// <summary>
+    /// The role named in the migration may read, insert, and update its snapshots, and never delete them.
+    /// </summary>
+    /// <param name="privilege">The privilege.</param>
+    /// <param name="expected">Whether the role has it.</param>
+    /// <param name="databaseName">The test's database.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData("SELECT", true, "snapshot_table_grant_select")]
+    [InlineData("INSERT", true, "snapshot_table_grant_insert")]
+    [InlineData("UPDATE", true, "snapshot_table_grant_update")]
+    [InlineData("DELETE", false, "snapshot_table_grant_delete")]
+    [InlineData("TRUNCATE", false, "snapshot_table_grant_truncate")]
+    [InlineData("REFERENCES", false, "snapshot_table_grant_references")]
+    [InlineData("TRIGGER", false, "snapshot_table_grant_trigger")]
+    public async Task GivenRoleWhenCreatingAJournalTableThenGrantsOnlySelectInsertAndUpdateOnTheSnapshotTable(
+        string privilege,
+        bool expected,
+        string databaseName)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(databaseName, cancellationToken);
+
+        var actual = await database.ScalarAsync<bool>(
+            "SELECT has_table_privilege($1, 'snapshots.sales_order', $2)",
+            cancellationToken,
+            M20261221130000CreateSalesOrderJournal.Role,
+            privilege);
+
+        Assert.Equal(expected, actual);
+    }
+
+    /// <summary>
+    /// The role may use the <c>snapshots</c> schema, and not create in it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRoleWhenCreatingAJournalTableThenGrantsUsageOnTheSnapshotsSchema()
+    {
+        const string schema =
+            """
+            SELECT has_schema_privilege($1, 'snapshots', 'USAGE')
+               AND NOT has_schema_privilege($1, 'snapshots', 'CREATE')
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("snapshot_table_grant_schema", cancellationToken);
+
+        var actual = await database.ScalarAsync<bool>(schema, cancellationToken, M20261221130000CreateSalesOrderJournal.Role);
+
+        Assert.True(actual);
+    }
+
+    /// <summary>
+    /// Acting as the role, a snapshot can be written, replaced, and read, and not deleted.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRoleWhenWritingAndDeletingASnapshotThenOnlyTheDeleteIsDenied()
+    {
+        const string insert =
+            """
+            INSERT INTO snapshots.sales_order
+                (organization, aggregate_id, version, event_id, state_version, state_hash, data)
+            VALUES ('org-01', 'order-01', 1, $1, 1, 'hash', '{"total": 10}')
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("snapshot_table_as_role", cancellationToken);
+        await using var connection = await database.DataSource.OpenConnectionAsync(cancellationToken);
+        await using (var setRole = new NpgsqlCommand($"SET ROLE {M20261221130000CreateSalesOrderJournal.Role}", connection))
+        {
+            await setRole.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var write = new NpgsqlCommand(insert, connection))
+        {
+            write.Parameters.Add(new NpgsqlParameter { Value = Uuid(1) });
+            await write.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var replace = new NpgsqlCommand("UPDATE snapshots.sales_order SET version = 2", connection))
+        {
+            await replace.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var read = new NpgsqlCommand("SELECT version FROM snapshots.sales_order", connection);
+        var version = await read.ExecuteScalarAsync(cancellationToken);
+        await using var delete = new NpgsqlCommand("DELETE FROM snapshots.sales_order", connection);
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => delete.ExecuteNonQueryAsync(cancellationToken));
+
+        Assert.Equal(2, version);
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
+    }
+
+    /// <summary>
+    /// With no role, nothing is granted on the snapshot table either.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoRoleWhenCreatingAJournalTableThenGrantsNothingOnTheSnapshotTable()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("snapshot_table_no_role", cancellationToken);
+
+        var acl = await database.ScalarAsync<string>(
+            "SELECT relacl::text FROM pg_class WHERE oid = 'snapshots.sales_invoice'::regclass",
+            cancellationToken);
+
+        Assert.Null(acl);
+    }
+
+    /// <summary>
+    /// Migrating the application down deletes the snapshot tables with the journal tables, and keeps the role's
+    /// <c>USAGE</c> on the <c>snapshots</c> schema, which other snapshot tables still need.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotTablesWhenMigratingTheApplicationDownThenDeletesThemAndKeepsTheSchemaGrant()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("snapshot_table_down", cancellationToken);
+
+        database.MigrateApplicationDown(Applications, 0);
+
+        Assert.False(await database.ExistsAsync(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'snapshots'",
+            cancellationToken));
+        Assert.True(await database.ScalarAsync<bool>(
+            "SELECT has_schema_privilege($1, 'snapshots', 'USAGE')",
+            cancellationToken,
+            M20261221130000CreateSalesOrderJournal.Role));
+    }
+
+    /// <summary>
+    /// Migrating the application up again after down creates the snapshot tables again.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenDeletedSnapshotTablesWhenMigratingTheApplicationUpAgainThenCreatesThemAgain()
+    {
+        const string tables =
+            """
+            SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables
+            WHERE table_schema = 'snapshots'
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("snapshot_table_up_again", cancellationToken);
+        database.MigrateApplicationDown(Applications, 0);
+
+        database.MigrateApplicationUp(Applications);
+
+        Assert.Equal("sales_invoice,sales_order", await database.ScalarAsync<string>(tables, cancellationToken));
     }
 
     private static InvalidOperationException FindCatalogError(Exception exception)
