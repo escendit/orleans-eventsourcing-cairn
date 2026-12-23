@@ -6,7 +6,6 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Reflection;
-using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -36,6 +35,16 @@ internal sealed partial class JournalTelemetry
     public const string ReadActivityName = "cairn.journal.read";
 
     /// <summary>
+    /// The name of the span of a snapshot read.
+    /// </summary>
+    public const string SnapshotReadActivityName = "cairn.snapshot.read";
+
+    /// <summary>
+    /// The name of the span of a snapshot write.
+    /// </summary>
+    public const string SnapshotWriteActivityName = "cairn.snapshot.write";
+
+    /// <summary>
     /// The source of the journal's spans. Static, as an <see cref="ActivitySource"/> has no factory.
     /// </summary>
     public static readonly ActivitySource Source = new(CairnTelemetry.ActivitySourceName, GetVersion());
@@ -54,6 +63,11 @@ internal sealed partial class JournalTelemetry
     private readonly Histogram<double> _appendDuration;
     private readonly Histogram<int> _readEvents;
     private readonly Histogram<double> _readDuration;
+    private readonly Counter<long> _snapshotReads;
+    private readonly Histogram<double> _snapshotReadDuration;
+    private readonly Counter<long> _snapshotWrites;
+    private readonly Histogram<double> _snapshotWriteDuration;
+    private readonly Meter _meter;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JournalTelemetry"/> class.
@@ -69,7 +83,7 @@ internal sealed partial class JournalTelemetry
         _timeProvider = timeProvider;
         _logger = logger;
 
-        var meter = meterFactory.Create(new MeterOptions(CairnTelemetry.MeterName) { Version = GetVersion() });
+        var meter = _meter = meterFactory.Create(new MeterOptions(CairnTelemetry.MeterName) { Version = GetVersion() });
         _appends = meter.CreateCounter<long>(
             "cairn.journal.appends",
             "{append}",
@@ -94,6 +108,26 @@ internal sealed partial class JournalTelemetry
             "cairn.journal.read.duration",
             "s",
             "The duration of the reads of an aggregate's state from the journal, upcasting and folding included.",
+            tags: null,
+            new InstrumentAdvice<double> { HistogramBucketBoundaries = DurationBoundaries });
+        _snapshotReads = meter.CreateCounter<long>(
+            "cairn.snapshot.reads",
+            "{read}",
+            "The reads of an aggregate's snapshot, by outcome: used, or why it was ignored.");
+        _snapshotReadDuration = meter.CreateHistogram(
+            "cairn.snapshot.read.duration",
+            "s",
+            "The duration of the reads of an aggregate's snapshot, deserialization included.",
+            tags: null,
+            new InstrumentAdvice<double> { HistogramBucketBoundaries = DurationBoundaries });
+        _snapshotWrites = meter.CreateCounter<long>(
+            "cairn.snapshot.writes",
+            "{write}",
+            "The snapshot writes, by reason and outcome: written, failed, or dropped.");
+        _snapshotWriteDuration = meter.CreateHistogram(
+            "cairn.snapshot.write.duration",
+            "s",
+            "The duration of the snapshot writes the store answered or failed.",
             tags: null,
             new InstrumentAdvice<double> { HistogramBucketBoundaries = DurationBoundaries });
     }
@@ -176,14 +210,17 @@ internal sealed partial class JournalTelemetry
     /// Ends a read that folded the state.
     /// </summary>
     /// <param name="operation">The read.</param>
-    /// <param name="eventCount">The number of events read.</param>
-    public void CompleteRead(JournalOperation operation, int eventCount)
+    /// <param name="eventCount">The number of events read: after the snapshot, when it started from one.</param>
+    /// <param name="fromSnapshot">Whether it started from a snapshot, rather than from the stream's first event.</param>
+    public void CompleteRead(JournalOperation operation, int eventCount, bool fromSnapshot)
     {
         var elapsed = _timeProvider.GetElapsedTime(operation.StartedAt);
+        var source = fromSnapshot ? JournalTelemetryTags.Snapshot : JournalTelemetryTags.Journal;
         var tags = new TagList
         {
             { JournalTelemetryTags.AggregateType, operation.AggregateType },
             { JournalTelemetryTags.ReadReason, operation.ReadReason },
+            { JournalTelemetryTags.ReadSource, source },
         };
         _readEvents.Record(eventCount, tags);
         _readDuration.Record(elapsed.TotalSeconds, tags);
@@ -191,6 +228,7 @@ internal sealed partial class JournalTelemetry
         if (operation.Activity is { } activity)
         {
             activity.SetTag(JournalTelemetryTags.EventCount, eventCount);
+            activity.SetTag(JournalTelemetryTags.ReadSource, source);
             activity.Dispose();
         }
     }
@@ -212,54 +250,219 @@ internal sealed partial class JournalTelemetry
         LogConflictsExhausted(_logger, aggregateType, attempts);
 
     /// <summary>
-    /// Reports a snapshot that couldn't be read, so the aggregate is read from its first event.
+    /// Starts a read of an aggregate's snapshot, under the read of its state.
     /// </summary>
     /// <param name="aggregateType">The aggregate type.</param>
-    /// <param name="exception">The error, whose message isn't logged: it may name the organization or the aggregate.</param>
-    public void SnapshotReadFailed(string aggregateType, Exception exception)
+    /// <returns>The snapshot read in progress.</returns>
+    public SnapshotOperation StartSnapshotRead(string aggregateType)
     {
-        ArgumentNullException.ThrowIfNull(exception);
-        LogSnapshotReadFailed(_logger, aggregateType, exception.GetType().FullName);
+        var activity = Source.StartActivity(SnapshotReadActivityName, ActivityKind.Internal);
+        activity?.SetTag(JournalTelemetryTags.AggregateType, aggregateType);
+        return new SnapshotOperation(activity, _timeProvider.GetTimestamp(), aggregateType, Reason: null);
     }
 
     /// <summary>
-    /// Reports a snapshot whose data isn't a state of the build, so the aggregate is read from its first event.
+    /// Ends a read of an aggregate's snapshot: it's used, or ignored, and the aggregate is read from its first event.
     /// </summary>
-    /// <param name="aggregateType">The aggregate type.</param>
-    /// <param name="exception">The error, if there was one; its message isn't logged.</param>
-    public void SnapshotUnreadable(string aggregateType, Exception? exception) =>
-        LogSnapshotUnreadable(_logger, aggregateType, exception?.GetType().FullName ?? "null");
+    /// <param name="operation">The snapshot read.</param>
+    /// <param name="outcome">How it ended.</param>
+    /// <param name="exception">
+    /// The error, for a snapshot that couldn't be read or deserialized; its message isn't reported, as it may name the
+    /// organization or the aggregate.
+    /// </param>
+    public void CompleteSnapshotRead(SnapshotOperation operation, SnapshotReadOutcome outcome, Exception? exception = null)
+    {
+        var elapsed = _timeProvider.GetElapsedTime(operation.StartedAt);
+        var value = Tag(outcome);
+        var errorType = exception?.GetType().FullName;
+        var tags = new TagList
+        {
+            { JournalTelemetryTags.AggregateType, operation.AggregateType },
+            { JournalTelemetryTags.SnapshotReadOutcome, value },
+        };
+        if (errorType is not null)
+        {
+            tags.Add(JournalTelemetryTags.ErrorType, errorType);
+        }
+
+        _snapshotReads.Add(1, tags);
+        _snapshotReadDuration.Record(elapsed.TotalSeconds, tags);
+        switch (outcome)
+        {
+            case SnapshotReadOutcome.Failed:
+                LogSnapshotReadFailed(_logger, operation.AggregateType, errorType);
+                break;
+            case SnapshotReadOutcome.Unreadable:
+                LogSnapshotUnreadable(_logger, operation.AggregateType, errorType ?? "null");
+                break;
+            case SnapshotReadOutcome.StateMismatch or SnapshotReadOutcome.EventMismatch:
+                LogSnapshotIgnored(_logger, operation.AggregateType, outcome);
+                break;
+            default:
+                break;
+        }
+
+        if (operation.Activity is { } activity)
+        {
+            activity.SetTag(JournalTelemetryTags.SnapshotReadOutcome, value);
+            if (errorType is not null)
+            {
+                activity.SetTag(JournalTelemetryTags.ErrorType, errorType);
+            }
+
+            if (outcome == SnapshotReadOutcome.Failed)
+            {
+                activity.SetStatus(ActivityStatusCode.Error);
+            }
+
+            activity.Dispose();
+        }
+    }
 
     /// <summary>
-    /// Reports a snapshot that's of another state, or at an event that isn't stored, so it's ignored.
+    /// Starts a write of an aggregate's snapshot to the store.
     /// </summary>
     /// <param name="aggregateType">The aggregate type.</param>
-    /// <param name="status">Why it's ignored.</param>
-    public void SnapshotIgnored(string aggregateType, JournalSnapshotStatus status) =>
-        LogSnapshotIgnored(_logger, aggregateType, status);
+    /// <param name="reason">Why the snapshot is written.</param>
+    /// <param name="link">
+    /// The span the write was queued under, for a background write, which runs outside of it; or the default, for none.
+    /// </param>
+    /// <returns>The snapshot write in progress.</returns>
+    public SnapshotOperation StartSnapshotWrite(string aggregateType, SnapshotWriteReason reason, ActivityContext link = default)
+    {
+        IEnumerable<ActivityLink>? links = link == default ? null : [new ActivityLink(link)];
+        var activity = Source.StartActivity(
+            SnapshotWriteActivityName,
+            ActivityKind.Internal,
+            parentContext: default,
+            tags: null,
+            links);
+        activity?.SetTag(JournalTelemetryTags.AggregateType, aggregateType);
+        activity?.SetTag(JournalTelemetryTags.SnapshotReason, Tag(reason));
+        return new SnapshotOperation(activity, _timeProvider.GetTimestamp(), aggregateType, reason);
+    }
 
     /// <summary>
-    /// Reports a snapshot that couldn't be written. The command or read it followed isn't affected.
+    /// Ends a snapshot write the store answered: it wrote the snapshot, had it or a later one already, or has no event
+    /// at its version.
     /// </summary>
-    /// <param name="aggregateType">The aggregate type.</param>
-    /// <param name="exception">The error, whose message isn't logged.</param>
-    public void SnapshotWriteFailed(string aggregateType, Exception exception)
+    /// <param name="operation">The snapshot write.</param>
+    public void CompleteSnapshotWrite(SnapshotOperation operation)
+    {
+        var elapsed = _timeProvider.GetElapsedTime(operation.StartedAt);
+        var reason = Tag(operation.Reason);
+        _snapshotWrites.Add(1, WriteTags(operation.AggregateType, reason, JournalTelemetryTags.Written));
+        _snapshotWriteDuration.Record(
+            elapsed.TotalSeconds,
+            new TagList
+            {
+                { JournalTelemetryTags.AggregateType, operation.AggregateType },
+                { JournalTelemetryTags.SnapshotReason, reason },
+            });
+        if (operation.Activity is { } activity)
+        {
+            activity.SetTag(JournalTelemetryTags.SnapshotWriteOutcome, JournalTelemetryTags.Written);
+            activity.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Ends a snapshot write the store failed, or that the silo's stop cancelled. The command or read it followed
+    /// isn't affected.
+    /// </summary>
+    /// <param name="operation">The snapshot write.</param>
+    /// <param name="exception">The error, whose message isn't reported.</param>
+    /// <param name="dropped">
+    /// <see langword="true"/> if the silo's stop cancelled it, so it's counted as dropped, and not logged on its own.
+    /// </param>
+    public void FailSnapshotWrite(SnapshotOperation operation, Exception exception, bool dropped = false)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        LogSnapshotWriteFailed(_logger, aggregateType, exception.GetType().FullName);
+        var elapsed = _timeProvider.GetElapsedTime(operation.StartedAt);
+        var reason = Tag(operation.Reason);
+        var errorType = exception.GetType().FullName;
+        var outcome = dropped ? JournalTelemetryTags.Dropped : JournalTelemetryTags.Failed;
+        var counted = WriteTags(operation.AggregateType, reason, outcome);
+        counted.Add(JournalTelemetryTags.ErrorType, errorType);
+        _snapshotWrites.Add(1, counted);
+        _snapshotWriteDuration.Record(
+            elapsed.TotalSeconds,
+            new TagList
+            {
+                { JournalTelemetryTags.AggregateType, operation.AggregateType },
+                { JournalTelemetryTags.SnapshotReason, reason },
+                { JournalTelemetryTags.ErrorType, errorType },
+            });
+        if (!dropped)
+        {
+            LogSnapshotWriteFailed(_logger, operation.AggregateType, errorType);
+        }
+
+        if (operation.Activity is { } activity)
+        {
+            // The status has no description: an exception's message may name the organization or the aggregate.
+            activity.SetStatus(ActivityStatusCode.Error);
+            activity.SetTag(JournalTelemetryTags.SnapshotWriteOutcome, outcome);
+            activity.SetTag(JournalTelemetryTags.ErrorType, errorType);
+            activity.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Reports a state that couldn't be serialized as a snapshot, so nothing is written. The command or read it
+    /// followed isn't affected.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    /// <param name="reason">Why the snapshot was to be written.</param>
+    /// <param name="exception">The error, whose message isn't logged: it may name the organization or the aggregate.</param>
+    public void SnapshotSerializationFailed(string aggregateType, SnapshotWriteReason reason, Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var errorType = exception.GetType().FullName;
+        var tags = WriteTags(aggregateType, Tag(reason), JournalTelemetryTags.Failed);
+        tags.Add(JournalTelemetryTags.ErrorType, errorType);
+        _snapshotWrites.Add(1, tags);
+        LogSnapshotWriteFailed(_logger, aggregateType, errorType);
     }
 
     /// <summary>
     /// Reports a background snapshot write that was dropped because the queue was full or stopped.
     /// </summary>
     /// <param name="aggregateType">The aggregate type.</param>
-    public void SnapshotWriteDropped(string aggregateType) => LogSnapshotWriteDropped(_logger, aggregateType);
+    public void SnapshotWriteDropped(string aggregateType)
+    {
+        _snapshotWrites.Add(1, WriteTags(aggregateType, JournalTelemetryTags.Read, JournalTelemetryTags.Dropped));
+        LogSnapshotWriteDropped(_logger, aggregateType);
+    }
 
     /// <summary>
     /// Reports the background snapshot writes dropped when the silo stopped before they ran.
     /// </summary>
-    /// <param name="count">The number of writes dropped.</param>
-    public void SnapshotsDroppedAtShutdown(int count) => LogSnapshotsDroppedAtShutdown(_logger, count);
+    /// <param name="aggregateTypes">The aggregate type of each write dropped.</param>
+    public void SnapshotsDroppedAtShutdown(IReadOnlyCollection<string> aggregateTypes)
+    {
+        ArgumentNullException.ThrowIfNull(aggregateTypes);
+        foreach (var aggregateType in aggregateTypes)
+        {
+            _snapshotWrites.Add(1, WriteTags(aggregateType, JournalTelemetryTags.Read, JournalTelemetryTags.Dropped));
+        }
+
+        LogSnapshotsDroppedAtShutdown(_logger, aggregateTypes.Count);
+    }
+
+    /// <summary>
+    /// Reports the length of the silo's queue of background snapshot writes, whenever the metrics are collected.
+    /// </summary>
+    /// <param name="length">Returns the number of writes queued, and not yet taken by a writer.</param>
+    public void ObserveSnapshotQueue(Func<int> length)
+    {
+        ArgumentNullException.ThrowIfNull(length);
+        _meter.CreateObservableUpDownCounter(
+            "cairn.snapshot.queue.length",
+            length,
+            "{write}",
+            "The background snapshot writes queued on the silo, and not yet taken by a writer.");
+    }
 
     private static string? GetVersion() =>
         typeof(JournalTelemetry).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
@@ -312,7 +515,7 @@ internal sealed partial class JournalTelemetry
         EventId = 107,
         Level = LogLevel.Debug,
         Message = "The snapshot of a '{AggregateType}' aggregate is ignored ({Status}), so it's read from its first event.")]
-    private static partial void LogSnapshotIgnored(ILogger logger, string aggregateType, JournalSnapshotStatus status);
+    private static partial void LogSnapshotIgnored(ILogger logger, string aggregateType, SnapshotReadOutcome status);
 
     [LoggerMessage(
         EventId = 108,
@@ -333,6 +536,31 @@ internal sealed partial class JournalTelemetry
         Level = LogLevel.Warning,
         Message = "The silo stopped before {Count} background snapshot write(s) ran; they were dropped.")]
     private static partial void LogSnapshotsDroppedAtShutdown(ILogger logger, int count);
+
+    private static string Tag(SnapshotReadOutcome outcome) => outcome switch
+    {
+        SnapshotReadOutcome.Used => JournalTelemetryTags.Used,
+        SnapshotReadOutcome.Missing => JournalTelemetryTags.Missing,
+        SnapshotReadOutcome.StateMismatch => JournalTelemetryTags.StateMismatch,
+        SnapshotReadOutcome.EventMismatch => JournalTelemetryTags.EventMismatch,
+        SnapshotReadOutcome.Unreadable => JournalTelemetryTags.Unreadable,
+        _ => JournalTelemetryTags.Failed,
+    };
+
+    private static string Tag(SnapshotWriteReason? reason) => reason switch
+    {
+        SnapshotWriteReason.Command => JournalTelemetryTags.Command,
+        SnapshotWriteReason.Request => JournalTelemetryTags.Request,
+        _ => JournalTelemetryTags.Read,
+    };
+
+    private static TagList WriteTags(string aggregateType, string reason, string outcome) =>
+        new()
+        {
+            { JournalTelemetryTags.AggregateType, aggregateType },
+            { JournalTelemetryTags.SnapshotReason, reason },
+            { JournalTelemetryTags.SnapshotWriteOutcome, outcome },
+        };
 
     private void Fail(JournalOperation operation, Exception exception, Histogram<double> duration)
     {

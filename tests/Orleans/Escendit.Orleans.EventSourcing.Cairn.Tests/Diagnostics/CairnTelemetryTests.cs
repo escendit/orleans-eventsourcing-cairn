@@ -30,7 +30,7 @@ public class CairnTelemetryTests
     {
         using var capture = new TelemetryCapture();
 
-        capture.Telemetry.CompleteRead(capture.Telemetry.StartRead("sales.order", JournalReadReason.Activation), 0);
+        capture.Telemetry.CompleteRead(capture.Telemetry.StartRead("sales.order", JournalReadReason.Activation), 0, fromSnapshot: false);
 
         Assert.Equal("Escendit.Orleans.EventSourcing.Cairn", CairnTelemetry.MeterName);
         Assert.NotEmpty(capture.Measurements);

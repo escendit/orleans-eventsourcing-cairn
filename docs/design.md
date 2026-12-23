@@ -424,6 +424,13 @@ Cairn reports its spans through an `ActivitySource` and its metrics through a `M
 `System.Diagnostics`, named `Escendit.Orleans.EventSourcing.Cairn`. It logs through `LoggerMessage` source
 generation. The names are listed in the [README](../README.md#telemetry).
 
+Snapshot reads and writes have spans and metrics of their own, beside the journal's: a snapshot read is a span under
+the read it serves, so its cost shows apart from the events' (it grows with the state, not with the stream), and
+every read says whether it started from a snapshot. A background write runs after its read has ended, so its span is
+the root of a trace of its own, linked to that read. Ignored snapshots are counted by why, and dropped background
+writes and the queue's length are measured, because a replay wave after a release that changes `TState` shows up
+there first.
+
 **Why `System.Diagnostics`, not OpenTelemetry.** The host picks its exporter. A library that referenced the
 OpenTelemetry packages would choose their versions for every silo; `System.Diagnostics` is in the runtime, and
 OpenTelemetry collects it by name.

@@ -445,6 +445,7 @@ public class AggregateJournalTests
             store,
             new SalesOrderState { Placed = true, Quantity = 1 },
             2,
+            SnapshotWriteReason.Command,
             cancellationToken);
 
         Assert.False(written);

@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Hosting;
 
+using System.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Hosting;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
@@ -194,6 +195,115 @@ public sealed class JournalSnapshotWriterTests : IDisposable
         var queued = writer.Enqueue(store, Stream, Snapshot(1));
 
         Assert.False(await queued.Completion.WaitAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// A write dropped because the queue is full is counted as dropped, with the aggregate type and the reason only.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAFullQueueWhenQueuingASnapshotThenTheDropIsCounted()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = await StoreWithEventsAsync(cancellationToken);
+        using var writer = Writer(options => options.SnapshotQueueCapacity = 1);
+
+        writer.Enqueue(store, Stream, Snapshot(1));
+        writer.Enqueue(store, Stream, Snapshot(1));
+
+        var dropped = Assert.Single(_capture.Of("cairn.snapshot.writes"));
+        Assert.Equal(1, dropped.Value);
+        Assert.Equal(
+            new Dictionary<string, object?>
+            {
+                ["cairn.aggregate.type"] = "sales.order",
+                ["cairn.snapshot.reason"] = "read",
+                ["cairn.snapshot.write.outcome"] = "dropped",
+            },
+            dropped.Tags);
+    }
+
+    /// <summary>
+    /// When the silo stops after the drain time, the write it cancels and each write still queued are counted as
+    /// dropped, with their aggregate type; the cancelled one isn't logged as a failure.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenWritesThatDontFinishWhenStoppingThenEachDroppedWriteIsCounted()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = await StoreWithEventsAsync(cancellationToken);
+        var held = new SignallingSnapshotStore(store);
+        held.Hold();
+        using var writer = Writer(options => options.SnapshotWriters = 1);
+        await writer.StartAsync(cancellationToken);
+        var running = writer.Enqueue(held, Stream, Snapshot(1));
+        writer.Enqueue(held, Stream, Snapshot(2));
+        writer.Enqueue(held, Stream, Snapshot(2));
+
+        var stop = writer.StopAsync(cancellationToken);
+        _time.Advance(await _time.NextTimerAsync(cancellationToken));
+        await stop;
+
+        Assert.False(running.IsWritten);
+        var writes = _capture.Of("cairn.snapshot.writes");
+        Assert.Equal(3, writes.Count);
+        Assert.All(writes, write =>
+        {
+            Assert.Equal("dropped", write.Tags["cairn.snapshot.write.outcome"]);
+            Assert.Equal("sales.order", write.Tags["cairn.aggregate.type"]);
+        });
+        var warning = Assert.Single(_capture.Logs, log => log.Level == LogLevel.Warning);
+        Assert.Contains("2 background snapshot write(s)", warning.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The queue's length is observed when the metrics are collected: the writes queued and not yet taken.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenQueuedWritesWhenTheMetricsAreCollectedThenTheQueueLengthIsReported()
+    {
+        var store = await StoreWithEventsAsync(TestContext.Current.CancellationToken);
+        using var writer = Writer();
+        writer.Enqueue(store, Stream, Snapshot(1));
+        writer.Enqueue(store, Stream, Snapshot(2));
+
+        _capture.Observe();
+
+        var length = Assert.Single(_capture.Of("cairn.snapshot.queue.length"));
+        Assert.Equal(2, length.Value);
+        Assert.Empty(length.Tags);
+    }
+
+    /// <summary>
+    /// A background write is a span of its own, linked to the read that queued it, and not under the silo's start;
+    /// it's counted and timed as written, for the read.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAQueuedSnapshotWhenItIsWrittenThenItsSpanIsLinkedToTheReadThatQueuedIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = await StoreWithEventsAsync(cancellationToken);
+        using var writer = Writer();
+        await writer.StartAsync(cancellationToken);
+
+        var queued = writer.Enqueue(store, Stream, Snapshot(1), _capture.Context);
+        Assert.True(await queued.Completion.WaitAsync(cancellationToken));
+        await writer.StopAsync(cancellationToken);
+
+        var span = Assert.Single(_capture.Activities);
+        Assert.Equal("cairn.snapshot.write", span.OperationName);
+        Assert.Null(span.ParentId);
+        Assert.NotEqual(_capture.Context.TraceId, span.TraceId);
+        Assert.Equal(_capture.Context, Assert.Single(span.Links).Context);
+        Assert.Equal("read", span.GetTagItem("cairn.snapshot.reason"));
+        Assert.Equal("written", span.GetTagItem("cairn.snapshot.write.outcome"));
+        Assert.Equal(
+            "written",
+            Assert.Single(_capture.Of("cairn.snapshot.writes")).Tags["cairn.snapshot.write.outcome"]);
+        Assert.Equal("read", Assert.Single(_capture.Of("cairn.snapshot.write.duration")).Tags["cairn.snapshot.reason"]);
     }
 
     /// <inheritdoc />

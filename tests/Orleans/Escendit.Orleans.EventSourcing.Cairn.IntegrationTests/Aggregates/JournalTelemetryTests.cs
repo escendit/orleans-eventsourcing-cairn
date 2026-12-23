@@ -155,6 +155,61 @@ public class JournalTelemetryTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
+    /// With snapshots on PostgreSQL, each snapshot write is counted with its reason: after a command, on the grain's
+    /// request, and in the background after a replay. Each read says whether it started from a snapshot, and its
+    /// replay length is the number of events after it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotsWhenCommandsAndReactivationsRunOnPostgreSqlThenSnapshotsAreMeasured()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var silo = await AggregateSilo.StartAsync(
+            postgres,
+            JournalProvider.CustomStorageWithSnapshots,
+            "telemetry_snapshots",
+            cancellationToken);
+        using var metrics = new SiloMetricsCapture(silo);
+        var order = silo.Order("org-01/order-telemetry-snapshots");
+        JournalRequestContext.SetActor("app_user", "user-01");
+
+        await order.Place(80.00m, "CHF", cancellationToken);
+        await order.AddLine("sku-1", 2, cancellationToken);
+        await order.AddLine("sku-2", 1, cancellationToken);
+        await order.TakeSnapshot(cancellationToken);
+        await order.Deactivate(cancellationToken);
+        await silo.Database.ScalarAsync<object>("DELETE FROM snapshots.sales_order", cancellationToken);
+        await order.GetView(cancellationToken);
+        await order.Deactivate(cancellationToken);
+        for (var write = 0; write < 3; write++)
+        {
+            Assert.True((await silo.Snapshots.NextWriteAsync(cancellationToken)).Written);
+        }
+
+        await order.GetView(cancellationToken);
+
+        // Stopping the silo drains its background writes, so the last one is measured.
+        await silo.Cluster.StopAllSilosAsync(cancellationToken);
+        Assert.Equal(
+            [("command", "written"), ("read", "written"), ("request", "written")],
+            metrics.Of("cairn.snapshot.writes")
+                .Select(write => ($"{write.Tags["cairn.snapshot.reason"]}", $"{write.Tags["cairn.snapshot.write.outcome"]}"))
+                .Order());
+        Assert.Equal(3, metrics.Of("cairn.snapshot.write.duration").Count);
+        Assert.Equal(
+            ["missing", "missing", "used"],
+            metrics.Of("cairn.snapshot.reads").Select(read => read.Tags["cairn.snapshot.read.outcome"]));
+        Assert.Equal(
+            [(0d, "journal"), (3d, "journal"), (0d, "snapshot")],
+            metrics.Of("cairn.journal.read.events").Select(read => (read.Value, read.Tags["cairn.read.source"])));
+        Assert.All(metrics.Measurements, measurement =>
+            Assert.DoesNotContain(
+                measurement.Tags.Values,
+                value => $"{value}".Contains("org-01", StringComparison.Ordinal)
+                    || $"{value}".Contains("order-telemetry", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
     /// Under <c>LogStorage</c>, Orleans keeps the log and never calls the journal, so the journal measures nothing.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>

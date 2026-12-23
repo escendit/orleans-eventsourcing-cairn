@@ -114,7 +114,7 @@ public abstract class JournaledAggregate<TState, TEvent>
             var snapshots = _snapshots ??= new SnapshotTracker();
             snapshots.Read(read.SnapshotVersion);
             if (snapshots.IsDue(read.Version, settings.Every)
-                && Journal.QueueSnapshot(GetSnapshotWriter(), snapshotStore, read.State, read.Version) is { } queued)
+                && Journal.QueueSnapshot(GetSnapshotWriter(), snapshotStore, read.State, read.Version, read.Trace) is { } queued)
             {
                 snapshots.Pending(queued);
             }
@@ -211,7 +211,7 @@ public abstract class JournaledAggregate<TState, TEvent>
             return Task.CompletedTask;
         }
 
-        return WriteSnapshotAsync(snapshots);
+        return WriteSnapshotAsync(snapshots, SnapshotWriteReason.Request);
     }
 
     /// <summary>
@@ -253,16 +253,16 @@ public abstract class JournaledAggregate<TState, TEvent>
             && Journal.Snapshots is { } settings
             && snapshots.IsDue(Version, settings.Every))
         {
-            await WriteSnapshotAsync(snapshots);
+            await WriteSnapshotAsync(snapshots, SnapshotWriteReason.Command);
         }
     }
 
     // The confirmed state at the confirmed version, Orleans' State and Version, never TentativeState: in a reentrant
     // grain, it can hold another call's events that aren't stored yet.
-    private async Task WriteSnapshotAsync(SnapshotTracker snapshots)
+    private async Task WriteSnapshotAsync(SnapshotTracker snapshots, SnapshotWriteReason reason)
     {
         var version = Version;
-        if (await Journal.WriteSnapshotAsync(GetSnapshotStore(), State, version, CancellationToken.None))
+        if (await Journal.WriteSnapshotAsync(GetSnapshotStore(), State, version, reason, CancellationToken.None))
         {
             snapshots.Written(version);
         }
