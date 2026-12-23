@@ -34,6 +34,9 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
 
     private const long SecondApplicationVersion = 20261221130100;
 
+    // Cairn's version before the migration that creates the snapshots schema.
+    private const long PreviousCairnVersion = 20261222080453;
+
     private static readonly string Applications = typeof(M20261221130000CreateSalesOrderJournal).Namespace!;
 
     /// <summary>
@@ -710,6 +713,30 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.NotNull(await database.ScalarAsync<string>(
             "SELECT to_regclass('journals.sales_order')::text",
             cancellationToken));
+    }
+
+    /// <summary>
+    /// On a Cairn schema from before the <c>snapshots</c> schema, deleting a journal table deletes it and its catalog
+    /// row, and Cairn's migration and the application can then go up again.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenCairnSchemaWithoutSnapshotsWhenDeletingTheJournalTablesThenDeletesThem()
+    {
+        const string journalTables =
+            "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'journals' AND tablename <> 'aggregates'";
+        const string snapshotTables = "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'snapshots'";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("snapshot_schema_not_yet", cancellationToken);
+        database.MigrateCairnDown(PreviousCairnVersion);
+
+        database.MigrateApplicationDown(Applications, 0);
+
+        Assert.Equal(0L, await database.ScalarAsync<long>(journalTables, cancellationToken));
+        Assert.Equal(0L, await database.ScalarAsync<long>("SELECT count(*) FROM journals.aggregates", cancellationToken));
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(Applications);
+        Assert.Equal(2L, await database.ScalarAsync<long>(snapshotTables, cancellationToken));
     }
 
     /// <summary>
