@@ -45,9 +45,11 @@ jobs:
       contents: write # Creates and updates the draft releases
       pull-requests: read # Reads the titles of the merged pull requests
     steps:
+      # The full history: before the first published release, the drafts list the changes since the root commit.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up .NET
@@ -73,6 +75,10 @@ jobs:
           draft="$(scripts/release-check.sh draft-version "$version" "$released")"
           prerelease="$(jq -r '.[].tagName' <<< "$releases" | scripts/release-check.sh prerelease-version "$draft")"
 
+          # Release Drafter finds no changes without a published release, so the root commit stands in for one.
+          from_stable="$(scripts/release-check.sh baseline "$last_stable")"
+          from_any="$(scripts/release-check.sh baseline "$last_any")"
+
           header="Built against Microsoft Orleans $orleans."
           if [[ "$draft" != "$version" ]]; then
             revision="${draft##*.}"
@@ -84,8 +90,8 @@ jobs:
           {
             echo "draft=$draft"
             echo "prerelease=$prerelease"
-            echo "last-stable=$last_stable"
-            echo "last-any=$last_any"
+            echo "from-stable=$from_stable"
+            echo "from-any=$from_any"
             echo "header<<HEADER_EOF"
             echo "$header"
             echo "HEADER_EOF"
@@ -111,7 +117,7 @@ jobs:
           tag: v${{ steps.versions.outputs.draft }}
           name: v${{ steps.versions.outputs.draft }}
           # Changes since the last stable release.
-          from: ${{ steps.versions.outputs.last-stable }}
+          from: ${{ steps.versions.outputs.from-stable }}
           header: ${{ steps.versions.outputs.header }}
           prerelease: false
           publish: false
@@ -123,7 +129,7 @@ jobs:
           tag: v${{ steps.versions.outputs.prerelease }}
           name: v${{ steps.versions.outputs.prerelease }}
           # Changes since the last release of any kind, so an rc lists what changed since the previous rc.
-          from: ${{ steps.versions.outputs.last-any }}
+          from: ${{ steps.versions.outputs.from-any }}
           header: ${{ steps.versions.outputs.header }}
           prerelease: true
           # GitHub never marks a pre-release as the latest release.
