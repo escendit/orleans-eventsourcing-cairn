@@ -89,15 +89,16 @@ services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
         OrderJsonContext.Default.OrderPlaced,
         "com.example.sales.order.placed.v1",
         "https://example.com/schemas/sales/order/placed/v1.json")
-    .Snapshots(OrderJsonContext.Default.OrderState, stateVersion: 1, every: 500));
+    .Snapshots(OrderJsonContext.Default.OrderState, stateVersion: 1));
 ```
 
-`every` is a number of events, at least 1, with no default. The grain takes a snapshot, itself, when its activation
-is at least `every` events past the version of the snapshot it last read or wrote (0 without one):
+`every` is an optional number of events, at least 1, and **1,000 by default**: `.Snapshots(..., every: 500)` sets
+another. The grain takes a snapshot, itself, when its activation is at least `every` events past the version of the
+snapshot it last read or wrote (0 without one):
 
 - **after a command**, in `Execute`, once the conditional raise is confirmed; and
 - **after a read**, in `ReadStateFromStorage`, once the state is folded. This is how a stale or missing snapshot is
-  replaced: the full replay that follows it reads more than `every` events.
+  replaced: the full replay that follows it reads at least `every` events, if the stream has them.
 
 The state is serialized at once, on the grain's scheduler, before anything else can change it, and then written. The
 write is awaited, so no work outlives the grain call, but **a failed snapshot write never fails the command or the
@@ -202,6 +203,10 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
 - **A foreign key to the journal row**, instead of the `event_id` check. Rejected: it ties the eraser's and
   `Delete.JournalTable`'s order to it across two schemas, and the check on read already guarantees the same, at the
   cost of one index lookup.
+- **No default for `every`**, so each aggregate type chooses. Rejected: most would copy the same number, and a
+  default that follows from the benchmarks is a better starting point than a guess. **A lower default, such as
+  500**, saves about 2 ms on an average activation, for twice the snapshot writes; below a few hundred events, the
+  fixed 2.5 ms of an activation dominates anyway.
 - **On for every aggregate type.** Rejected: a version 1 grain would change behaviour on upgrade, and its `TState`
   may not round-trip through JSON.
 
@@ -209,6 +214,12 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
 
 - An aggregate with snapshots on activates in about the time of reading its snapshot and fewer than `every` events,
   plus one primary-key lookup, whatever its stream's length. #49 measures it.
+- **Why 1,000 by default.** On the [benchmark machine](../benchmarks.md), an activation costs about 2.5 ms plus about
+  7.5 µs per event: 10 ms for 1,000 events. With `every` at 1,000, no activation reads more than 1,000 events past its
+  snapshot, so none is slower than a 1,000-event stream is today (about 6 ms on average, before the snapshot's own
+  read). A snapshot write costs about what an append does, 0.7 ms, which is under a microsecond per event at 1,000,
+  and a stream of fewer than 1,000 events never writes one. These numbers leave out the snapshot's read, which
+  grows with the state; #49 measures it, and the default may change with its results before the release.
 - Turning snapshots on or off is a code change, with no migration. A snapshot table of an aggregate type with
   snapshots off stays empty, or keeps rows that are no longer read, until the organization is erased.
 - Grain authors take on two obligations: `TState` round-trips through its JSON, and `stateVersion` goes up when the
