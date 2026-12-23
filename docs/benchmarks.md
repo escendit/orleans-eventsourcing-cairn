@@ -190,7 +190,7 @@ As the silo's role, at the store, without deserializing the state:
 
 | State's JSON | Read: mean | Read: allocated | Write: mean | Write: allocated |
 | ---: | ---: | ---: | ---: | ---: |
-| 25 B (the ledger's state) | 536 µs | 3.2 KB | 492 µs | 3.4 KB |
+| 21 B (the ledger's state, `StateBytes` 25) | 536 µs | 3.2 KB | 492 µs | 3.4 KB |
 | 64 KB | 678 µs | 67 KB | 1,702 µs | 67 KB |
 | 1 MB | 3,211 µs | 1,029 KB | 17,484 µs | 1,028 KB |
 

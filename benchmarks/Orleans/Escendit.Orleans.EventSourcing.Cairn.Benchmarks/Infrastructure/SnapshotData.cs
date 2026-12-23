@@ -27,8 +27,10 @@ public static class SnapshotData
         }
 
         var json = new StringBuilder("{\"count\":1,\"total\":1,\"lines\":[");
-        for (var line = 1; json.Length < bytes; line++)
+        var line = 0;
+        while (json.Length < bytes)
         {
+            line++;
             if (line > 1)
             {
                 json.Append(',');
