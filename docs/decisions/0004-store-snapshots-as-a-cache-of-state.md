@@ -166,9 +166,16 @@ A snapshot is **ignored, never upcast or repaired**, and the stream replayed fro
 - **reading it fails**, such as a timeout or a right that's gone. The snapshot is read with its own statement, so the
   journal read can go on without it.
 
-Each of the last two is logged as a warning, with the aggregate type only. The activation then heals itself: its
-replay reads `every` or more events, so it writes a new snapshot in the background, as any read does. If the journal
-read fails too, the read throws, as it does today, and Orleans retries it.
+Each of the last two is logged as a warning, with the aggregate type only. If the journal read fails too, the read
+throws, as it does today, and Orleans retries it.
+
+**The activation then heals itself**, from the replay that served the request, with no second one:
+
+1. The request is served from the full replay, on the grain's scheduler, as without snapshots.
+2. The replayed state is serialized there, at once, before the grain takes its next call: `TState` is mutable, and a
+   later call would change it under a writer on another thread. The JSON is the copy.
+3. The corrective snapshot is written in the background, off the grain's scheduler. The request never waits for it,
+   and never sees it fail; a failed write is logged, and the next read or command tries again.
 
 ### How a snapshot goes stale
 
