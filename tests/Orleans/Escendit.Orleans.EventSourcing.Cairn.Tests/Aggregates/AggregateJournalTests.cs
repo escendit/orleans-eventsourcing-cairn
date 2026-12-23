@@ -6,7 +6,9 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Aggregates;
 using System.Text;
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
+using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fixtures;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
@@ -213,6 +215,218 @@ public class AggregateJournalTests
             () => Journal().ReadAsync(store, Apply, JournalReadReason.Activation, TestContext.Current.CancellationToken));
 
         Assert.Contains("version 2", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A usable snapshot is the state the read starts from: only the events after its version are read and folded,
+    /// and the version is the snapshot's plus theirs.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAUsableSnapshotWhenReadingThenFoldsOnlyTheEventsAfterIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 4, cancellationToken);
+        var snapshotted = new SalesOrderState { Placed = true, Amount = 80.00m, Currency = "CHF", Quantity = 100 };
+        store.SeedSnapshot(Stream, Snapshot(3, snapshotted), store[Stream][2].Event.Id);
+        using var capture = new TelemetryCapture();
+
+        var read = await SnapshotJournal(capture.Telemetry).ReadAsync(
+            store,
+            store,
+            Apply,
+            JournalReadReason.Activation,
+            cancellationToken);
+
+        Assert.Equal((5, 3), (read.Version, read.SnapshotVersion));
+        Assert.Equal(102, read.State.Quantity);
+        Assert.Equal([(Stream, 3)], store.ReadsAfter);
+        Assert.Equal(2, Assert.Single(capture.Of("cairn.journal.read.events")).Value);
+    }
+
+    /// <summary>
+    /// Without a snapshot, or with one of another state, or at an event that isn't stored, the stream is read from
+    /// its first event, and the read says it started from none.
+    /// </summary>
+    /// <param name="status">Why the snapshot can't be used.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData(JournalSnapshotStatus.Missing)]
+    [InlineData(JournalSnapshotStatus.StateMismatch)]
+    [InlineData(JournalSnapshotStatus.EventMismatch)]
+    public async Task GivenNoUsableSnapshotWhenReadingThenReplaysTheWholeStream(JournalSnapshotStatus status)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 2, cancellationToken);
+        var wrong = new SalesOrderState { Placed = true, Quantity = 100 };
+        switch (status)
+        {
+            case JournalSnapshotStatus.StateMismatch:
+                store.SeedSnapshot(Stream, Snapshot(2, wrong) with { StateHash = "another" }, store[Stream][1].Event.Id);
+                break;
+            case JournalSnapshotStatus.EventMismatch:
+                store.SeedSnapshot(Stream, Snapshot(2, wrong), SequentialJournalEventIdGenerator.Id(99));
+                break;
+            default:
+                break;
+        }
+
+        var read = await SnapshotJournal().ReadAsync(store, store, Apply, JournalReadReason.Activation, cancellationToken);
+
+        Assert.Equal((3, 0, 2), (read.Version, read.SnapshotVersion, read.State.Quantity));
+    }
+
+    /// <summary>
+    /// A snapshot whose data isn't a state of the build is never applied: the stream is read from its first event,
+    /// with a warning that names the aggregate type only.
+    /// </summary>
+    /// <param name="data">The snapshot's data.</param>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Theory]
+    [InlineData("{\"placed\":\"yes\"}")]
+    [InlineData("null")]
+    [InlineData("[1,2]")]
+    public async Task GivenAnUnreadableSnapshotWhenReadingThenReplaysTheWholeStreamAndWarns(string data)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 1, cancellationToken);
+        store.SeedSnapshot(
+            Stream,
+            Snapshot(2, new SalesOrderState()) with { Data = Encoding.UTF8.GetBytes(data) },
+            store[Stream][1].Event.Id);
+        using var capture = new TelemetryCapture();
+
+        var read = await SnapshotJournal(capture.Telemetry).ReadAsync(
+            store,
+            store,
+            Apply,
+            JournalReadReason.Activation,
+            cancellationToken);
+
+        Assert.Equal((2, 0, 1), (read.Version, read.SnapshotVersion, read.State.Quantity));
+        var warning = Assert.Single(capture.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("'sales.order'", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("org-01", warning.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A snapshot read that fails is answered by the journal alone: the stream is read from its first event, with a
+    /// warning that names the aggregate type and the error's type, never its message.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTheSnapshotReadFailsWhenReadingThenReplaysTheWholeStreamAndWarns()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 1, cancellationToken);
+        var snapshots = new FailingSnapshotStore(store, new TimeoutException("org-01/order-0001 timed out"));
+        using var capture = new TelemetryCapture();
+
+        var read = await SnapshotJournal(capture.Telemetry).ReadAsync(
+            store,
+            snapshots,
+            Apply,
+            JournalReadReason.Activation,
+            cancellationToken);
+
+        Assert.Equal((2, 0), (read.Version, read.SnapshotVersion));
+        var warning = Assert.Single(capture.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains(typeof(TimeoutException).FullName!, warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("org-01", warning.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A gap in the versions after the snapshot isn't folded either: the read fails, as without a snapshot.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAGapAfterTheSnapshotWhenReadingThenThrows()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 1, cancellationToken);
+        var line = store[Stream][1];
+        store.Seed(Stream, line with { Version = 4, Event = line.Event with { Id = SequentialJournalEventIdGenerator.Id(50) } });
+        store.SeedSnapshot(Stream, Snapshot(2, new SalesOrderState { Placed = true }), line.Event.Id);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => SnapshotJournal().ReadAsync(
+            store,
+            store,
+            Apply,
+            JournalReadReason.Activation,
+            cancellationToken));
+
+        Assert.Contains("version 4 after version 2", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Without snapshots registered, the snapshot store isn't asked, and the read is the whole stream.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoSnapshotsRegisteredWhenReadingThenTheSnapshotStoreIsNotAsked()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 1, cancellationToken);
+        store.SeedSnapshot(Stream, Snapshot(2, new SalesOrderState { Quantity = 100 }), store[Stream][1].Event.Id);
+
+        var read = await Journal().ReadAsync(store, store, Apply, JournalReadReason.Activation, cancellationToken);
+
+        Assert.Equal((2, 0, 1), (read.Version, read.SnapshotVersion, read.State.Quantity));
+        Assert.Empty(store.ReadsAfter);
+    }
+
+    /// <summary>
+    /// A snapshot is the state's JSON at a version, with the build's state version and state hash.
+    /// </summary>
+    [Fact]
+    public void GivenAStateWhenCreatingASnapshotThenItIsTheStatesJsonWithTheBuildsStateVersionAndHash()
+    {
+        var journal = SnapshotJournal();
+        var state = new SalesOrderState { Placed = true, Amount = 80.00m, Currency = "CHF", Quantity = 2 };
+
+        var snapshot = journal.CreateSnapshot(state, 3);
+
+        Assert.Equal(Snapshot(3, state) with { Data = snapshot.Data }, snapshot);
+        Assert.Equal(
+            """{"placed":true,"amount":80.00,"currency":"CHF","quantity":2}""",
+            Encoding.UTF8.GetString(snapshot.Data.Span));
+    }
+
+    private static AggregateJournal<SalesOrderState, SalesOrderEvent> SnapshotJournal(JournalTelemetry? telemetry = null)
+    {
+        var registration = SalesOrderRegistrations.Build(aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, every: 2));
+        return new(
+            Stream,
+            EventRegistry.Create(SalesOrderRegistration.AggregateType, registration),
+            Source,
+            telemetry ?? DiscardedTelemetry.Instance,
+            SnapshotSettings.Create(registration.Snapshots!));
+    }
+
+    private static JournalSnapshot Snapshot(int version, SalesOrderState state) =>
+        new(
+            version,
+            1,
+            StateContractHash.Compute(SalesOrderJson.Default.SalesOrderState),
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(state, SalesOrderJson.Default.SalesOrderState));
+
+    // An order placed, then the given number of lines of quantity 1, as stored events.
+    private static async Task SeedAsync(InMemoryJournalStore store, int lines, CancellationToken cancellationToken)
+    {
+        var journal = Journal();
+        List<Recorded<SalesOrderEvent>> events = [Record(new OrderPlaced(80.00m, "CHF"), id: 1)];
+        for (var i = 0; i < lines; i++)
+        {
+            events.Add(Record(new OrderLineAdded($"sku-{i}", 1), id: i + 2));
+        }
+
+        Assert.True(await journal.AppendAsync(store, events, 0, cancellationToken));
     }
 
     private static bool IsOfStream(EventFixture fixture) => fixture.Stream == Stream;

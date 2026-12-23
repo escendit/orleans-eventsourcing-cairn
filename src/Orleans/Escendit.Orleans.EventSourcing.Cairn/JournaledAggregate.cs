@@ -79,12 +79,13 @@ public abstract class JournaledAggregate<TState, TEvent>
         base.Participate(lifecycle);
 
         // Before the log-consistency provider sets up and reads the state: Orleans retries a failed read without end,
-        // so an invalid key must fail the activation first.
-        lifecycle.Subscribe<JournaledAggregate<TState, TEvent>>(GrainLifecycleStage.SetupState - 1, CheckKey);
+        // so an invalid key, or snapshots of another state, must fail the activation first.
+        lifecycle.Subscribe<JournaledAggregate<TState, TEvent>>(GrainLifecycleStage.SetupState - 1, CheckActivation);
     }
 
     /// <summary>
-    /// Reads the aggregate's events from the journal, upcasts them, and folds them into a new state.
+    /// Reads the aggregate's events from the journal, upcasts them, and folds them into a new state. With snapshots
+    /// on, the read starts from the aggregate's snapshot, when it's usable, and reads only the events after it.
     /// </summary>
     /// <remarks>
     /// Called by the <c>CustomStorage</c> log-consistency provider; grain code never calls it.
@@ -94,9 +95,10 @@ public abstract class JournaledAggregate<TState, TEvent>
     {
         // Until the state is loaded once, a read is the activation's; every read after it reloads.
         var reason = _stateLoaded ? JournalReadReason.Reload : JournalReadReason.Activation;
-        var state = await Journal.ReadAsync(GetStore(), Apply, reason, CancellationToken.None);
+        var snapshotStore = Journal.Snapshots is null ? null : GetSnapshotStore();
+        var read = await Journal.ReadAsync(GetStore(), snapshotStore, Apply, reason, CancellationToken.None);
         _stateLoaded = true;
-        return state;
+        return new KeyValuePair<int, TState>(read.Version, read.State);
     }
 
     /// <summary>
@@ -198,9 +200,17 @@ public abstract class JournaledAggregate<TState, TEvent>
         }
     }
 
-    private Task CheckKey(CancellationToken cancellationToken)
+    private Task CheckActivation(CancellationToken cancellationToken)
     {
         _ = Key;
+        var snapshots = ServiceProvider.GetService<JournalAggregateCatalog>()?.GetSnapshots(GetType());
+        if (snapshots is not null && snapshots.StateType != typeof(TState))
+        {
+            throw new InvalidOperationException(
+                $"The grain {GetType()} registers snapshots of {snapshots.StateType}, but its state is "
+                + $"{typeof(TState)}: pass the JsonTypeInfo of {typeof(TState).Name} to WithSnapshots.");
+        }
+
         return Task.CompletedTask;
     }
 
@@ -227,7 +237,8 @@ public abstract class JournaledAggregate<TState, TEvent>
             Key.ToStream(registry.AggregateType),
             registry,
             options.Source,
-            telemetry);
+            telemetry,
+            catalog.GetSnapshots(GetType()));
     }
 
     private IJournalStore GetStore() =>
@@ -235,4 +246,12 @@ public abstract class JournaledAggregate<TState, TEvent>
         ?? throw new InvalidOperationException(
             $"No {nameof(IJournalStore)} is registered on the silo, which the CustomStorage log-consistency provider "
             + "needs: register one, such as with AddCairnPostgreSqlJournal().");
+
+    // Never missing once the silo started: the startup validation stops a silo whose aggregate takes snapshots
+    // without a snapshot store. There's no fallback to reading without it.
+    private IJournalSnapshotStore GetSnapshotStore() =>
+        ServiceProvider.GetService<IJournalSnapshotStore>()
+        ?? throw new InvalidOperationException(
+            $"The aggregate type '{Journal.Stream.AggregateType}' takes snapshots, but no {nameof(IJournalSnapshotStore)} "
+            + "is registered on the silo: register one, such as with AddCairnPostgreSqlJournal().");
 }

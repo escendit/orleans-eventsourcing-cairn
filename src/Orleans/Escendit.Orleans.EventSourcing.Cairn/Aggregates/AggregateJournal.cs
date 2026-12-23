@@ -4,9 +4,11 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 
 /// <summary>
 /// One aggregate's events in the journal: how its raised events are written, and how its stored events are read,
@@ -21,11 +23,13 @@ using Escendit.Orleans.EventSourcing.Cairn.Journal;
 /// <param name="registry">The aggregate's event registry.</param>
 /// <param name="source">The CloudEvent <c>source</c> of the events it raises.</param>
 /// <param name="telemetry">The spans, metrics, and logs of its appends and reads.</param>
+/// <param name="snapshots">Its snapshot settings, or <see langword="null"/> when its aggregate type takes none.</param>
 internal sealed class AggregateJournal<TState, TEvent>(
     JournalStreamId stream,
     EventRegistry registry,
     string source,
-    JournalTelemetry telemetry)
+    JournalTelemetry telemetry,
+    SnapshotSettings? snapshots = null)
     where TState : class, new()
     where TEvent : class, IJournalEvent
 {
@@ -43,6 +47,12 @@ internal sealed class AggregateJournal<TState, TEvent>(
     /// </summary>
     /// <value>The stream.</value>
     public JournalStreamId Stream => stream;
+
+    /// <summary>
+    /// Gets the aggregate type's snapshot settings.
+    /// </summary>
+    /// <value>The settings, or <see langword="null"/> when its aggregate type takes no snapshots.</value>
+    public SnapshotSettings? Snapshots => snapshots;
 
     /// <summary>
     /// Writes a raised event as it's stored, and checks that the journal store will take it.
@@ -143,14 +153,52 @@ internal sealed class AggregateJournal<TState, TEvent>(
         JournalReadReason reason,
         CancellationToken cancellationToken)
     {
+        var read = await ReadAsync(store, null, apply, reason, cancellationToken);
+        return new KeyValuePair<int, TState>(read.Version, read.State);
+    }
+
+    /// <summary>
+    /// Reads the aggregate's state: from its snapshot and the events after it, when its aggregate type takes
+    /// snapshots and the snapshot is usable, or else from every event. Each event is upcast to its current shape and
+    /// folded into the state.
+    /// </summary>
+    /// <remarks>
+    /// A snapshot is never upcast or repaired. One that's of another state, at an event that isn't stored, whose data
+    /// isn't a state, or whose read fails, is ignored, and the stream is read from its first event. A failed journal
+    /// read still throws.
+    /// </remarks>
+    /// <param name="store">The journal store.</param>
+    /// <param name="snapshotStore">The snapshot store, or <see langword="null"/> to read every event.</param>
+    /// <param name="apply">Folds one event into the state.</param>
+    /// <param name="reason">Why the state is read.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The version, the state, and the version of the snapshot it started from.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A stored event can't be read (see <see cref="EventRegistry.Deserialize"/>), or the versions have a gap.
+    /// </exception>
+    public async Task<AggregateRead<TState>> ReadAsync(
+        IJournalStore store,
+        IJournalSnapshotStore? snapshotStore,
+        Action<TState, TEvent> apply,
+        JournalReadReason reason,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(apply);
         var operation = telemetry.StartRead(stream.AggregateType, reason);
-        var state = new TState();
-        var version = 0;
+        TState state;
+        int snapshotVersion;
+        var eventCount = 0;
         try
         {
-            await foreach (var recorded in store.ReadAsync(stream, cancellationToken))
+            (state, snapshotVersion) = snapshots is not null && snapshotStore is not null
+                ? await RestoreAsync(snapshotStore, snapshots, cancellationToken)
+                : (new TState(), 0);
+            var version = snapshotVersion;
+            var events = snapshotVersion > 0
+                ? snapshotStore!.ReadAfterAsync(stream, snapshotVersion, cancellationToken)
+                : store.ReadAsync(stream, cancellationToken);
+            await foreach (var recorded in events)
             {
                 if (recorded.Version != version + 1)
                 {
@@ -164,6 +212,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
                         + $"{typeof(TEvent)}.");
                 apply(state, @event);
                 version = recorded.Version;
+                eventCount++;
             }
         }
         catch (Exception exception)
@@ -173,9 +222,24 @@ internal sealed class AggregateJournal<TState, TEvent>(
         }
 
         // Outside the try, so a read is reported once, as completed or as failed. The versions have no gap, so the
-        // version is the number of events read.
-        telemetry.CompleteRead(operation, version);
-        return new KeyValuePair<int, TState>(version, state);
+        // version is the snapshot's plus the number of events read after it.
+        telemetry.CompleteRead(operation, eventCount);
+        return new AggregateRead<TState>(snapshotVersion + eventCount, state, snapshotVersion);
+    }
+
+    /// <summary>
+    /// Writes a state as a snapshot of the aggregate at a version.
+    /// </summary>
+    /// <param name="state">The confirmed state.</param>
+    /// <param name="version">The confirmed version the state is at.</param>
+    /// <returns>The snapshot, with the build's state version and state hash.</returns>
+    /// <exception cref="InvalidOperationException">The aggregate type takes no snapshots.</exception>
+    public JournalSnapshot CreateSnapshot(TState state, int version)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var settings = snapshots ?? throw new InvalidOperationException(
+            $"The aggregate type '{stream.AggregateType}' takes no snapshots.");
+        return new JournalSnapshot(version, settings.StateVersion, settings.StateHash, settings.Serialize(state));
     }
 
     /// <summary>
@@ -206,6 +270,55 @@ internal sealed class AggregateJournal<TState, TEvent>(
         // Outside the try, so an append is reported once, as answered or as failed.
         telemetry.CompleteAppend(operation, events.Count, expectedVersion, appended);
         return appended;
+    }
+
+    // The state the read starts from: the snapshot's, or a new state at version 0 when there's none to use.
+    private async Task<(TState State, int Version)> RestoreAsync(
+        IJournalSnapshotStore snapshotStore,
+        SnapshotSettings settings,
+        CancellationToken cancellationToken)
+    {
+        JournalSnapshotRead read;
+        try
+        {
+            read = await snapshotStore.ReadSnapshotAsync(
+                stream,
+                settings.StateVersion,
+                settings.StateHash,
+                cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The snapshot is read with its own statement, so the journal can answer the read without it.
+            telemetry.SnapshotReadFailed(stream.AggregateType, exception);
+            return (new TState(), 0);
+        }
+
+        if (read is not { Status: JournalSnapshotStatus.Usable, Snapshot: { } snapshot })
+        {
+            if (read.Status != JournalSnapshotStatus.Missing)
+            {
+                telemetry.SnapshotIgnored(stream.AggregateType, read.Status);
+            }
+
+            return (new TState(), 0);
+        }
+
+        try
+        {
+            if (settings.Deserialize(snapshot.Data) is TState state)
+            {
+                return (state, snapshot.Version);
+            }
+
+            telemetry.SnapshotUnreadable(stream.AggregateType, null);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            telemetry.SnapshotUnreadable(stream.AggregateType, exception);
+        }
+
+        return (new TState(), 0);
     }
 
     private void CheckOrganization(Recorded<TEvent> recorded)
