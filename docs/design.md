@@ -373,7 +373,8 @@ nobody looks. See [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.
 A silo checks its journal before it becomes active, as a silo lifecycle participant
 (`JournalStartupValidator`):
 
-1. **The registrations**, always: see [Events and upcasters](#events-majors-and-upcasters).
+1. **The registrations**, always: see [Events and upcasters](#events-majors-and-upcasters). For a grain that takes
+   snapshots, the `JsonTypeInfo` passed to `WithSnapshots` must be for its `TState`.
 2. **The database**, only for grains whose provider is `CustomStorage`, through the store's `IJournalValidator`,
    which only reads:
    - each grain's table exists, and has its catalog row;

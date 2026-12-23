@@ -300,8 +300,9 @@ migration role: the startup checks report the excess rights (see `PrivilegeCheck
 ## Startup checks and health
 
 When the silo starts, before it becomes active, Cairn checks the registrations of every journal aggregate: every
-event type registered, a path from every older major to the current one, no `type` mapped to two CLR types, and no
-aggregate type used by two grains. A problem stops the silo.
+event type registered, a path from every older major to the current one, no `type` mapped to two CLR types, no
+aggregate type used by two grains, and, for a grain that takes snapshots, a `JsonTypeInfo` passed to `WithSnapshots`
+for the grain's own `TState`. A problem stops the silo.
 
 Then, for each grain under `CustomStorage`, it checks the journal through the store's `IJournalValidator`, such as the
 one `AddCairnPostgreSqlJournal()` registers. It only reads.

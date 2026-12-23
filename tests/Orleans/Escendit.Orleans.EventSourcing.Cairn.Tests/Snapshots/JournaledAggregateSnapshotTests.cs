@@ -49,27 +49,26 @@ public class JournaledAggregateSnapshotTests
     }
 
     /// <summary>
-    /// Snapshots registered with another state than the grain's fail the activation, before the state is read.
+    /// Snapshots registered with another state than the grain's stop the silo when it starts, before any grain is
+    /// activated or any state is read.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task GivenSnapshotsOfAnotherStateWhenTheGrainActivatesThenTheActivationFails()
+    public async Task GivenSnapshotsOfAnotherStateWhenTheSiloStartsThenItFails()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new InMemoryJournalStore();
-        await using var cluster = await StartAsync(
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => StartAsync(
             store,
             aggregate =>
             {
                 SalesOrderRegistration.Configure(aggregate);
                 aggregate.WithSnapshots(ContractJson.Default.PlainState, stateVersion: 1);
             },
-            cancellationToken);
+            cancellationToken));
 
-        var exception = await Assert.ThrowsAnyAsync<Exception>(
-            () => cluster.Client.GetGrain<ISalesOrderGrain>("org-01/order-01").GetView(cancellationToken));
-
-        Assert.Contains(nameof(PlainState), exception.Message, StringComparison.Ordinal);
+        Assert.Contains($"registers snapshots of {typeof(PlainState)}", exception.ToString(), StringComparison.Ordinal);
         Assert.Empty(store.ReadsAfter);
     }
 

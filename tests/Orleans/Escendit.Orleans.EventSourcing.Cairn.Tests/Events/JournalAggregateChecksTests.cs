@@ -8,6 +8,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
+using Escendit.Orleans.EventSourcing.Cairn.Tests.Snapshots.Contracts;
 using Xunit;
 
 /// <summary>
@@ -439,6 +440,41 @@ public class JournalAggregateChecksTests
             problems,
             $"the aggregate type '{SalesOrderRegistration.AggregateType}' is used by more than one grain",
             typeof(SalesOrderTwinGrain).FullName!);
+    }
+
+    /// <summary>
+    /// Snapshots registered with the grain's own state have no problem.
+    /// </summary>
+    [Fact]
+    public void GivenSnapshotsOfTheGrainsStateWhenCheckingThenFindsNoProblem()
+    {
+        var registration = SalesOrderRegistrations.Build(
+            aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, every: 10));
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        Assert.Empty(problems);
+    }
+
+    /// <summary>
+    /// Snapshots registered with the <c>JsonTypeInfo</c> of another state than the grain's <c>TState</c> are
+    /// reported when the silo starts, not when the grain first activates.
+    /// </summary>
+    [Fact]
+    public void GivenSnapshotsOfAnotherStateWhenCheckingThenReportsIt()
+    {
+        var registration = SalesOrderRegistrations.Build(aggregate =>
+        {
+            SalesOrderRegistration.Configure(aggregate);
+            aggregate.WithSnapshots(ContractJson.Default.PlainState, stateVersion: 1);
+        });
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        AssertSingleProblem(
+            problems,
+            $"registers snapshots of {typeof(PlainState)}, but its state is {typeof(SalesOrderState)}",
+            "pass the JsonTypeInfo of SalesOrderState to WithSnapshots");
     }
 
     /// <summary>
