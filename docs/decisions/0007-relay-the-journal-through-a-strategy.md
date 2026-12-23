@@ -168,6 +168,24 @@ the table. Each v1 row reads as the migration's own transaction id, which sorts 
 rows stay in `position` order. This was checked on PostgreSQL 18.7 (the image the integration tests pin); #52 tests it
 on the migration.
 
+**Two migrations, so appends never wait for the index.** Building an index on a table that already holds events
+blocks the table's inserts until it's done. The migrations only add a column and an index, and never touch an event,
+so Cairn's change comes in two steps:
+
+1. **A migration in a transaction**, like every other: the column on every catalogued table, the `relays` schema,
+   and `relays.checkpoints`. Adding the column only changes the catalog, but it takes each table's exclusive lock for
+   that moment, so the migration sets a `lock_timeout` and fails rather than queue behind a long transaction.
+2. **A migration outside a transaction** (`TransactionBehavior.None`): `CREATE INDEX CONCURRENTLY` on every catalogued
+   table, one statement each. Appends go on while it builds. PostgreSQL allows neither a transaction nor a `DO`
+   block around it, so the migration reads the catalog itself and runs one statement per table. A concurrent build
+   that fails leaves an invalid index behind, which `IF NOT EXISTS` would then skip, so each table's step first drops
+   the index if it's invalid, then builds it. Running the migration again after a failure finishes what's left.
+
+The schema version the relay needs is the second one's. `Create.JournalTable` creates an empty table, so it builds the
+index the ordinary way, in the application's migration. The relay's startup checks report an index that's missing
+or invalid, for each aggregate type; without it, the relay would still be correct, but would read a whole table for
+every batch.
+
 **Lag.** The horizon waits for the oldest transaction that holds an id in the **whole server**, not only in the
 journal: a long migration, a forgotten open transaction, a prepared transaction, another database on the same server.
 Nothing is skipped; it's only late. The relay measures how far behind it is and why (see
@@ -277,8 +295,8 @@ Create.RelayAccess("cairn_relay", "sales.order");  // or the listed aggregate ty
 - An aggregate type that isn't catalogued throws, and grants nothing. The role can't be `public`.
 - `Delete.RelayAccess` revokes the same, for `Down()`.
 
-When the relay starts, its strategy checks every table it will read, the columns, the checkpoint table, the rights,
-and the schema version, and the relay doesn't publish anything while one is missing. It names the aggregate type and
+When the relay starts, its strategy checks every table it will read, the columns, the index, the checkpoint table,
+the rights, and the schema version, and the relay doesn't publish anything while one is missing. It names the aggregate type and
 what's missing, as the silo's checks do. More than it needs, such as `INSERT` on a journal table, is reported like the
 silo's `PrivilegeCheck`.
 
@@ -346,13 +364,19 @@ opt-in, or a new ADR raises the budget.
 - **The index name `<table>_transaction_id_position_idx`.** Rejected: its 31 bytes after a 49-byte table name are
   past PostgreSQL's 63. `_relay_idx` leaves 59.
 - **No budget for the append path, only a measurement.** Rejected: every silo pays it, so it has a limit.
+- **The column and the index in one migration, in its transaction.** Rejected: the index build would block every
+  append to a large table until it's done. **`CREATE INDEX CONCURRENTLY` without the check for an invalid index** is
+  rejected too: a build that failed once would be skipped for good.
 
 ## Consequences
 
-- **Every journal table changes shape**, by a Cairn migration over the catalog and in `Create.JournalTable`: the
-  column, and the index `<table>_relay_idx`. The name rules in `JournalTableName` hold. Building the index on a large
-  table blocks its appends while it runs; #52 decides whether the migration builds it `CONCURRENTLY`, and the upgrade
-  notes say how long to expect. The schema version the startup validation needs goes up.
+- **Every journal table changes shape**, by two Cairn migrations over the catalog and in `Create.JournalTable`: the
+  column, and the index `<table>_relay_idx`. The name rules in `JournalTableName` hold. Appends go on while the index
+  is built, but the build takes longer than an ordinary one, and waits for transactions already running on the
+  table; the upgrade notes say so. The schema version the startup validation needs goes up.
+- **Cairn's first migration outside a transaction.** If it stops partway, some tables have the index and some don't,
+  and running it again finishes them. #52 tests that it runs outside a transaction even when the application's runner
+  uses one transaction per session (`TransactionPerSession`), or documents that it can't.
 - **A new schema, `relays`**, with one table, created by Cairn's migration, which stops if the name is taken, as the
   `snapshots` schema does.
 - **Five packages.** `AGENTS.md`, [Build](../agents/build.md), [`docs/design.md`](../design.md) (its components and
