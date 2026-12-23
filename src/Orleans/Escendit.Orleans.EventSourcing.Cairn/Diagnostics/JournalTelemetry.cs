@@ -267,8 +267,8 @@ internal sealed partial class JournalTelemetry
     /// <param name="operation">The snapshot read.</param>
     /// <param name="outcome">How it ended.</param>
     /// <param name="exception">
-    /// The error, for a snapshot that couldn't be read or deserialized; its message isn't reported, as it may name the
-    /// organization or the aggregate.
+    /// The error, for a snapshot that couldn't be read or deserialized, or whose read was cancelled; its message isn't
+    /// reported, as it may name the organization or the aggregate.
     /// </param>
     public void CompleteSnapshotRead(SnapshotOperation operation, SnapshotReadOutcome outcome, Exception? exception = null)
     {
@@ -310,7 +310,7 @@ internal sealed partial class JournalTelemetry
                 activity.SetTag(JournalTelemetryTags.ErrorType, errorType);
             }
 
-            if (outcome == SnapshotReadOutcome.Failed)
+            if (outcome is SnapshotReadOutcome.Failed or SnapshotReadOutcome.Cancelled)
             {
                 activity.SetStatus(ActivityStatusCode.Error);
             }
@@ -544,6 +544,7 @@ internal sealed partial class JournalTelemetry
         SnapshotReadOutcome.StateMismatch => JournalTelemetryTags.StateMismatch,
         SnapshotReadOutcome.EventMismatch => JournalTelemetryTags.EventMismatch,
         SnapshotReadOutcome.Unreadable => JournalTelemetryTags.Unreadable,
+        SnapshotReadOutcome.Cancelled => JournalTelemetryTags.Cancelled,
         _ => JournalTelemetryTags.Failed,
     };
 

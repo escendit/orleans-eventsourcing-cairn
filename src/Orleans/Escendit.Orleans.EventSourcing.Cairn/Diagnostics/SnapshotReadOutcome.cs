@@ -37,4 +37,9 @@ internal enum SnapshotReadOutcome
     /// The snapshot store failed to answer.
     /// </summary>
     Failed,
+
+    /// <summary>
+    /// The read was cancelled before the snapshot store answered, so the read fails with it.
+    /// </summary>
+    Cancelled,
 }

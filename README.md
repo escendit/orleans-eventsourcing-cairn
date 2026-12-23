@@ -388,8 +388,10 @@ services.AddOpenTelemetry()
   `cairn.journal.read.events` are the number of events read after the snapshot.
 - **`cairn.snapshot.read.outcome`** is `used`, or why the snapshot was ignored: `missing`, `state_mismatch` (another
   state version or state hash), `event_mismatch` (its event isn't stored), `unreadable` (its data isn't a state, with
-  the deserializer's `error.type`), or `failed` (the store failed, with its `error.type`; the span has the error
-  status). Only `failed` is an error: the journal answers the read in every case but `used`.
+  the deserializer's `error.type`), `failed` (the store failed, with its `error.type`; the span has the error
+  status), or `cancelled` (the read was cancelled first, with its `error.type`; the span has the error status, and
+  nothing is logged). Only `failed` and `cancelled` are errors: the journal answers the read in every case but `used`
+  and `cancelled`, and a cancelled read fails.
 - **`cairn.snapshot.reason`** is `command` (after a command, awaited), `request` (`TakeSnapshot()`, awaited), or
   `read` (after a replay, in the background). A background write is a span of its own, linked to the
   `cairn.journal.read` that queued it.

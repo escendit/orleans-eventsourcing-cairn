@@ -454,6 +454,42 @@ public class JournalTelemetryTests
     }
 
     /// <summary>
+    /// A snapshot read that the read's cancellation stops is an error span, counted as cancelled with the error's
+    /// type, and never logged; the read is cancelled with it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenACancelledReadWhenReadingTheSnapshotThenItIsAnErrorSpanAndCountedAsCancelled()
+    {
+        var store = Seed(2);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        var cancelled = new FailingSnapshotStore(store, new OperationCanceledException(cancellation.Token));
+        using var capture = new TelemetryCapture();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SnapshotJournal(capture).ReadAsync(
+            store,
+            cancelled,
+            (state, @event) => state.Apply(@event),
+            JournalReadReason.Activation,
+            cancellation.Token));
+
+        var (readSpan, snapshotSpan) = ReadSpans(capture);
+        Assert.Equal(ActivityStatusCode.Error, snapshotSpan.Status);
+        Assert.Null(snapshotSpan.StatusDescription);
+        Assert.Equal("cancelled", snapshotSpan.GetTagItem("cairn.snapshot.read.outcome"));
+        Assert.Equal(typeof(OperationCanceledException).FullName, snapshotSpan.GetTagItem("error.type"));
+        Assert.Equal(ActivityStatusCode.Error, readSpan.Status);
+        AssertTags(
+            Assert.Single(capture.Of("cairn.snapshot.reads")),
+            ("cairn.aggregate.type", AggregateType),
+            ("cairn.snapshot.read.outcome", "cancelled"),
+            ("error.type", typeof(OperationCanceledException).FullName));
+        Assert.Single(capture.Of("cairn.snapshot.read.duration"));
+        Assert.DoesNotContain(capture.Logs, log => log.Level >= LogLevel.Warning);
+    }
+
+    /// <summary>
     /// A snapshot written after a command, or on the grain's request, is a span under the caller's, and is counted
     /// and timed with its reason.
     /// </summary>

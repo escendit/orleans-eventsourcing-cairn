@@ -110,6 +110,11 @@ internal static class JournalTelemetryTags
     public const string Unreadable = "unreadable";
 
     /// <summary>
+    /// The snapshot read outcome of <see cref="Diagnostics.SnapshotReadOutcome.Cancelled"/>.
+    /// </summary>
+    public const string Cancelled = "cancelled";
+
+    /// <summary>
     /// The snapshot read or write outcome when the store, or the state's serialization, failed.
     /// </summary>
     public const string Failed = "failed";

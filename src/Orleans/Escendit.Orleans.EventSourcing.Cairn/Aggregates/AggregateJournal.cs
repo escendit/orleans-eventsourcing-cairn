@@ -390,6 +390,12 @@ internal sealed class AggregateJournal<TState, TEvent>(
             telemetry.CompleteSnapshotRead(operation, SnapshotReadOutcome.Failed, exception);
             return (new TState(), 0);
         }
+        catch (Exception exception)
+        {
+            // The read is cancelled, so it fails with the snapshot's; the span ends here, not with the read's.
+            telemetry.CompleteSnapshotRead(operation, SnapshotReadOutcome.Cancelled, exception);
+            throw;
+        }
 
         if (read is not { Status: JournalSnapshotStatus.Usable, Snapshot: { } snapshot })
         {
