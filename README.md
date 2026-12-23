@@ -11,8 +11,9 @@ versions up to date, when the grain activates.
 - Checks when the silo starts, a health check, and telemetry through `System.Diagnostics`.
 - The same grain code runs under Orleans' `LogStorage` provider, without a database.
 
-Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is heading for its first release candidate. How
-it's built, and why, is in the [design](docs/design.md).
+Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in release candidates: the first,
+[`10.4.2-rc.1`](https://github.com/escendit/orleans-eventsourcing-cairn/releases/tag/v10.4.2-rc.1), is on nuget.org
+(see [Installing](#installing)). How it's built, and why, is in the [design](docs/design.md).
 
 ## Contents
 
