@@ -56,4 +56,12 @@ public interface ISalesOrderGrain : IGrainWithStringKey
     /// <returns>A task that completes when the deactivation is requested.</returns>
     [Alias("deactivate")]
     Task Deactivate(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Takes a snapshot of the order now, where snapshots apply; elsewhere, does nothing.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the snapshot is written, or when there's none to write.</returns>
+    [Alias("take-snapshot")]
+    Task TakeSnapshot(CancellationToken cancellationToken);
 }

@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
+using Escendit.Orleans.EventSourcing.Cairn.Hosting;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 
@@ -243,6 +244,68 @@ internal sealed class AggregateJournal<TState, TEvent>(
     }
 
     /// <summary>
+    /// Writes a snapshot of the aggregate now, and waits for it. A write that fails, or a state that can't be
+    /// serialized, is logged and never thrown: the events are stored already.
+    /// </summary>
+    /// <param name="store">The snapshot store.</param>
+    /// <param name="state">The confirmed state, serialized before this returns its task.</param>
+    /// <param name="version">The confirmed version the state is at.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> if the store answered: it wrote the snapshot, had it or a later one already, or has no
+    /// event at its version; <see langword="false"/> if the write failed.
+    /// </returns>
+    public Task<bool> WriteSnapshotAsync(
+        IJournalSnapshotStore store,
+        TState state,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        JournalSnapshot snapshot;
+        try
+        {
+            // Now, on the grain's scheduler, before a later call can change the state: the JSON is the copy.
+            snapshot = CreateSnapshot(state, version);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            telemetry.SnapshotWriteFailed(stream.AggregateType, exception);
+            return Task.FromResult(false);
+        }
+
+        return WriteSnapshotCoreAsync(store, snapshot, cancellationToken);
+    }
+
+    /// <summary>
+    /// Queues a snapshot of the aggregate to be written in the background, and doesn't wait for it. A state that
+    /// can't be serialized is logged, and nothing is queued.
+    /// </summary>
+    /// <param name="writer">The silo's queue of background snapshot writes.</param>
+    /// <param name="store">The snapshot store.</param>
+    /// <param name="state">The confirmed state, serialized before this returns.</param>
+    /// <param name="version">The confirmed version the state is at.</param>
+    /// <returns>The queued write, or <see langword="null"/> when the state couldn't be serialized.</returns>
+    public QueuedSnapshot? QueueSnapshot(
+        JournalSnapshotWriter writer,
+        IJournalSnapshotStore store,
+        TState state,
+        int version)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(store);
+        try
+        {
+            return writer.Enqueue(store, stream, CreateSnapshot(state, version));
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            telemetry.SnapshotWriteFailed(stream.AggregateType, exception);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Reports a command that lost a conflict on each of its attempts.
     /// </summary>
     /// <param name="attempts">The number of attempts.</param>
@@ -270,6 +333,24 @@ internal sealed class AggregateJournal<TState, TEvent>(
         // Outside the try, so an append is reported once, as answered or as failed.
         telemetry.CompleteAppend(operation, events.Count, expectedVersion, appended);
         return appended;
+    }
+
+    private async Task<bool> WriteSnapshotCoreAsync(
+        IJournalSnapshotStore store,
+        JournalSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await store.WriteSnapshotAsync(stream, snapshot, cancellationToken);
+            return true;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Never the command's failure: its events are stored, and the next read or command tries again.
+            telemetry.SnapshotWriteFailed(stream.AggregateType, exception);
+            return false;
+        }
     }
 
     // The state the read starts from: the snapshot's, or a new state at version 0 when there's none to use.

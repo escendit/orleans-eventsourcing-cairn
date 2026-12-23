@@ -217,3 +217,13 @@ static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.operator
 static Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead.operator ==(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead? left, Escendit.Orleans.EventSourcing.Cairn.Journal.JournalSnapshotRead? right) -> bool
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotValidator
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalSnapshotValidator.ValidateSnapshotsAsync(System.Collections.Generic.IReadOnlyList<string!>! aggregateTypes, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Journal.JournalValidationFinding!>!>!
+const Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultSnapshotQueueCapacity = 1024 -> int
+const Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultSnapshotWriters = 2 -> int
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotDrainTimeout.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotDrainTimeout.set -> void
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotQueueCapacity.get -> int
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotQueueCapacity.set -> void
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotWriters.get -> int
+Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotWriters.set -> void
+static readonly Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultSnapshotDrainTimeout -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.TakeSnapshot() -> System.Threading.Tasks.Task!

@@ -111,6 +111,70 @@ public class EventJournalOptionsValidatorTests
     }
 
     /// <summary>
+    /// The queue of background snapshot writes holds 1,024 writes, drained by 2 writers, for up to 5 seconds when the
+    /// silo stops, unless set.
+    /// </summary>
+    [Fact]
+    public void GivenNewOptionsWhenReadingTheSnapshotDefaultsThenQueue1024WithTwoWritersAndDrainFor5Seconds()
+    {
+        var options = new EventJournalOptions();
+
+        Assert.Equal(
+            (1_024, 2, TimeSpan.FromSeconds(5)),
+            (options.SnapshotQueueCapacity, options.SnapshotWriters, options.SnapshotDrainTimeout));
+        Assert.Equal(
+            (EventJournalOptions.DefaultSnapshotQueueCapacity, EventJournalOptions.DefaultSnapshotWriters),
+            (options.SnapshotQueueCapacity, options.SnapshotWriters));
+        Assert.Equal(EventJournalOptions.DefaultSnapshotDrainTimeout, options.SnapshotDrainTimeout);
+    }
+
+    /// <summary>
+    /// The queue holds at least one write and has at least one writer, and the drain time is zero or more.
+    /// </summary>
+    /// <param name="capacity">The queue's capacity.</param>
+    /// <param name="writers">The number of writers.</param>
+    /// <param name="drainSeconds">The drain time, in seconds.</param>
+    /// <param name="option">The option that fails.</param>
+    [Theory]
+    [InlineData(0, 2, 5, nameof(EventJournalOptions.SnapshotQueueCapacity))]
+    [InlineData(1_024, 0, 5, nameof(EventJournalOptions.SnapshotWriters))]
+    [InlineData(1_024, 2, -1, nameof(EventJournalOptions.SnapshotDrainTimeout))]
+    public void GivenAnInvalidSnapshotOptionWhenValidatingThenFailsNamingIt(
+        int capacity,
+        int writers,
+        int drainSeconds,
+        string option)
+    {
+        var result = Validate(new EventJournalOptions
+        {
+            Source = "/sales",
+            SnapshotQueueCapacity = capacity,
+            SnapshotWriters = writers,
+            SnapshotDrainTimeout = TimeSpan.FromSeconds(drainSeconds),
+        });
+
+        Assert.True(result.Failed);
+        Assert.Contains(option, result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The smallest valid snapshot options are valid: one write, one writer, and no drain.
+    /// </summary>
+    [Fact]
+    public void GivenTheSmallestSnapshotOptionsWhenValidatingThenSucceeds()
+    {
+        var result = Validate(new EventJournalOptions
+        {
+            Source = "/sales",
+            SnapshotQueueCapacity = 1,
+            SnapshotWriters = 1,
+            SnapshotDrainTimeout = TimeSpan.Zero,
+        });
+
+        Assert.True(result.Succeeded, result.FailureMessage);
+    }
+
+    /// <summary>
     /// Every problem is reported at once.
     /// </summary>
     [Fact]

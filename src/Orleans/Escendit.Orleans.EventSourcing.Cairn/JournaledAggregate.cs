@@ -6,7 +6,9 @@ namespace Escendit.Orleans.EventSourcing.Cairn;
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
+using Escendit.Orleans.EventSourcing.Cairn.Hosting;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 using global::Orleans;
 using global::Orleans.EventSourcing;
 using global::Orleans.EventSourcing.CustomStorage;
@@ -30,6 +32,12 @@ using Microsoft.Extensions.Options;
 /// The same grain runs under <c>CustomStorage</c>, where its events are read from and appended to the journal, and
 /// under <c>LogStorage</c>, where Orleans keeps its log in grain storage and never calls the journal. Under
 /// <c>LogStorage</c>, stored events aren't upcast.
+/// </para>
+/// <para>
+/// With snapshots on (<c>WithSnapshots</c>), an activation reads its aggregate's latest usable snapshot and only the
+/// events after it. The grain takes a snapshot of its confirmed state when it's at least <c>every</c> events past its
+/// last one: after a command, awaited, and after a read, in the background. <see cref="TakeSnapshot"/> takes one on
+/// request. Under <c>LogStorage</c>, snapshots don't apply, and none of this runs.
 /// </para>
 /// </remarks>
 /// <example>
@@ -55,6 +63,7 @@ public abstract class JournaledAggregate<TState, TEvent>
     private AggregateKey? _key;
     private AggregateJournal<TState, TEvent>? _journal;
     private bool _stateLoaded;
+    private SnapshotTracker? _snapshots;
 
     /// <summary>
     /// Gets the organization the aggregate belongs to, from its grain key.
@@ -98,6 +107,19 @@ public abstract class JournaledAggregate<TState, TEvent>
         var snapshotStore = Journal.Snapshots is null ? null : GetSnapshotStore();
         var read = await Journal.ReadAsync(GetStore(), snapshotStore, Apply, reason, CancellationToken.None);
         _stateLoaded = true;
+        if (Journal.Snapshots is { } settings && snapshotStore is not null)
+        {
+            // A read that replayed at least every events heals itself in the background, from the state it just
+            // folded, so the request never waits for the write. The state is serialized now, before it's returned.
+            var snapshots = _snapshots ??= new SnapshotTracker();
+            snapshots.Read(read.SnapshotVersion);
+            if (snapshots.IsDue(read.Version, settings.Every)
+                && Journal.QueueSnapshot(GetSnapshotWriter(), snapshotStore, read.State, read.Version) is { } queued)
+            {
+                snapshots.Pending(queued);
+            }
+        }
+
         return new KeyValuePair<int, TState>(read.Version, read.State);
     }
 
@@ -157,13 +179,39 @@ public abstract class JournaledAggregate<TState, TEvent>
         var ids = ServiceProvider.GetService<IJournalEventIdGenerator>() ?? throw NotRegistered("AddEventJournal");
         var timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
         var options = ServiceProvider.GetRequiredService<IOptions<EventJournalOptions>>().Value;
-        return ReportConflictsExhaustedAsync(ConditionalExecution.RunAsync<TState, TEvent, Recorded<TEvent>>(
+        return ExecuteCoreAsync(ConditionalExecution.RunAsync<TState, TEvent, Recorded<TEvent>>(
             () => State,
             decide,
             events => Record(events, timeProvider, ids),
             recorded => RaiseConditionalEvents(recorded),
             RefreshNow,
             options.MaxExecuteAttempts));
+    }
+
+    /// <summary>
+    /// Takes a snapshot of the confirmed state now, if it's past the last snapshot's version, and waits for it to be
+    /// written. It counts as the last snapshot for <c>every</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For a moment <c>every</c> can't see, such as after a command that closes the aggregate, or before a known quiet
+    /// period. A failed write is logged and never thrown: the events are stored already.
+    /// </para>
+    /// <para>
+    /// Where snapshots don't apply, it completes and does nothing: when the aggregate type takes none, and under
+    /// <c>LogStorage</c>. So grain code that calls it runs the same under both providers.
+    /// </para>
+    /// </remarks>
+    /// <returns>A task that completes when the snapshot is written, or when there's none to write.</returns>
+    protected Task TakeSnapshot()
+    {
+        // Under LogStorage, Orleans never reads the state from storage, so it's never loaded here.
+        if (!_stateLoaded || _snapshots is not { } snapshots || !snapshots.IsAhead(Version))
+        {
+            return Task.CompletedTask;
+        }
+
+        return WriteSnapshotAsync(snapshots);
     }
 
     /// <summary>
@@ -187,7 +235,7 @@ public abstract class JournaledAggregate<TState, TEvent>
     private static InvalidOperationException NotRegistered(string call) =>
         new($"The event journal isn't registered on the silo: call {call}.");
 
-    private async Task ReportConflictsExhaustedAsync(Task execution)
+    private async Task ExecuteCoreAsync(Task execution)
     {
         try
         {
@@ -197,6 +245,26 @@ public abstract class JournaledAggregate<TState, TEvent>
         {
             Journal.ReportConflictsExhausted(exception.Attempts);
             throw;
+        }
+
+        // Once the raise is confirmed: a command's snapshot is awaited, so its work ends with the call.
+        if (_stateLoaded
+            && _snapshots is { } snapshots
+            && Journal.Snapshots is { } settings
+            && snapshots.IsDue(Version, settings.Every))
+        {
+            await WriteSnapshotAsync(snapshots);
+        }
+    }
+
+    // The confirmed state at the confirmed version, Orleans' State and Version, never TentativeState: in a reentrant
+    // grain, it can hold another call's events that aren't stored yet.
+    private async Task WriteSnapshotAsync(SnapshotTracker snapshots)
+    {
+        var version = Version;
+        if (await Journal.WriteSnapshotAsync(GetSnapshotStore(), State, version, CancellationToken.None))
+        {
+            snapshots.Written(version);
         }
     }
 
@@ -246,6 +314,9 @@ public abstract class JournaledAggregate<TState, TEvent>
         ?? throw new InvalidOperationException(
             $"No {nameof(IJournalStore)} is registered on the silo, which the CustomStorage log-consistency provider "
             + "needs: register one, such as with AddCairnPostgreSqlJournal().");
+
+    private JournalSnapshotWriter GetSnapshotWriter() =>
+        ServiceProvider.GetService<JournalSnapshotWriter>() ?? throw NotRegistered("AddEventJournal");
 
     // Never missing once the silo started: the startup validation stops a silo whose aggregate takes snapshots
     // without a snapshot store. There's no fallback to reading without it.

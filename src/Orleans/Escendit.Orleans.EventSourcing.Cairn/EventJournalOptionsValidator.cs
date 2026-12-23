@@ -40,6 +40,26 @@ internal sealed class EventJournalOptionsValidator : IValidateOptions<EventJourn
                 + $"{options.StartupRetryTimeout}.");
         }
 
+        if (options.SnapshotQueueCapacity < 1)
+        {
+            failures.Add(
+                $"{nameof(EventJournalOptions.SnapshotQueueCapacity)} must be at least 1, not "
+                + $"{options.SnapshotQueueCapacity}.");
+        }
+
+        if (options.SnapshotWriters < 1)
+        {
+            failures.Add(
+                $"{nameof(EventJournalOptions.SnapshotWriters)} must be at least 1, not {options.SnapshotWriters}.");
+        }
+
+        if (options.SnapshotDrainTimeout < TimeSpan.Zero)
+        {
+            failures.Add(
+                $"{nameof(EventJournalOptions.SnapshotDrainTimeout)} must be zero or more, not "
+                + $"{options.SnapshotDrainTimeout}.");
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 

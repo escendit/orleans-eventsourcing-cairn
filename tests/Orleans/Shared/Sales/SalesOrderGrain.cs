@@ -55,6 +55,9 @@ public sealed class SalesOrderGrain : JournaledAggregate<SalesOrderState, SalesO
     }
 
     /// <inheritdoc />
+    public Task TakeSnapshot(CancellationToken cancellationToken) => TakeSnapshot();
+
+    /// <inheritdoc />
     protected override void Apply(SalesOrderState state, SalesOrderEvent domainEvent)
     {
         ArgumentNullException.ThrowIfNull(state);

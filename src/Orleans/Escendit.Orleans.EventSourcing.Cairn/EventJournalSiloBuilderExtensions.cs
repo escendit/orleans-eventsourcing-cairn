@@ -69,6 +69,9 @@ public static class EventJournalSiloBuilderExtensions
         silo.Services.AddLogging();
         silo.Services.TryAddSingleton<JournalTelemetry>();
         silo.Services.TryAddSingleton<JournalValidationState>();
+        silo.Services.TryAddSingleton<JournalSnapshotWriter>();
+        silo.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, JournalSnapshotWriter>(
+            provider => provider.GetRequiredService<JournalSnapshotWriter>()));
         silo.Services.TryAddEnumerable(
             ServiceDescriptor.Singleton<ILifecycleParticipant<ISiloLifecycle>, JournalStartupValidator>());
         silo.Services.AddHealthChecks();

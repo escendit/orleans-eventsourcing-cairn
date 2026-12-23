@@ -7,8 +7,9 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using Xunit;
 
 /// <summary>
-/// Tests that the same grain, with the same commands, behaves the same under <c>LogStorage</c> and under
-/// <c>CustomStorage</c> on PostgreSQL: every command's outcome, version, and state, across deactivation and replay.
+/// Tests that the same grain, with the same commands, behaves the same under <c>LogStorage</c>, under
+/// <c>CustomStorage</c> on PostgreSQL, and under <c>CustomStorage</c> with snapshots: every command's outcome, version,
+/// and state, across deactivation and replay, which with snapshots starts from one.
 /// </summary>
 /// <remarks>
 /// A command that loses a conflict is tested under <c>CustomStorage</c> only, in <see cref="JournaledAggregateTests"/>:
@@ -26,14 +27,14 @@ public class ProviderParityTests(PostgreSqlContainerFixture postgres)
     private static readonly SalesOrderView ThreeLines = new(4, true, 80.00m, "CHF", 6);
 
     /// <summary>
-    /// Gets both providers.
+    /// Gets every provider: <c>CustomStorage</c> without and with snapshots, and <c>LogStorage</c>.
     /// </summary>
     /// <value>The providers.</value>
     public static TheoryData<JournalProvider> Providers { get; } =
-        [JournalProvider.CustomStorage, JournalProvider.LogStorage];
+        [JournalProvider.CustomStorage, JournalProvider.CustomStorageWithSnapshots, JournalProvider.LogStorage];
 
     /// <summary>
-    /// Under either provider, every step of the script has the outcome and the state the order's rules give it.
+    /// Under each provider, every step of the script has the outcome and the state the order's rules give it.
     /// </summary>
     /// <param name="provider">The provider.</param>
     /// <returns>A task that completes when the test has run.</returns>
@@ -63,22 +64,30 @@ public class ProviderParityTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
-    /// The script's steps under <c>CustomStorage</c> are the steps under <c>LogStorage</c>, one for one.
+    /// The script's steps under <c>CustomStorage</c>, without and with snapshots, are the steps under
+    /// <c>LogStorage</c>, one for one.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task GivenTheCommandScriptWhenRunUnderBothProvidersThenTheStepsAreTheSame()
+    public async Task GivenTheCommandScriptWhenRunUnderEveryProviderThenTheStepsAreTheSame()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var custom = await RunAsync(JournalProvider.CustomStorage, cancellationToken);
+        var snapshotted = await RunAsync(JournalProvider.CustomStorageWithSnapshots, cancellationToken);
         var log = await RunAsync(JournalProvider.LogStorage, cancellationToken);
 
         Assert.Equal(log, custom);
+        Assert.Equal(log, snapshotted);
     }
 
     private static string Database(string test, JournalProvider provider) =>
-        $"parity_{test}_{(provider == JournalProvider.CustomStorage ? "custom" : "log")}";
+        $"parity_{test}_{provider switch
+        {
+            JournalProvider.CustomStorage => "custom",
+            JournalProvider.CustomStorageWithSnapshots => "snapshots",
+            _ => "log",
+        }}";
 
     private static SalesOrderStep Accepted(string call, SalesOrderView view) =>
         new(call, SalesOrderStepOutcome.Accepted, null, view);

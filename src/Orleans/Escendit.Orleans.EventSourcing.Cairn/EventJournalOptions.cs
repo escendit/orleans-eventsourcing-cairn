@@ -14,9 +14,24 @@ public sealed class EventJournalOptions
     public const int DefaultMaxExecuteAttempts = 3;
 
     /// <summary>
+    /// The default for <see cref="SnapshotQueueCapacity"/>.
+    /// </summary>
+    public const int DefaultSnapshotQueueCapacity = 1_024;
+
+    /// <summary>
+    /// The default for <see cref="SnapshotWriters"/>.
+    /// </summary>
+    public const int DefaultSnapshotWriters = 2;
+
+    /// <summary>
     /// The default for <see cref="StartupRetryTimeout"/>: one minute.
     /// </summary>
     public static readonly TimeSpan DefaultStartupRetryTimeout = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The default for <see cref="SnapshotDrainTimeout"/>: five seconds.
+    /// </summary>
+    public static readonly TimeSpan DefaultSnapshotDrainTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Gets or sets the CloudEvent <c>source</c> of every event the silo's aggregates raise: the context they happen
@@ -48,4 +63,25 @@ public sealed class EventJournalOptions
     /// Zero or more; zero tries once. The default is <see cref="DefaultStartupRetryTimeout"/>.
     /// </value>
     public TimeSpan StartupRetryTimeout { get; set; } = DefaultStartupRetryTimeout;
+
+    /// <summary>
+    /// Gets or sets how many background snapshot writes the silo's queue holds. A read that replays at least
+    /// <c>every</c> events queues one; when the queue is full, the write is dropped, logged, and queued again by the
+    /// aggregate's next read.
+    /// </summary>
+    /// <value>From 1. The default is <see cref="DefaultSnapshotQueueCapacity"/>.</value>
+    public int SnapshotQueueCapacity { get; set; } = DefaultSnapshotQueueCapacity;
+
+    /// <summary>
+    /// Gets or sets how many writers drain the silo's queue of background snapshot writes, each one write at a time.
+    /// </summary>
+    /// <value>From 1. The default is <see cref="DefaultSnapshotWriters"/>.</value>
+    public int SnapshotWriters { get; set; } = DefaultSnapshotWriters;
+
+    /// <summary>
+    /// Gets or sets how long the silo waits, when it stops, for its queued background snapshot writes; what's left
+    /// then is dropped. A snapshot is a cache: one that's lost costs a replay.
+    /// </summary>
+    /// <value>Zero or more; zero drops what's queued at once. The default is <see cref="DefaultSnapshotDrainTimeout"/>.</value>
+    public TimeSpan SnapshotDrainTimeout { get; set; } = DefaultSnapshotDrainTimeout;
 }
