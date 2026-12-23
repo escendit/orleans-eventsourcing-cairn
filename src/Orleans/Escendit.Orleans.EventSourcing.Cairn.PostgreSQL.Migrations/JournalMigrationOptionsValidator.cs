@@ -8,8 +8,8 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Validates <see cref="JournalMigrationOptions"/>: both names are simple identifiers, the schema isn't
-/// <c>journals</c> or <c>snapshots</c>, and the table name leaves room for its unique index, <c>&lt;table&gt;_version_key</c>, within
-/// PostgreSQL's 63-byte limit.
+/// <c>journals</c> or <c>snapshots</c>, and the table name leaves room for its unique index,
+/// <c>&lt;table&gt;_version_key</c>, within PostgreSQL's 63-byte limit.
 /// </summary>
 internal sealed class JournalMigrationOptionsValidator : IValidateOptions<JournalMigrationOptions>
 {
