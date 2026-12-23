@@ -59,7 +59,7 @@ public sealed class JournalAggregateBuilder
     /// is empty or holds white space, a NUL, or a lone surrogate; or <paramref name="dataschema"/> isn't an absolute
     /// URI.
     /// </exception>
-    public JournalAggregateBuilder Event<TEvent>(JsonTypeInfo<TEvent> typeInfo, string type, string dataschema)
+    public JournalAggregateBuilder WithEvent<TEvent>(JsonTypeInfo<TEvent> typeInfo, string type, string dataschema)
         where TEvent : IJournalEvent
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
@@ -82,9 +82,9 @@ public sealed class JournalAggregateBuilder
     /// <remarks>
     /// <para>
     /// The stored <c>type</c> of <typeparamref name="TFrom"/> is the type of <typeparamref name="TTo"/> one major lower:
-    /// with <c>OrderPlaced</c> stored as <c>…placed.v2</c>, <c>Upcast&lt;OrderPlacedV1, OrderPlaced&gt;</c> reads
-    /// <c>…placed.v1</c>. <typeparamref name="TTo"/> is either registered with <see cref="Event"/>, or the source of the
-    /// next upcaster.
+    /// with <c>OrderPlaced</c> stored as <c>…placed.v2</c>, <c>WithUpcaster&lt;OrderPlacedV1, OrderPlaced&gt;</c>
+    /// reads <c>…placed.v1</c>. <typeparamref name="TTo"/> is either registered with <see cref="WithEvent"/>, or the
+    /// source of the next upcaster.
     /// </para>
     /// <para>
     /// An upcaster is pure: the stored event in, the next major out. No I/O, clock, services, or randomness, and no
@@ -100,7 +100,7 @@ public sealed class JournalAggregateBuilder
     /// <param name="typeInfo">The older major's source-generated System.Text.Json metadata.</param>
     /// <param name="upcast">Turns an event of the older major into the next one.</param>
     /// <returns>The same builder, for chaining.</returns>
-    public JournalAggregateBuilder Upcast<TFrom, TTo>(JsonTypeInfo<TFrom> typeInfo, Func<TFrom, TTo> upcast)
+    public JournalAggregateBuilder WithUpcaster<TFrom, TTo>(JsonTypeInfo<TFrom> typeInfo, Func<TFrom, TTo> upcast)
         where TFrom : IJournalEvent
         where TTo : IJournalEvent
     {

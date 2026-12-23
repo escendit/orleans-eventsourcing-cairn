@@ -27,10 +27,10 @@ silo.AddCustomStorageBasedLogConsistencyProvider("Journal");
 silo.AddEventJournal(options => options.Source = "/sales/order-service");
 silo.Services.AddCairnPostgreSqlJournal();
 silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
-    .Event(OrderJson.Default.OrderPlaced,
+    .WithEvent(OrderJson.Default.OrderPlaced,
            type: "com.example.sales.order.placed.v2",
            dataschema: "https://example.com/schemas/sales/order/placed/v2.1.json")
-    .Upcast<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
+    .WithUpcaster<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
 ```
 
 Callers set the actor before calling, with `JournalRequestContext.SetActor("app_user", "user-0001")`, and grain keys

@@ -43,8 +43,8 @@ public class JournalAggregateServiceCollectionExtensionsTests
         var services = new ServiceCollection()
             .AddJournalAggregate<SalesOrderGrain>(SalesOrderRegistration.Configure)
             .AddJournalAggregate<WidgetGrain>(aggregate => aggregate
-                .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", "https://example.com/w/c/v1.0.json")
-                .Event(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", "https://example.com/w/r/v1.0.json"));
+                .WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", "https://example.com/w/c/v1.0.json")
+                .WithEvent(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", "https://example.com/w/r/v1.0.json"));
 
         using var provider = services.BuildServiceProvider();
 

@@ -199,10 +199,10 @@ silo.AddEventJournal(options => options.Source = "/sales/order-service");
 silo.Services.AddSingleton(NpgsqlDataSource.Create(siloConnectionString));
 silo.Services.AddCairnPostgreSqlJournal();
 silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
-    .Event(OrderJson.Default.OrderPlaced,
+    .WithEvent(OrderJson.Default.OrderPlaced,
            type: "com.example.sales.order.placed.v2",
            dataschema: "https://example.com/schemas/sales/order/placed/v2.1.json")
-    .Upcast<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
+    .WithUpcaster<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
 ```
 
 The connection string is the silo's role's (`sales_silo` above), not the migration role's. Cairn's options never
@@ -463,8 +463,8 @@ silo.AddMemoryGrainStorageAsDefault();
 // Both need these, as in the quick start.
 silo.AddEventJournal(options => options.Source = "/sales/order-service");
 silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
-    .Event(OrderJson.Default.OrderPlaced, "com.example.sales.order.placed.v2", "https://example.com/schemas/sales/order/placed/v2.1.json")
-    .Upcast<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
+    .WithEvent(OrderJson.Default.OrderPlaced, "com.example.sales.order.placed.v2", "https://example.com/schemas/sales/order/placed/v2.1.json")
+    .WithUpcaster<OrderPlacedV1, OrderPlaced>(OrderJson.Default.OrderPlacedV1, v1 => new OrderPlaced(v1.Amount, "EUR")));
 ```
 
 Never make a grain depend on which one is registered. Cairn's own tests run the same commands under both, and
@@ -518,7 +518,7 @@ An event's stored identity is its CloudEvent `type`, which ends in its major ver
   (`.../placed/v2.1.json`). Older minors deserialize into the current type, so give the new property a default, such
   as `string? Reference = null`.
 - **A breaking change** is a new major: a new `type`, ending in `.v3`. Keep the old CLR type, rename it
-  (`OrderPlacedV2`), register it for reading with `Upcast`, and make the new one current with `Event`.
+  (`OrderPlacedV2`), register it for reading with `WithUpcaster`, and make the new one current with `WithEvent`.
 - **An upcaster is one step**, from `v<N>` to `v<N+1>`. Cairn chains them up to the current major. Never write one
   that skips a version, and never change one that's released: a stored event must always upcast the same way.
 - **An upcaster is pure**: the stored event in, the next major out. No I/O, no clock, no services, and no exceptions

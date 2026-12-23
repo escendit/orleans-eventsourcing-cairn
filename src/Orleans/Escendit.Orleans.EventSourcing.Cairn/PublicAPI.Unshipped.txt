@@ -82,8 +82,8 @@ Escendit.Orleans.EventSourcing.Cairn.AggregateAttribute.AggregateAttribute(strin
 Escendit.Orleans.EventSourcing.Cairn.AggregateAttribute.Name.get -> string!
 Escendit.Orleans.EventSourcing.Cairn.IJournalEvent
 Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder
-Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.Event<TEvent>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! typeInfo, string! type, string! dataschema) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
-Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.Upcast<TFrom, TTo>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TFrom>! typeInfo, System.Func<TFrom, TTo>! upcast) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
+Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.WithEvent<TEvent>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! typeInfo, string! type, string! dataschema) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
+Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.WithUpcaster<TFrom, TTo>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TFrom>! typeInfo, System.Func<TFrom, TTo>! upcast) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
 Escendit.Orleans.EventSourcing.Cairn.JournalAggregateServiceCollectionExtensions
 static Escendit.Orleans.EventSourcing.Cairn.JournalAggregateServiceCollectionExtensions.AddJournalAggregate<TGrain>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 const Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultMaxExecuteAttempts = 3 -> int

@@ -78,7 +78,7 @@ public class AggregateJournalTests
     public void GivenAnUnregisteredEventWhenPreparingThenThrows()
     {
         var journal = Journal(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema));
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema));
 
         var exception = Assert.Throws<InvalidOperationException>(
             () => journal.Prepare(Record(new OrderLineAdded("sku-1", 1))));

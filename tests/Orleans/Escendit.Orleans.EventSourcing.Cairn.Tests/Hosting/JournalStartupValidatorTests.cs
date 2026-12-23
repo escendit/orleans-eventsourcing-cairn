@@ -85,8 +85,8 @@ public sealed class JournalStartupValidatorTests : IDisposable
     {
         var lifecycle = new RecordingSiloLifecycle();
         new JournalStartupValidator(AggregateServices(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
-            .Event(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema)))
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
+            .WithEvent(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema)))
             .Participate(lifecycle);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(

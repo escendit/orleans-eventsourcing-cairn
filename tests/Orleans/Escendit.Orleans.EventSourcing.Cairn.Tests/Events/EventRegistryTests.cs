@@ -90,9 +90,9 @@ public class EventRegistryTests
     {
         const string Lit = "com.example.catalog.lamp.lit";
         var registration = SalesOrderRegistrations.Build<LampGrain>(aggregate => aggregate
-            .Upcast<LampLitV1, LampLitV2>(LampJson.Default.LampLitV1, v1 => new LampLitV2(v1.Brightness, "white"))
-            .Event(LampJson.Default.LampLit, $"{Lit}.v3", "https://example.com/schemas/catalog/lamp/lit/v3.0.json")
-            .Upcast<LampLitV2, LampLit>(LampJson.Default.LampLitV2, v2 => new LampLit(v2.Brightness, v2.Colour, "hall")));
+            .WithUpcaster<LampLitV1, LampLitV2>(LampJson.Default.LampLitV1, v1 => new LampLitV2(v1.Brightness, "white"))
+            .WithEvent(LampJson.Default.LampLit, $"{Lit}.v3", "https://example.com/schemas/catalog/lamp/lit/v3.0.json")
+            .WithUpcaster<LampLitV2, LampLit>(LampJson.Default.LampLitV2, v2 => new LampLit(v2.Brightness, v2.Colour, "hall")));
         Assert.Empty(JournalAggregateChecks.Check([registration]));
         var registry = EventRegistry.Create("catalog.lamp", registration);
 
@@ -217,8 +217,8 @@ public class EventRegistryTests
     {
         var failure = new FormatException("The amount is out of range.");
         var registry = SalesOrderRegistrations.Registry(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
-            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, _ => throw failure));
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
+            .WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, _ => throw failure));
 
         var exception = Assert.Throws<InvalidOperationException>(
             () => registry.Deserialize("com.example.sales.order.placed.v1", Utf8("""{"amount":1}""")));
@@ -234,8 +234,8 @@ public class EventRegistryTests
     public void GivenAnUpcasterThatReturnsNullWhenDeserializingThenThrowsInvalidOperationException()
     {
         var registry = SalesOrderRegistrations.Registry(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
-            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, _ => null!));
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
+            .WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, _ => null!));
 
         var exception = Assert.Throws<InvalidOperationException>(
             () => registry.Deserialize("com.example.sales.order.placed.v1", Utf8("""{"amount":1}""")));

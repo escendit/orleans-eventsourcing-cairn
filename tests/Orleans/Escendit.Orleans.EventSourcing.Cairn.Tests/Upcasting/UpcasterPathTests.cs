@@ -40,9 +40,9 @@ public class UpcasterPathTests
     public void GivenTwoStepsToAV3EventWhenResolvingThenEachSourceIsStoredOneMajorLowerPerStep()
     {
         var registration = SalesOrderRegistrations.Build(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, PlacedV3, SalesOrderRegistration.PlacedSchema)
-            .Upcast<OrderPlacedV1, OrderLineAdded>(SalesOrderJson.Default.OrderPlacedV1, _ => new OrderLineAdded("x", 1))
-            .Upcast<OrderLineAdded, OrderPlaced>(SalesOrderJson.Default.OrderLineAdded, _ => new OrderPlaced(1m, "EUR")));
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, PlacedV3, SalesOrderRegistration.PlacedSchema)
+            .WithUpcaster<OrderPlacedV1, OrderLineAdded>(SalesOrderJson.Default.OrderPlacedV1, _ => new OrderLineAdded("x", 1))
+            .WithUpcaster<OrderLineAdded, OrderPlaced>(SalesOrderJson.Default.OrderLineAdded, _ => new OrderPlaced(1m, "EUR")));
 
         var paths = UpcasterPath.Resolve(registration);
 
@@ -63,7 +63,7 @@ public class UpcasterPathTests
     public void GivenAnUpcasterToAnUnregisteredTypeWhenResolvingThenReportsWhereItLeads()
     {
         var registration = SalesOrderRegistrations.Build(aggregate => aggregate
-            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2));
+            .WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2));
 
         var path = Assert.Single(UpcasterPath.Resolve(registration));
 
@@ -78,8 +78,8 @@ public class UpcasterPathTests
     public void GivenUpcastersThatLeadBackToTheirSourceWhenResolvingThenReportsACycle()
     {
         var registration = SalesOrderRegistrations.Build(aggregate => aggregate
-            .Upcast<OrderPlacedV1, OrderLineAdded>(SalesOrderJson.Default.OrderPlacedV1, _ => new OrderLineAdded("x", 1))
-            .Upcast<OrderLineAdded, OrderPlacedV1>(SalesOrderJson.Default.OrderLineAdded, _ => new OrderPlacedV1(1m)));
+            .WithUpcaster<OrderPlacedV1, OrderLineAdded>(SalesOrderJson.Default.OrderPlacedV1, _ => new OrderLineAdded("x", 1))
+            .WithUpcaster<OrderLineAdded, OrderPlacedV1>(SalesOrderJson.Default.OrderLineAdded, _ => new OrderPlacedV1(1m)));
 
         var paths = UpcasterPath.Resolve(registration);
 
@@ -93,8 +93,8 @@ public class UpcasterPathTests
     public void GivenMoreStepsThanTheTargetsMajorWhenResolvingThenReportsBelowV1()
     {
         var registration = SalesOrderRegistrations.Build(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema)
-            .Upcast<OrderPlacedV1, OrderLineAdded>(SalesOrderJson.Default.OrderPlacedV1, _ => new OrderLineAdded("x", 1)));
+            .WithEvent(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema)
+            .WithUpcaster<OrderPlacedV1, OrderLineAdded>(SalesOrderJson.Default.OrderPlacedV1, _ => new OrderLineAdded("x", 1)));
 
         var path = Assert.Single(UpcasterPath.Resolve(registration));
 

@@ -35,7 +35,7 @@ public class JournalAggregateCatalogTests
     {
         var unmarked = SalesOrderRegistrations.Build<UnmarkedGrain>(SalesOrderRegistration.Configure);
         var widget = SalesOrderRegistrations.Build<WidgetGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", "https://example.com/w/v1.0.json"));
+            .WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", "https://example.com/w/v1.0.json"));
 
         var exception = Assert.Throws<InvalidOperationException>(() => JournalAggregateCatalog.Create([unmarked, widget]));
 
