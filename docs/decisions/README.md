@@ -13,6 +13,7 @@ One record per decision that shaped Cairn. When and how to write one is in
 | [0004](0004-store-snapshots-as-a-cache-of-state.md) | Store snapshots as a cache of state | Accepted |
 | [0005](0005-name-the-journal-schema-journals.md) | Name the journal schema `journals` | Accepted |
 | [0006](0006-prefix-the-aggregate-builders-methods-with-with.md) | Prefix the aggregate builder's methods with `With` | Accepted |
+| [0007](0007-relay-the-journal-through-a-strategy.md) | Relay the journal through a strategy, starting with the transaction horizon | Accepted |
 
 ## Template
 
