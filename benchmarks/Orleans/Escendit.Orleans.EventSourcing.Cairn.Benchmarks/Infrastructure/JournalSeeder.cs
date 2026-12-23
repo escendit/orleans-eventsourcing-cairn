@@ -6,6 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Benchmarks.Infrastructure;
 using System.Text.Json;
 using Escendit.Orleans.EventSourcing.Cairn.Benchmarks.Ledger;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 
 /// <summary>
 /// Builds stored <c>bench.ledger</c> events as the grain, or older code, wrote them, and seeds streams with them
@@ -101,4 +102,37 @@ public static class JournalSeeder
             }
         }
     }
+
+    /// <summary>
+    /// Writes the snapshot of a seeded stream at a version, as the silo would: the state every <c>posted.v1</c> event
+    /// up to it folds into, with state version 1 and the build's state hash.
+    /// </summary>
+    /// <param name="store">The snapshot store.</param>
+    /// <param name="aggregateId">The aggregate id.</param>
+    /// <param name="version">The version, at which an event must be stored.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the snapshot is written.</returns>
+    public static Task SeedSnapshotAsync(
+        IJournalSnapshotStore store,
+        string aggregateId,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var state = new LedgerState { Count = version, Total = version };
+        return store.WriteSnapshotAsync(Stream(aggregateId), Snapshot(version, state), cancellationToken);
+    }
+
+    /// <summary>
+    /// Creates a snapshot of the ledger's state, with state version 1 and the build's state hash.
+    /// </summary>
+    /// <param name="version">The version the state is at.</param>
+    /// <param name="state">The state.</param>
+    /// <returns>The snapshot.</returns>
+    public static JournalSnapshot Snapshot(int version, LedgerState state) =>
+        new(
+            version,
+            1,
+            StateContractHash.Compute(LedgerJson.Default.LedgerState),
+            JsonSerializer.SerializeToUtf8Bytes(state, LedgerJson.Default.LedgerState));
 }

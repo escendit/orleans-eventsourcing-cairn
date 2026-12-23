@@ -13,7 +13,8 @@ using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 /// <remarks>
 /// <list type="number">
 /// <item>Each grain has <see cref="AggregateAttribute"/>, and is a <c>JournaledAggregate&lt;TState, TEvent&gt;</c>
-/// whose <c>TEvent</c> is an event base type of its own, not <see cref="IJournalEvent"/> itself.</item>
+/// whose <c>TEvent</c> is an event base type of its own, not <see cref="IJournalEvent"/> itself. Its snapshots, if it
+/// takes them, are of its <c>TState</c>.</item>
 /// <item>Every concrete <c>TEvent</c> in <c>TEvent</c>'s assembly is registered, every registered event is a
 /// <c>TEvent</c>, and no upcaster's source is one.</item>
 /// <item>Every older major of every event has a path of upcasters to its current shape.</item>
@@ -69,19 +70,15 @@ internal static class JournalAggregateChecks
     /// </summary>
     /// <param name="grainType">The grain.</param>
     /// <returns>The event base type, or <see langword="null"/> if the grain isn't a journal aggregate.</returns>
-    public static Type? FindEventBase(Type grainType)
-    {
-        for (var type = grainType; type is not null; type = type.BaseType)
-        {
-            if (type.IsGenericType
-                && type.GetGenericTypeDefinition() == typeof(JournaledAggregate<,>))
-            {
-                return type.GetGenericArguments()[1];
-            }
-        }
+    public static Type? FindEventBase(Type grainType) => FindTypeArguments(grainType)?[1];
 
-        return null;
-    }
+    /// <summary>
+    /// Finds a grain's state type: the <c>TState</c> of the <c>JournaledAggregate&lt;TState, TEvent&gt;</c> it
+    /// derives from.
+    /// </summary>
+    /// <param name="grainType">The grain.</param>
+    /// <returns>The state type, or <see langword="null"/> if the grain isn't a journal aggregate.</returns>
+    public static Type? FindStateType(Type grainType) => FindTypeArguments(grainType)?[0];
 
     /// <summary>
     /// Lists the types of an assembly that load. When some fail, such as one that needs a dependency that isn't
@@ -106,7 +103,7 @@ internal static class JournalAggregateChecks
             ? $"{grainType} (aggregate type '{aggregateType}')"
             : $"{grainType}";
 
-    // Check 1: the grain names its aggregate type, and raises events of a type of its own.
+    // Check 1: the grain names its aggregate type, raises events of a type of its own, and snapshots its own state.
     private static IEnumerable<string> CheckGrain(JournalAggregateRegistration registration)
     {
         var aggregateType = FindAggregateType(registration.GrainType);
@@ -130,6 +127,30 @@ internal static class JournalAggregateChecks
             yield return $"its event type is {typeof(IJournalEvent)} itself: derive from "
                 + "JournaledAggregate<TState, TEvent> with an event base type of your own that implements it";
         }
+
+        // The state's JsonTypeInfo writes and reads its snapshots, so it must be for the grain's TState.
+        if (registration.Snapshots is { } snapshots
+            && FindStateType(registration.GrainType) is { } stateType
+            && snapshots.StateType != stateType)
+        {
+            yield return $"registers snapshots of {snapshots.StateType}, but its state is {stateType}: pass the "
+                + $"JsonTypeInfo of {stateType.Name} to WithSnapshots";
+        }
+    }
+
+    // The TState and TEvent of the JournaledAggregate<TState, TEvent> a grain derives from.
+    private static Type[]? FindTypeArguments(Type grainType)
+    {
+        for (var type = grainType; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType
+                && type.GetGenericTypeDefinition() == typeof(JournaledAggregate<,>))
+            {
+                return type.GetGenericArguments();
+            }
+        }
+
+        return null;
     }
 
     // Check 2: every event of the grain's event base type is registered, every registered event is one, and no

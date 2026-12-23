@@ -3,6 +3,8 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Benchmarks.Infrastructure;
 
+using Escendit.Orleans.EventSourcing.Cairn.Benchmarks.Ledger;
+
 /// <summary>
 /// A seeded stream and a silo to activate its grain in, again and again: the shared setup of the activation
 /// benchmarks.
@@ -33,9 +35,29 @@ public sealed class ColdActivation : IAsyncDisposable
     /// <param name="events">The number of events.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The setup.</returns>
+    public static Task<ColdActivation> StartAsync(
+        string storedType,
+        int events,
+        CancellationToken cancellationToken) =>
+        StartAsync(storedType, events, snapshotVersion: null, cancellationToken);
+
+    /// <summary>
+    /// Starts PostgreSQL and a silo, seeds a stream with events of a stored type, and checks that the grain activates
+    /// on all of them. With a snapshot version, the aggregate takes snapshots (every 1,000 events, the default), and
+    /// the stream has a snapshot at that version, so an activation reads it and the events after it.
+    /// </summary>
+    /// <param name="storedType">The stored type of every event.</param>
+    /// <param name="events">The number of events.</param>
+    /// <param name="snapshotVersion">
+    /// The version of the stream's snapshot, from 1 to <paramref name="events"/>; or <see langword="null"/> for an
+    /// aggregate that takes no snapshots.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The setup.</returns>
     public static async Task<ColdActivation> StartAsync(
         string storedType,
         int events,
+        int? snapshotVersion,
         CancellationToken cancellationToken)
     {
         var activation = new ColdActivation(events);
@@ -48,7 +70,22 @@ public sealed class ColdActivation : IAsyncDisposable
                 storedType,
                 events,
                 cancellationToken);
-            activation._silo = await LedgerSilo.StartAsync(journal, cancellationToken);
+            if (snapshotVersion is { } version)
+            {
+                await JournalSeeder.SeedSnapshotAsync(journal.SnapshotStore, AggregateId, version, cancellationToken);
+                activation._silo = await LedgerSilo.StartAsync(
+                    journal,
+                    aggregate => LedgerRegistration.ConfigureWithSnapshots(
+                        aggregate,
+                        JournalAggregateBuilder.DefaultSnapshotEvery),
+                    null,
+                    cancellationToken);
+            }
+            else
+            {
+                activation._silo = await LedgerSilo.StartAsync(journal, cancellationToken);
+            }
+
             await activation.ActivateAsync(cancellationToken);
             return activation;
         }

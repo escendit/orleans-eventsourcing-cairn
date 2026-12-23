@@ -88,7 +88,7 @@ public abstract class JournaledAggregate<TState, TEvent>
         base.Participate(lifecycle);
 
         // Before the log-consistency provider sets up and reads the state: Orleans retries a failed read without end,
-        // so an invalid key, or snapshots of another state, must fail the activation first.
+        // so an invalid key must fail the activation first.
         lifecycle.Subscribe<JournaledAggregate<TState, TEvent>>(GrainLifecycleStage.SetupState - 1, CheckActivation);
     }
 
@@ -114,7 +114,7 @@ public abstract class JournaledAggregate<TState, TEvent>
             var snapshots = _snapshots ??= new SnapshotTracker();
             snapshots.Read(read.SnapshotVersion);
             if (snapshots.IsDue(read.Version, settings.Every)
-                && Journal.QueueSnapshot(GetSnapshotWriter(), snapshotStore, read.State, read.Version) is { } queued)
+                && Journal.QueueSnapshot(GetSnapshotWriter(), snapshotStore, read.State, read.Version, read.Trace) is { } queued)
             {
                 snapshots.Pending(queued);
             }
@@ -211,7 +211,7 @@ public abstract class JournaledAggregate<TState, TEvent>
             return Task.CompletedTask;
         }
 
-        return WriteSnapshotAsync(snapshots);
+        return WriteSnapshotAsync(snapshots, SnapshotWriteReason.Request);
     }
 
     /// <summary>
@@ -253,16 +253,16 @@ public abstract class JournaledAggregate<TState, TEvent>
             && Journal.Snapshots is { } settings
             && snapshots.IsDue(Version, settings.Every))
         {
-            await WriteSnapshotAsync(snapshots);
+            await WriteSnapshotAsync(snapshots, SnapshotWriteReason.Command);
         }
     }
 
     // The confirmed state at the confirmed version, Orleans' State and Version, never TentativeState: in a reentrant
     // grain, it can hold another call's events that aren't stored yet.
-    private async Task WriteSnapshotAsync(SnapshotTracker snapshots)
+    private async Task WriteSnapshotAsync(SnapshotTracker snapshots, SnapshotWriteReason reason)
     {
         var version = Version;
-        if (await Journal.WriteSnapshotAsync(GetSnapshotStore(), State, version, CancellationToken.None))
+        if (await Journal.WriteSnapshotAsync(GetSnapshotStore(), State, version, reason, CancellationToken.None))
         {
             snapshots.Written(version);
         }
@@ -270,15 +270,8 @@ public abstract class JournaledAggregate<TState, TEvent>
 
     private Task CheckActivation(CancellationToken cancellationToken)
     {
+        // Snapshots of another state than TState never get this far: the catalog's checks stop the silo at startup.
         _ = Key;
-        var snapshots = ServiceProvider.GetService<JournalAggregateCatalog>()?.GetSnapshots(GetType());
-        if (snapshots is not null && snapshots.StateType != typeof(TState))
-        {
-            throw new InvalidOperationException(
-                $"The grain {GetType()} registers snapshots of {snapshots.StateType}, but its state is "
-                + $"{typeof(TState)}: pass the JsonTypeInfo of {typeof(TState).Name} to WithSnapshots.");
-        }
-
         return Task.CompletedTask;
     }
 

@@ -3,6 +3,8 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 
+using System.Diagnostics;
+
 /// <summary>
 /// An aggregate's state as read: its version, the state, and the version of the snapshot it was read from.
 /// </summary>
@@ -10,4 +12,9 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 /// <param name="Version">The aggregate's version.</param>
 /// <param name="State">The state at that version.</param>
 /// <param name="SnapshotVersion">The version of the snapshot the read started from, or 0 when it read every event.</param>
-internal readonly record struct AggregateRead<TState>(int Version, TState State, int SnapshotVersion);
+/// <param name="Trace">The read's span, or the default when nothing listened: a background snapshot links to it.</param>
+internal readonly record struct AggregateRead<TState>(
+    int Version,
+    TState State,
+    int SnapshotVersion,
+    ActivityContext Trace = default);

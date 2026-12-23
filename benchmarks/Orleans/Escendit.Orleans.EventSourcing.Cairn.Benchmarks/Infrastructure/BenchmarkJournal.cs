@@ -45,6 +45,12 @@ public sealed class BenchmarkJournal : IAsyncDisposable
     public IJournalStore Store => _services.GetRequiredService<IJournalStore>();
 
     /// <summary>
+    /// Gets the snapshot store, as the database owner: to seed snapshots outside the measured code.
+    /// </summary>
+    /// <value>The store.</value>
+    public IJournalSnapshotStore SnapshotStore => _services.GetRequiredService<IJournalSnapshotStore>();
+
+    /// <summary>
     /// Starts a PostgreSQL server, and migrates Cairn's journal and the <c>bench.ledger</c> table on it.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -75,6 +81,24 @@ public sealed class BenchmarkJournal : IAsyncDisposable
             throw;
         }
     }
+
+    /// <summary>
+    /// Runs a statement as the database owner, outside the measured code, such as to delete every snapshot.
+    /// </summary>
+    /// <param name="sql">The statement, with no parameters.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the statement has run.</returns>
+    public async Task ExecuteAsync(string sql, CancellationToken cancellationToken)
+    {
+        await using var command = _ownerDataSource.CreateCommand(sql);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Creates a snapshot store on <see cref="SiloDataSource"/>, as the silo's role.
+    /// </summary>
+    /// <returns>The store. It lives as long as the journal.</returns>
+    public IJournalSnapshotStore CreateSiloSnapshotStore() => (IJournalSnapshotStore)CreateSiloStore();
 
     /// <summary>
     /// Creates a journal store on <see cref="SiloDataSource"/>, as the silo's role.

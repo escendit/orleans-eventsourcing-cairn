@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Hosting;
 
+using System.Diagnostics;
 using System.Threading.Channels;
 using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
@@ -43,7 +44,7 @@ internal sealed class JournalSnapshotWriter : ILifecycleParticipant<ISiloLifecyc
     /// </summary>
     /// <param name="options">The event journal's options: the queue's capacity, its writers, and the drain time.</param>
     /// <param name="time">The clock the drain time is measured on.</param>
-    /// <param name="telemetry">The logs of dropped and failed writes.</param>
+    /// <param name="telemetry">The spans, metrics, and logs of the writes, and the queue's length.</param>
     public JournalSnapshotWriter(IOptions<EventJournalOptions> options, TimeProvider time, JournalTelemetry telemetry)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -58,6 +59,7 @@ internal sealed class JournalSnapshotWriter : ILifecycleParticipant<ISiloLifecyc
             SingleReader = _options.SnapshotWriters == 1,
             SingleWriter = false,
         });
+        _telemetry.ObserveSnapshotQueue(() => _queue.Reader.Count);
     }
 
     /// <summary>
@@ -67,10 +69,15 @@ internal sealed class JournalSnapshotWriter : ILifecycleParticipant<ISiloLifecyc
     /// <param name="store">The snapshot store to write to.</param>
     /// <param name="stream">The aggregate's stream.</param>
     /// <param name="snapshot">The snapshot, its state already serialized.</param>
+    /// <param name="read">The span of the read that queues it, which the write's span links to; or the default.</param>
     /// <returns>The queued write.</returns>
-    public QueuedSnapshot Enqueue(IJournalSnapshotStore store, JournalStreamId stream, JournalSnapshot snapshot)
+    public QueuedSnapshot Enqueue(
+        IJournalSnapshotStore store,
+        JournalStreamId stream,
+        JournalSnapshot snapshot,
+        ActivityContext read = default)
     {
-        var queued = new QueuedSnapshot(store, stream, snapshot);
+        var queued = new QueuedSnapshot(store, stream, snapshot, read);
         if (!_queue.Writer.TryWrite(queued))
         {
             _telemetry.SnapshotWriteDropped(stream.AggregateType);
@@ -123,14 +130,14 @@ internal sealed class JournalSnapshotWriter : ILifecycleParticipant<ISiloLifecyc
         }
 
         await _writers;
-        var dropped = 0;
+        List<string> dropped = [];
         while (_queue.Reader.TryRead(out var queued))
         {
             queued.Complete(written: false);
-            dropped++;
+            dropped.Add(queued.Stream.AggregateType);
         }
 
-        if (dropped > 0)
+        if (dropped.Count > 0)
         {
             _telemetry.SnapshotsDroppedAtShutdown(dropped);
         }
@@ -142,6 +149,8 @@ internal sealed class JournalSnapshotWriter : ILifecycleParticipant<ISiloLifecyc
     // One writer: one write at a time, until the queue is completed and empty, or the stop cancels it.
     private async Task WriteAsync(CancellationToken stopping)
     {
+        // A background write is a trace of its own, linked to the read that queued it: not under the silo's start.
+        Activity.Current = null;
         try
         {
             while (await _queue.Reader.WaitToReadAsync(stopping))
@@ -160,21 +169,27 @@ internal sealed class JournalSnapshotWriter : ILifecycleParticipant<ISiloLifecyc
 
     private async Task WriteOneAsync(QueuedSnapshot queued, CancellationToken stopping)
     {
+        var operation = _telemetry.StartSnapshotWrite(queued.Stream.AggregateType, SnapshotWriteReason.Read, queued.Read);
         try
         {
             await queued.Store.WriteSnapshotAsync(queued.Stream, queued.Snapshot, stopping);
-            queued.Complete(written: true);
         }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (stopping.IsCancellationRequested)
         {
+            // The drain time is up: the write is dropped with what's still queued.
+            _telemetry.FailSnapshotWrite(operation, exception, dropped: true);
             queued.Complete(written: false);
             throw;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // A failed write never stops the writer: the events are stored, and the next read or command tries again.
-            _telemetry.SnapshotWriteFailed(queued.Stream.AggregateType, exception);
+            _telemetry.FailSnapshotWrite(operation, exception);
             queued.Complete(written: false);
+            return;
         }
+
+        _telemetry.CompleteSnapshotWrite(operation);
+        queued.Complete(written: true);
     }
 }

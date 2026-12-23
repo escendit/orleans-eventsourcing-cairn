@@ -81,7 +81,7 @@ internal sealed class TelemetryCapture : IDisposable
             Sample = (ref ActivityCreationOptions<ActivityContext> options) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity =>
             {
-                if (activity.TraceId == traceId)
+                if (IsInTrace(activity, traceId))
                 {
                     _activities.Enqueue(activity);
                 }
@@ -99,6 +99,12 @@ internal sealed class TelemetryCapture : IDisposable
     /// </summary>
     /// <value>The meter factory.</value>
     public IMeterFactory MeterFactory { get; }
+
+    /// <summary>
+    /// Gets the span the test runs under: a span in its trace, or linked to it, is captured.
+    /// </summary>
+    /// <value>The root span's context.</value>
+    public ActivityContext Context => _root.Context;
 
     /// <summary>
     /// Gets the journal telemetry on the capture's meter factory, with a clock that takes <see cref="Step"/> per
@@ -133,6 +139,11 @@ internal sealed class TelemetryCapture : IDisposable
     public IReadOnlyList<CapturedMeasurement> Of(string instrument) =>
         [.. _measurements.Where(measurement => measurement.Instrument == instrument)];
 
+    /// <summary>
+    /// Collects the observable instruments now, as a metrics exporter would, and records what they report.
+    /// </summary>
+    public void Observe() => _meterListener.RecordObservableInstruments();
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -142,6 +153,25 @@ internal sealed class TelemetryCapture : IDisposable
         _loggers.Dispose();
         _logs.Dispose();
         _services?.Dispose();
+    }
+
+    // A background snapshot write is a trace of its own, linked to the read that queued it.
+    private static bool IsInTrace(Activity activity, ActivityTraceId traceId)
+    {
+        if (activity.TraceId == traceId)
+        {
+            return true;
+        }
+
+        foreach (var link in activity.Links)
+        {
+            if (link.Context.TraceId == traceId)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Record<T>(Instrument instrument, T value, ReadOnlySpan<KeyValuePair<string, object?>> tags)

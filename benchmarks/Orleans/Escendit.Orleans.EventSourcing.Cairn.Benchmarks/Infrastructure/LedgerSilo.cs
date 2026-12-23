@@ -44,9 +44,26 @@ public sealed class LedgerSilo : IAsyncDisposable
     /// <param name="journal">The journal.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The silo, started.</returns>
-    public static async Task<LedgerSilo> StartAsync(BenchmarkJournal journal, CancellationToken cancellationToken)
+    public static Task<LedgerSilo> StartAsync(BenchmarkJournal journal, CancellationToken cancellationToken) =>
+        StartAsync(journal, LedgerRegistration.Configure, null, cancellationToken);
+
+    /// <summary>
+    /// Starts the silo on the benchmark journal, with the aggregate registered as given, and the event journal's
+    /// options changed as given.
+    /// </summary>
+    /// <param name="journal">The benchmark journal.</param>
+    /// <param name="configure">Registers the aggregate, such as <see cref="LedgerRegistration.ConfigureWithSnapshots"/>.</param>
+    /// <param name="options">Changes the event journal's options, or <see langword="null"/> to keep the defaults.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The started silo.</returns>
+    public static async Task<LedgerSilo> StartAsync(
+        BenchmarkJournal journal,
+        Action<JournalAggregateBuilder> configure,
+        Action<EventJournalOptions>? options,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(journal);
+        ArgumentNullException.ThrowIfNull(configure);
         var builder = new InProcessTestClusterBuilder(1);
         builder.ConfigureSilo((_, silo) =>
         {
@@ -54,8 +71,12 @@ public sealed class LedgerSilo : IAsyncDisposable
             silo.Services
                 .AddSingleton(journal.SiloDataSource)
                 .AddCairnPostgreSqlJournal()
-                .AddJournalAggregate<LedgerGrain>(LedgerRegistration.Configure);
-            silo.AddEventJournal(options => options.Source = Source);
+                .AddJournalAggregate<LedgerGrain>(configure);
+            silo.AddEventJournal(journalOptions =>
+            {
+                journalOptions.Source = Source;
+                options?.Invoke(journalOptions);
+            });
         });
         var cluster = builder.Build();
         await cluster.DeployAsync(cancellationToken);

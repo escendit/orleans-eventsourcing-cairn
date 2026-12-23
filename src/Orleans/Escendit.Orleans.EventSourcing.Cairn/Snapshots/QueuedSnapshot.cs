@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 
+using System.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 
 /// <summary>
@@ -15,7 +16,12 @@ using Escendit.Orleans.EventSourcing.Cairn.Journal;
 /// <param name="store">The snapshot store to write to.</param>
 /// <param name="stream">The aggregate's stream.</param>
 /// <param name="snapshot">The snapshot, its state already serialized.</param>
-internal sealed class QueuedSnapshot(IJournalSnapshotStore store, JournalStreamId stream, JournalSnapshot snapshot)
+/// <param name="read">The span of the read that queued it, or the default when nothing listened.</param>
+internal sealed class QueuedSnapshot(
+    IJournalSnapshotStore store,
+    JournalStreamId stream,
+    JournalSnapshot snapshot,
+    ActivityContext read = default)
 {
     private const int Queued = 0;
     private const int Written = 1;
@@ -41,6 +47,12 @@ internal sealed class QueuedSnapshot(IJournalSnapshotStore store, JournalStreamI
     /// </summary>
     /// <value>The snapshot.</value>
     public JournalSnapshot Snapshot => snapshot;
+
+    /// <summary>
+    /// Gets the span of the read that queued the write, which the write's span links to.
+    /// </summary>
+    /// <value>The read's span, or the default when nothing listened.</value>
+    public ActivityContext Read => read;
 
     /// <summary>
     /// Gets a value indicating whether the write is done: it ran, was dropped, or failed.

@@ -300,8 +300,9 @@ migration role: the startup checks report the excess rights (see `PrivilegeCheck
 ## Startup checks and health
 
 When the silo starts, before it becomes active, Cairn checks the registrations of every journal aggregate: every
-event type registered, a path from every older major to the current one, no `type` mapped to two CLR types, and no
-aggregate type used by two grains. A problem stops the silo.
+event type registered, a path from every older major to the current one, no `type` mapped to two CLR types, no
+aggregate type used by two grains, and, for a grain that takes snapshots, a `JsonTypeInfo` passed to `WithSnapshots`
+for the grain's own `TState`. A problem stops the silo.
 
 Then, for each grain under `CustomStorage`, it checks the journal through the store's `IJournalValidator`, such as the
 one `AddCairnPostgreSqlJournal()` registers. It only reads.
@@ -349,8 +350,8 @@ services.AddOpenTelemetry()
 Both names are `Escendit.Orleans.EventSourcing.Cairn`. The meter is created through the silo's `IMeterFactory`.
 
 On PostgreSQL, Npgsql traces its own queries. Add them with `AddNpgsql()` from the `Npgsql.OpenTelemetry` package, at
-the same version as Npgsql, and each query is a span under the `cairn.journal.append` or `cairn.journal.read` it ran
-for:
+the same version as Npgsql, and each query is a span under the `cairn.journal.append`, `cairn.journal.read`,
+`cairn.snapshot.read`, or `cairn.snapshot.write` it ran for:
 
 ```csharp
 services.AddOpenTelemetry()
@@ -360,21 +361,44 @@ services.AddOpenTelemetry()
 | Span | Attributes |
 | --- | --- |
 | `cairn.journal.append`: an append to the store | `cairn.aggregate.type`, `cairn.event.count`, `cairn.append.outcome` |
-| `cairn.journal.read`: a read of an aggregate's state, upcasting and folding included | `cairn.aggregate.type`, `cairn.read.reason`, `cairn.event.count` |
+| `cairn.journal.read`: a read of an aggregate's state, upcasting and folding included | `cairn.aggregate.type`, `cairn.read.reason`, `cairn.read.source`, `cairn.event.count` |
+| `cairn.snapshot.read`: a read of an aggregate's snapshot, under its `cairn.journal.read` | `cairn.aggregate.type`, `cairn.snapshot.read.outcome` |
+| `cairn.snapshot.write`: a write of an aggregate's snapshot to the store | `cairn.aggregate.type`, `cairn.snapshot.reason`, `cairn.snapshot.write.outcome` |
 
 | Metric | Type | Unit | Attributes |
 | --- | --- | --- | --- |
 | `cairn.journal.appends` | counter | `{append}` | `cairn.aggregate.type`, `cairn.append.outcome` |
 | `cairn.journal.conflicts` | counter | `{conflict}` | `cairn.aggregate.type` |
-| `cairn.journal.read.events`: the replay length | histogram | `{event}` | `cairn.aggregate.type`, `cairn.read.reason` |
+| `cairn.journal.read.events`: the replay length | histogram | `{event}` | `cairn.aggregate.type`, `cairn.read.reason`, `cairn.read.source` |
 | `cairn.journal.append.duration` | histogram | `s` | `cairn.aggregate.type`, `cairn.append.outcome` or `error.type` |
-| `cairn.journal.read.duration` | histogram | `s` | `cairn.aggregate.type`, `cairn.read.reason`, and `error.type` on failure |
+| `cairn.journal.read.duration` | histogram | `s` | `cairn.aggregate.type`, `cairn.read.reason`, and `cairn.read.source`, or `error.type` on failure |
+| `cairn.snapshot.reads` | counter | `{read}` | `cairn.aggregate.type`, `cairn.snapshot.read.outcome`, and `error.type` |
+| `cairn.snapshot.read.duration`: deserialization included | histogram | `s` | `cairn.aggregate.type`, `cairn.snapshot.read.outcome`, and `error.type` |
+| `cairn.snapshot.writes` | counter | `{write}` | `cairn.aggregate.type`, `cairn.snapshot.reason`, `cairn.snapshot.write.outcome`, and `error.type` |
+| `cairn.snapshot.write.duration`: the writes the store answered or failed | histogram | `s` | `cairn.aggregate.type`, `cairn.snapshot.reason`, and `error.type` on failure |
+| `cairn.snapshot.queue.length`: the background writes queued, and not yet taken by a writer | up-down counter, observed | `{write}` | none: one per silo |
 
 - **`cairn.append.outcome`** is `appended`, or `conflict` when another writer appended first. An append the store
   fails isn't counted in `cairn.journal.appends`; its span has the error status, and its duration the `error.type`.
 - **`cairn.read.reason`** is `activation` for the reads until the activation's state is first loaded, and `reload`
   for every read after that, such as after a lost conflict. Filter on `activation` for the replay length per
   activation.
+- **`cairn.read.source`** is `snapshot` when the read started from the aggregate's [snapshot](#snapshots), and
+  `journal` when it read from the stream's first event. With `snapshot`, `cairn.event.count` and
+  `cairn.journal.read.events` are the number of events read after the snapshot.
+- **`cairn.snapshot.read.outcome`** is `used`, or why the snapshot was ignored: `missing`, `state_mismatch` (another
+  state version or state hash), `event_mismatch` (its event isn't stored), `unreadable` (its data isn't a state, with
+  the deserializer's `error.type`), `failed` (the store failed, with its `error.type`; the span has the error
+  status), or `cancelled` (the read was cancelled first, with its `error.type`; the span has the error status, and
+  nothing is logged). Only `failed` and `cancelled` are errors: the journal answers the read in every case but `used`
+  and `cancelled`, and a cancelled read fails.
+- **`cairn.snapshot.reason`** is `command` (after a command, awaited), `request` (`TakeSnapshot()`, awaited), or
+  `read` (after a replay, in the background). A background write is a span of its own, linked to the
+  `cairn.journal.read` that queued it.
+- **`cairn.snapshot.write.outcome`** is `written` when the store answered (it wrote the snapshot, had it or a later
+  one already, or has no event at its version), `failed` when the store or the state's serialization failed (with
+  `error.type`; a state that can't be serialized has no span and no duration), or `dropped` when a background write
+  was dropped: the queue was full, or the silo stopped first.
 - **`error.type`** is the full name of the exception's type. A failed span has no status description, and no
   exception event.
 - **An event that can't be stored**, such as one of an unregistered type, fails the command before it reaches the
@@ -382,7 +406,10 @@ services.AddOpenTelemetry()
 
 The logs, under the category `Escendit.Orleans.EventSourcing.Cairn.Diagnostics.JournalTelemetry`, are a read and an
 append at `Debug` (event ids 101 and 102), an append that lost a conflict at `Information` (103), and a command that
-lost a conflict on each of its attempts at `Warning` (104).
+lost a conflict on each of its attempts at `Warning` (104). For snapshots: a snapshot that couldn't be read (105), or
+isn't a state of the build (106), at `Warning`; one of another state, or at an event that isn't stored, at `Debug`
+(107); a snapshot write that failed (108), a background write dropped because the queue was full or stopped (109),
+and the number of background writes dropped when the silo stopped (110), at `Warning`.
 
 Spans, metrics, and logs carry the aggregate type, and never the organization, the aggregate id, an event's data, or
 an exception's message. Under `LogStorage`, the journal isn't used, so nothing is reported.

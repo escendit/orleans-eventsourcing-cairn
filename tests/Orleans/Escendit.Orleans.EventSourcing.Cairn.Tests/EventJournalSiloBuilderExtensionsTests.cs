@@ -107,7 +107,7 @@ public class EventJournalSiloBuilderExtensionsTests
         using var capture = new TelemetryCapture(provider.GetRequiredService<IMeterFactory>());
 
         var telemetry = provider.GetRequiredService<JournalTelemetry>();
-        telemetry.CompleteRead(telemetry.StartRead("sales.order", JournalReadReason.Activation), 0);
+        telemetry.CompleteRead(telemetry.StartRead("sales.order", JournalReadReason.Activation), 0, fromSnapshot: false);
 
         Assert.Single(silo.Services, service => service.ServiceType == typeof(JournalTelemetry));
         Assert.Same(telemetry, provider.GetRequiredService<JournalTelemetry>());
