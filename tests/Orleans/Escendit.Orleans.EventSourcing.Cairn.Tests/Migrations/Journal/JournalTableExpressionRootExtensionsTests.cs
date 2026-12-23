@@ -87,7 +87,7 @@ public class JournalTableExpressionRootExtensionsTests
 
         new CreateExpressionRoot(context).JournalTable("sales.order", "journal \"writer\"");
 
-        var grants = Assert.Single(Sql(context), sql => sql.Contains("GRANT", StringComparison.Ordinal));
+        var grants = Assert.Single(Sql(context), sql => sql.StartsWith("GRANT", StringComparison.Ordinal));
         Assert.Equal(
             """"
             GRANT SELECT, INSERT ON TABLE journals."sales_order" TO "journal ""writer""";
@@ -109,7 +109,7 @@ public class JournalTableExpressionRootExtensionsTests
 
         new CreateExpressionRoot(context).JournalTable("sales.order", "journal'writer");
 
-        var grants = Assert.Single(Sql(context), sql => sql.Contains("GRANT", StringComparison.Ordinal));
+        var grants = Assert.Single(Sql(context), sql => sql.StartsWith("GRANT", StringComparison.Ordinal));
         Assert.EndsWith(
             """
             DO 'BEGIN IF to_regclass(''journals.schema_version'') IS NOT NULL THEN GRANT SELECT ON TABLE journals.schema_version TO "journal''writer"; END IF; END';
@@ -153,7 +153,7 @@ public class JournalTableExpressionRootExtensionsTests
 
     /// <summary>
     /// <c>Create.JournalTable</c> first checks at migration time that its names are free, then creates the table, its
-    /// named constraints, and its catalog row, in that order, and then grants.
+    /// named constraints, and its catalog row, in that order, then grants, and then creates the snapshot table.
     /// </summary>
     [Fact]
     public void GivenRoleWhenCreatingAJournalTableThenAddsTheExpressionsInOrder()
@@ -169,6 +169,7 @@ public class JournalTableExpressionRootExtensionsTests
             expression => Assert.IsType<CreateConstraintExpression>(expression),
             expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
             expression => Assert.IsType<InsertDataExpression>(expression),
+            expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
             expression => Assert.IsType<ExecuteSqlStatementExpression>(expression));
     }
 
@@ -221,15 +222,16 @@ public class JournalTableExpressionRootExtensionsTests
             ALTER TABLE journals."sales_order"
                 ADD CONSTRAINT "sales_order_version_check" CHECK (version > 0);
             """,
-            Assert.Single(Sql(context)));
+            Assert.Single(Sql(context), sql => sql.StartsWith("ALTER TABLE", StringComparison.Ordinal)));
     }
 
     /// <summary>
-    /// <c>Delete.JournalTable</c> first checks the catalog and the table at migration time, then deletes the catalog
-    /// row of that aggregate type and table, then drops the table.
+    /// <c>Delete.JournalTable</c> first checks the catalog and the tables at migration time, then deletes the catalog
+    /// row of that aggregate type and table, then drops the snapshot table, if the <c>snapshots</c> schema exists, and
+    /// then the journal table.
     /// </summary>
     [Fact]
-    public void GivenAggregateTypeWhenDeletingAJournalTableThenChecksThenDeletesTheRowThenDropsTheTable()
+    public void GivenAggregateTypeWhenDeletingAJournalTableThenChecksThenDeletesTheRowThenDropsTheTables()
     {
         var context = CreateContext();
 
@@ -247,12 +249,88 @@ public class JournalTableExpressionRootExtensionsTests
                     [new("aggregate_type", "sales.order"), new("table_name", "sales_order")],
                     Assert.Single(delete.Rows));
             },
+            expression => Assert.Equal(
+                """DROP TABLE IF EXISTS snapshots."sales_order";""",
+                Assert.IsType<ExecuteSqlStatementExpression>(expression).SqlStatement),
             expression =>
             {
                 var drop = Assert.IsType<DeleteTableExpression>(expression);
                 Assert.Equal("journals", drop.SchemaName);
                 Assert.Equal("sales_order", drop.TableName);
             });
+    }
+
+    /// <summary>
+    /// The snapshot table is created from the one statement Cairn's migration also uses, only if the
+    /// <c>snapshots</c> schema exists, and granted to the quoted role: <c>SELECT</c>, <c>INSERT</c>, and
+    /// <c>UPDATE</c>, and <c>USAGE</c> on the schema.
+    /// </summary>
+    [Fact]
+    public void GivenRoleWhenCreatingAJournalTableThenCreatesAndGrantsTheSnapshotTable()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order", "journal \"writer\"");
+
+        Assert.Equal(
+            "DO 'BEGIN IF to_regnamespace(''snapshots'') IS NOT NULL THEN "
+            + $"EXECUTE format(''{SnapshotTable.CreateStatement}'', ''sales_order'', ''sales_order_pkey'', "
+            + "''sales_order_version_check''); "
+            + "GRANT SELECT, INSERT, UPDATE ON TABLE snapshots.\"sales_order\" TO \"journal \"\"writer\"\"\"; "
+            + "GRANT USAGE ON SCHEMA snapshots TO \"journal \"\"writer\"\"\"; "
+            + "END IF; END';",
+            Assert.Single(Sql(context), sql => sql.StartsWith("DO 'BEGIN IF to_regnamespace", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// The snapshot table is created in a quoted block, so a role with a quote in its name can't end it early.
+    /// </summary>
+    [Fact]
+    public void GivenRoleWithAQuoteWhenCreatingAJournalTableThenEscapesItInTheSnapshotGrant()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order", "journal'writer");
+
+        Assert.EndsWith(
+            "GRANT USAGE ON SCHEMA snapshots TO \"journal''writer\"; END IF; END';",
+            Assert.Single(Sql(context), sql => sql.StartsWith("DO 'BEGIN IF to_regnamespace", StringComparison.Ordinal)),
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// With no role, the snapshot table is still created, and granted to nobody.
+    /// </summary>
+    [Fact]
+    public void GivenNoRoleWhenCreatingAJournalTableThenCreatesTheSnapshotTableWithoutGrants()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        Assert.Equal(
+            "DO 'BEGIN IF to_regnamespace(''snapshots'') IS NOT NULL THEN "
+            + $"EXECUTE format(''{SnapshotTable.CreateStatement}'', ''sales_order'', ''sales_order_pkey'', "
+            + "''sales_order_version_check''); "
+            + "END IF; END';",
+            Assert.Single(Sql(context), sql => sql.StartsWith("DO 'BEGIN IF to_regnamespace", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// The snapshot table's statement has the columns of ADR 0004, all <c>NOT NULL</c>, its primary key on the
+    /// stream, and its check, and no quote, so it can be nested in a quoted block.
+    /// </summary>
+    [Fact]
+    public void GivenSnapshotTableWhenReadingItsStatementThenHasTheShapeAndNoQuote()
+    {
+        Assert.Equal(
+            "CREATE TABLE snapshots.%1$I ("
+            + "organization text NOT NULL, aggregate_id text NOT NULL, version integer NOT NULL, "
+            + "event_id uuid NOT NULL, state_version integer NOT NULL, state_hash text NOT NULL, data json NOT NULL, "
+            + "recorded_at timestamptz NOT NULL DEFAULT now(), "
+            + "CONSTRAINT %2$I PRIMARY KEY (organization, aggregate_id), "
+            + "CONSTRAINT %3$I CHECK (version > 0 AND state_version > 0))",
+            SnapshotTable.CreateStatement);
     }
 
     private static MigrationContext CreateContext() =>

@@ -85,6 +85,11 @@ and apply every later change of shape to each table listed in the catalog (see
 [Schema migrations](agents/schema-migrations.md)). Cairn's migrations keep a version table of their own
 (`public.cairn_version_info` by default), so they never mix with the application's.
 
+Each aggregate type also has a snapshot table, with the same name in the `snapshots` schema
+(`snapshots.sales_order`), which `Create.JournalTable` creates with the journal table, and Cairn's migration that
+creates the schema creates for every aggregate type already in the catalog
+([ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md)).
+
 Table names match `^[a-z][a-z0-9_]*$`, are at most 49 bytes long so their constraint names fit PostgreSQL's 63-byte
 limit, and aren't `aggregates`, `position`, or `schema_version`, which the schema already uses.
 
@@ -354,14 +359,15 @@ Cairn expects three database roles, never one:
 
 | Role | Needs | Gets it from |
 | --- | --- | --- |
-| The migration role | DDL in the database: creates the `journals` schema, the tables, and the grants. | The application. |
-| The silo's role | `SELECT` and `INSERT` on its journal tables; `USAGE` on the `journals` schema and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`. |
-| The eraser's role | `DELETE` and `SELECT` on every journal table, `SELECT` on `journals.aggregates`, `USAGE` on the schema. | The application. It's never the silo's role. |
+| The migration role | DDL in the database: creates the `journals` and `snapshots` schemas, the tables, and the grants. | The application. |
+| The silo's role | `SELECT` and `INSERT` on its journal tables; `SELECT`, `INSERT`, and `UPDATE` on its snapshot tables; `USAGE` on the `journals` and `snapshots` schemas and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`, and Cairn's migration that creates `snapshots`, for roles granted before it. |
+| The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table, `SELECT` on `journals.aggregates`, `USAGE` on both schemas. | The application. It's never the silo's role. |
 
 Options name an `NpgsqlDataSource` registered in dependency injection, never a connection string or credentials.
 
 **Why.** The journal is the record of what happened. A silo that can only read and insert can't change that record,
-even with a bug, or when an attacker controls it. Deleting is rare, deliberate, and done by a separate role, so it
+even with a bug, or when an attacker controls it. A snapshot is only a cache of state, so the silo may replace one,
+but never delete one: the journal alone can always rebuild it. Deleting is rare, deliberate, and done by a separate role, so it
 can be audited on its own.
 
 ## Telemetry

@@ -85,8 +85,9 @@ in the merge queue, and on pushes to `main`, with no `paths` filter.
 - **SQL.** Values are always parameters. A table name comes only from an aggregate type that was validated against
   `^[a-z][a-z0-9_]*$` and quoted, never from input at runtime (see [Schema migrations](schema-migrations.md)). CA2100
   is an error; don't suppress it.
-- **Least privilege.** Cairn never needs more than `SELECT` and `INSERT` on a journal table at runtime. Don't add code
-  that needs `UPDATE`, `DELETE`, `TRUNCATE`, or DDL, except the organization erasure, which deletes.
+- **Least privilege.** Cairn never needs more than `SELECT` and `INSERT` on a journal table at runtime, and more than
+  `SELECT`, `INSERT`, and `UPDATE` on a snapshot table. Don't add code that needs `UPDATE` on a journal table,
+  `DELETE`, `TRUNCATE`, or DDL, except the organization erasure, which deletes.
 - Don't add a dependency, action, image, or tool without pinning it (see [Dependencies](dependencies.md)) and a
   reason in the PR.
 - Add a **Security** section to the PR description for a change to input handling, SQL, secrets, permissions,

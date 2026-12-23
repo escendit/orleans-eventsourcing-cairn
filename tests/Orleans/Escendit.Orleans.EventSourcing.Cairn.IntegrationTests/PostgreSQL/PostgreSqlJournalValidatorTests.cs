@@ -211,7 +211,7 @@ public class PostgreSqlJournalValidatorTests(PostgreSqlContainerFixture postgres
 
         var finding = Assert.Single(findings, finding => finding.AggregateType is null);
         Assert.Equal(JournalFindingKind.Missing, finding.Kind);
-        Assert.Contains("20261222080453", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("20261223131742", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

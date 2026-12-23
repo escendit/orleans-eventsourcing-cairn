@@ -22,15 +22,15 @@ using FluentMigrator.Model;
 /// </remarks>
 public static class JournalTableExpressionRootExtensions
 {
-    // Lists what already takes a name Create.JournalTable would use: a table, index, or sequence in the journal
-    // schema (they share one namespace there), or a catalog row for the aggregate type or the table name. Constant,
-    // with the names as parameters.
+    // Lists what already takes a name Create.JournalTable would use: a table, index, or sequence in the journal or
+    // the snapshot schema (they share one namespace in each), or a catalog row for the aggregate type or the table
+    // name. Constant, with the names as parameters.
     private const string TakenNamesQuery =
         $"""
-        SELECT 'the relation ' || relation.relname
+        SELECT 'the relation ' || namespace.nspname || '.' || relation.relname
         FROM pg_catalog.pg_class AS relation
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-        WHERE namespace.nspname = '{JournalSchema.Name}'
+        WHERE namespace.nspname IN ('{JournalSchema.Name}', '{SnapshotSchema.Name}')
           AND relation.relname IN (@table_name, @primary_key, @id_unique_key)
         UNION ALL
         SELECT 'the catalog row ' || catalog.aggregate_type || ' -> ' || catalog.table_name
@@ -53,8 +53,8 @@ public static class JournalTableExpressionRootExtensions
         """;
 
     /// <summary>
-    /// Creates the journal table of an aggregate type in the <c>journals</c> schema, in the current shape, and records
-    /// it in the catalog <c>journals.aggregates</c>.
+    /// Creates the journal table of an aggregate type in the <c>journals</c> schema, in the current shape, records it
+    /// in the catalog <c>journals.aggregates</c>, and creates its snapshot table in the <c>snapshots</c> schema.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -64,9 +64,9 @@ public static class JournalTableExpressionRootExtensions
     /// PostgreSQL's 63-byte limit, and not be <c>aggregates</c>, <c>position</c>, or <c>schema_version</c>.
     /// </para>
     /// <para>
-    /// When the migration runs, it first checks that nothing in the <c>journals</c> schema already takes a name it
-    /// would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>), and that the catalog has no row
-    /// for the aggregate type or the table name. If something does, it throws an
+    /// When the migration runs, it first checks that nothing in the <c>journals</c> or <c>snapshots</c> schema
+    /// already takes a name it would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>), and
+    /// that the catalog has no row for the aggregate type or the table name. If something does, it throws an
     /// <see cref="InvalidOperationException"/> that names it, and the migration's transaction rolls back with nothing
     /// created. So <c>sales.order.pkey</c>, whose table would be <c>sales_order_pkey</c>, can't be created next to
     /// <c>sales.order</c>, whose primary key has that name.
@@ -77,6 +77,13 @@ public static class JournalTableExpressionRootExtensions
     /// <c>SELECT</c> on the catalog and on <c>journals.schema_version</c>, which the startup validation reads. The view
     /// is granted only if it exists; Cairn's migration that creates it grants it to the roles granted before. With
     /// none, nothing is granted.
+    /// </para>
+    /// <para>
+    /// The snapshot table has the journal table's name, in the <c>snapshots</c> schema: <c>snapshots.sales_order</c>.
+    /// With a <paramref name="role"/>, that role gets <c>SELECT</c>, <c>INSERT</c>, and <c>UPDATE</c> on it, never
+    /// <c>DELETE</c>, and <c>USAGE</c> on the schema. The snapshot table is created only if the <c>snapshots</c> schema
+    /// exists: Cairn's migration that creates the schema creates the snapshot table of every aggregate type in the
+    /// catalog, so it creates this one if it runs later.
     /// </para>
     /// </remarks>
     /// <param name="root">The migration's <c>Create</c>.</param>
@@ -126,23 +133,28 @@ public static class JournalTableExpressionRootExtensions
         {
             context.Expressions.Add(Sql(Grant(tableName, grantee)));
         }
+
+        // FluentMigrator can't create a table only if its schema exists.
+        context.Expressions.Add(Sql(CreateSnapshotTable(tableName, grantee)));
     }
 
     /// <summary>
-    /// Deletes the journal table of an aggregate type, and its row in the catalog. This reverses
+    /// Deletes the journal table of an aggregate type, its snapshot table, and its row in the catalog. This reverses
     /// <see cref="JournalTable(ICreateExpressionRoot, string, string?)"/>.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>The table holds event data, which is deleted with it.</b> The grants on the table go with it; the grants on
-    /// the shared schema, sequence, and catalog stay, since other journal tables still need them.
+    /// <b>The table holds event data, which is deleted with it.</b> The snapshot table goes too, with its snapshots.
+    /// The grants on the tables go with them; the grants on the shared schemas, sequence, and catalog stay, since other
+    /// journal and snapshot tables still need them.
     /// </para>
     /// <para>
     /// When the migration runs, it first checks that the catalog has a row for <paramref name="aggregateType"/> that
     /// names the derived table, and that the table exists. If not, it throws an
     /// <see cref="InvalidOperationException"/>, and the migration's transaction rolls back with nothing deleted. So it
     /// never drops a table that isn't this aggregate type's journal table, such as another aggregate type's with the
-    /// same derived name.
+    /// same derived name. A snapshot table that's already gone, or a <c>snapshots</c> schema that doesn't exist yet,
+    /// doesn't stop it: a snapshot is a cache.
     /// </para>
     /// </remarks>
     /// <param name="root">The migration's <c>Delete</c>.</param>
@@ -175,6 +187,10 @@ public static class JournalTableExpressionRootExtensions
                 },
             },
         });
+
+        // FluentMigrator can't drop a table only if it exists. A snapshot is a cache, so one that's already gone, or
+        // a schema Cairn's migration hasn't created yet, doesn't stop the journal table being deleted.
+        context.Expressions.Add(Sql($"DROP TABLE IF EXISTS {SnapshotSchema.Name}.\"{tableName}\";"));
         root.Table(tableName).InSchema(JournalSchema.Name);
     }
 
@@ -243,6 +259,24 @@ public static class JournalTableExpressionRootExtensions
         {GrantSchemaVersion(grantee)}
         """;
 
+    // The snapshot schema comes with a later Cairn migration than the catalog, so an application's migration may run
+    // before it. Then the snapshot table isn't created here; that migration creates it, and grants it to every role
+    // that may insert into the journal table. The statement is the migration's, so both give the same shape. The
+    // block's body is a quoted string, so every quote in it, the role's included, is doubled.
+    private static string CreateSnapshotTable(string tableName, string? grantee)
+    {
+        var create =
+            $"EXECUTE format('{SnapshotTable.CreateStatement}', '{tableName}', "
+            + $"'{tableName}{JournalTableName.PrimaryKeySuffix}', "
+            + $"'{tableName}{JournalTableName.VersionCheckSuffix}'); ";
+        var grant = grantee is null
+            ? string.Empty
+            : $"GRANT {SnapshotTable.SiloPrivileges} ON TABLE {SnapshotSchema.Name}.\"{tableName}\" TO {grantee}; "
+                + $"GRANT USAGE ON SCHEMA {SnapshotSchema.Name} TO {grantee}; ";
+        var body = $"BEGIN IF to_regnamespace('{SnapshotSchema.Name}') IS NOT NULL THEN {create}{grant}END IF; END";
+        return $"DO '{body.Replace("'", "''", StringComparison.Ordinal)}';";
+    }
+
     // The view comes with a later Cairn migration than the catalog, so an application's migration may run before it.
     // Then the view isn't granted here; that migration grants it to every role that reads the catalog. The block's
     // body is a quoted string, so every quote in it, the role's included, is doubled.
@@ -279,7 +313,7 @@ public static class JournalTableExpressionRootExtensions
         {
             throw new InvalidOperationException(
                 $"The journal table of the aggregate type '{aggregateType}' can't be created, because a name it "
-                + $"needs is already taken in the {JournalSchema.Name} schema: {string.Join("; ", taken)}. "
+                + $"needs is already taken: {string.Join("; ", taken)}. "
                 + "Nothing was created.");
         }
     }

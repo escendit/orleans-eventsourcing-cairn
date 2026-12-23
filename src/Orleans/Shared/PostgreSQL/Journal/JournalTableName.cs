@@ -15,11 +15,18 @@ internal static class JournalTableName
     /// </summary>
     public const int MaxBytes = PostgreSqlIdentifier.MaxBytes - 14; // 14: the length of VersionCheckSuffix.
 
-    private const string PrimaryKeySuffix = "_pkey";
+    /// <summary>
+    /// The suffix of a table's primary key, <c>&lt;table&gt;_pkey</c>, for the journal and the snapshot table.
+    /// </summary>
+    public const string PrimaryKeySuffix = "_pkey";
+
+    /// <summary>
+    /// The suffix of a table's check on <c>version</c>, <c>&lt;table&gt;_version_check</c>, for the journal and the
+    /// snapshot table.
+    /// </summary>
+    public const string VersionCheckSuffix = "_version_check";
 
     private const string IdUniqueKeySuffix = "_id_key";
-
-    private const string VersionCheckSuffix = "_version_check";
 
     /// <summary>
     /// Returns the table name for an aggregate type: each <c>.</c> becomes <c>_</c>, and the result must match

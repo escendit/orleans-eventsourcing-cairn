@@ -27,7 +27,9 @@ public sealed class M20270115093000CreateSalesOrderJournal : Migration
 
 The role gets `SELECT` and `INSERT` on the table, and what the store and the silo's startup checks need: `USAGE` on
 the `journals` schema and sequence, and `SELECT` on `journals.aggregates` and `journals.schema_version`, the view that
-reports Cairn's schema version. Run Cairn's migrations before you deploy a silo that needs them: a silo stops when
+reports Cairn's schema version. `Create.JournalTable` also creates the aggregate type's snapshot table,
+`snapshots.sales_order`, and grants the role `SELECT`, `INSERT`, and `UPDATE` on it, never `DELETE`, and `USAGE` on
+the `snapshots` schema. Run Cairn's migrations before you deploy a silo that needs them: a silo stops when
 Cairn's schema is older than it needs.
 
 The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see [Quick start](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#quick-start),

@@ -14,9 +14,10 @@ Two kinds of migrations change the journal:
 
 - **Cairn's own migrations**, in this package: the `journals` schema, the catalog table
   `journals.aggregates (aggregate_type, table_name, created_at)`, the shared `bigint` sequence for `position`, the
-  view `journals.schema_version`, and every later change to the shape of the journal tables.
+  view `journals.schema_version`, the `snapshots` schema with the snapshot tables of aggregate types catalogued before
+  it, and every later change to the shape of the journal and snapshot tables.
 - **The application's migrations**, in the application: one `Create.JournalTable("sales.order")` per aggregate type.
-  It creates the table in the current shape and records it in the catalog.
+  It creates the journal table and the snapshot table in the current shape, and records them in the catalog.
 
 ## Version table
 
@@ -25,9 +26,10 @@ FluentMigrator migrations on the same database without the two histories mixing.
 application's table, or the other way round.
 
 - The table is `public.cairn_version_info` by default. `JournalMigrationOptions` changes the schema and the table name
-  at setup; both must match `^[a-z][a-z0-9_]*$`, the schema can't be `journals`, and the table name leaves room for its unique index,
-  `<table>_version_key`, within 63 bytes. The schema must already exist: FluentMigrator doesn't own it, so Cairn's first
-  migration can create and drop the `journals` schema itself.
+  at setup; both must match `^[a-z][a-z0-9_]*$`, the schema can't be `journals` or `snapshots`, and the table name
+  leaves room for its unique index, `<table>_version_key`, within 63 bytes. The schema must already exist:
+  FluentMigrator doesn't own it, so Cairn's migrations can create and drop the `journals` and `snapshots` schemas
+  themselves.
 - A FluentMigrator runner keeps one version table, so Cairn's migrations run in a runner of their own,
   `AddCairnJournal(...)`, **before** the application's runner:
 
@@ -95,6 +97,33 @@ back, so it never drops a table that isn't this aggregate type's journal table (
 name as `sales.order`). The grants on the shared schema, sequence, catalog, and version view stay, since other journal
 tables still need them.
 
+## Snapshot tables
+
+Each catalogued aggregate type has a snapshot table with its journal table's name, in the `snapshots` schema
+(`snapshots.sales_order`), as [ADR 0004](../decisions/0004-store-snapshots-as-a-cache-of-state.md) decides. The
+catalog doesn't change: it lists the journal table, and the snapshot table has the same name.
+
+- **Shape:** `organization text`, `aggregate_id text`, `version integer`, `event_id uuid`, `state_version integer`,
+  `state_hash text`, `data json`, `recorded_at timestamptz DEFAULT now()`, all `NOT NULL`. The primary key
+  `<table>_pkey` is `(organization, aggregate_id)`, one snapshot per stream, and the one check,
+  `<table>_version_check`, is `CHECK (version > 0 AND state_version > 0)`. No foreign key to the journal table.
+- **One statement.** `SnapshotTable.CreateStatement` is a `format()` string that both Cairn's migration and
+  `Create.JournalTable` run, so the two always give the same shape. A change of shape is a new Cairn migration over
+  the catalog, as for the journal tables, and a new statement for `Create.JournalTable` in the same PR.
+- **The schema is Cairn's.** `M20261223131742CreateSnapshots` fails if a `snapshots` schema already exists, and never
+  shares it. It creates a snapshot table for every aggregate type in the catalog, and grants it to every role that
+  has `INSERT` on the journal table.
+- **`Create.JournalTable`** creates the snapshot table only if the `snapshots` schema exists. An application's
+  migration may run against an older Cairn schema; then Cairn's migration creates the snapshot table later, from the
+  catalog. The name check covers the `snapshots` schema too.
+- **`Delete.JournalTable`** drops the snapshot table, with its snapshots, before the journal table. A snapshot is a
+  cache, so a snapshot table that's already gone, or a `snapshots` schema that doesn't exist yet, doesn't stop it.
+- **Grants.** With a role, `Create.JournalTable` grants it `SELECT`, `INSERT`, and `UPDATE` on the snapshot table and
+  `USAGE` on `snapshots`, never `DELETE`. The eraser's role needs `SELECT` and `DELETE` on every snapshot table and
+  `USAGE` on `snapshots`; the application grants those, as it does the journal tables'.
+- **Raw SQL.** FluentMigrator's builders can't create a table only if its schema exists, or loop over the catalog,
+  so the snapshot table is created with the statement above, in a `DO` block. The constraints are named in it.
+
 Cairn's migrations and `Create.JournalTable` use FluentMigrator's builders (`Create.Schema`, `Create.Table`,
 `Create.UniqueConstraint`, `Create.Sequence`, and their `Delete` counterparts) wherever FluentMigrator has one. Raw SQL
 is left only for what it can't express: the `CHECK` constraint, the grants, and the loops over the catalog below. Every
@@ -102,7 +131,9 @@ constraint is named explicitly, so FluentMigrator's naming conventions (`PK_...`
 integration tests check the resulting shape, so a FluentMigrator update that changes it fails them.
 
 Rolling Cairn's migrations back to before `M20261221120000CreateJournal` fails while any journal table is left
-(`DROP SCHEMA` without `CASCADE`). Roll the application's migrations back first.
+(`DROP SCHEMA` without `CASCADE`). Roll the application's migrations back first. Rolling back
+`M20261223131742CreateSnapshots` drops every catalogued snapshot table with its snapshots, which costs replays and
+nothing else, and fails if anything else is left in `snapshots`.
 
 - **Table names** are derived from the aggregate type (`sales.order` → `sales_order`), checked against
   `^[a-z][a-z0-9_]*$`, and quoted. Never build a table name from anything else. A table name is at most 49 bytes, so
