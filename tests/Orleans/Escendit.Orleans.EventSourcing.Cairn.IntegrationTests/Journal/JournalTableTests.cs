@@ -495,7 +495,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
 
     /// <summary>
     /// Deleting a journal table fails, and changes nothing, when its catalog row is missing, names another table, or
-    /// the table itself, or its snapshot table, is missing.
+    /// the table itself is missing.
     /// </summary>
     /// <param name="breakTheJournal">The statement that breaks the journal before the application goes down.</param>
     /// <param name="databaseName">The test's database.</param>
@@ -506,7 +506,6 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         "UPDATE journals.aggregates SET table_name = 'sales_bill' WHERE aggregate_type = 'sales.invoice'",
         "journal_table_other_row")]
     [InlineData("DROP TABLE journals.sales_invoice", "journal_table_no_table")]
-    [InlineData("DROP TABLE snapshots.sales_invoice", "journal_table_no_snapshot_table")]
     public async Task GivenBrokenCatalogWhenDeletingAJournalTableThenFailsAndChangesNothing(
         string breakTheJournal,
         string databaseName)
@@ -687,6 +686,30 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             "SELECT has_schema_privilege($1, 'snapshots', 'USAGE')",
             cancellationToken,
             M20261221130000CreateSalesOrderJournal.Role));
+    }
+
+    /// <summary>
+    /// A snapshot is a cache, so a snapshot table that's already gone doesn't stop the journal table being deleted.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoSnapshotTableWhenDeletingAJournalTableThenDeletesTheJournalTable()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("snapshot_table_already_gone", cancellationToken);
+        await database.ScalarAsync<object>("DROP TABLE snapshots.sales_invoice", cancellationToken);
+
+        database.MigrateApplicationDown(Applications, FirstApplicationVersion);
+
+        Assert.Null(await database.ScalarAsync<string>(
+            "SELECT to_regclass('journals.sales_invoice')::text",
+            cancellationToken));
+        Assert.False(await database.ExistsAsync(
+            "SELECT 1 FROM journals.aggregates WHERE aggregate_type = 'sales.invoice'",
+            cancellationToken));
+        Assert.NotNull(await database.ScalarAsync<string>(
+            "SELECT to_regclass('journals.sales_order')::text",
+            cancellationToken));
     }
 
     /// <summary>

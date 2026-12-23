@@ -116,8 +116,8 @@ catalog doesn't change: it lists the journal table, and the snapshot table has t
 - **`Create.JournalTable`** creates the snapshot table only if the `snapshots` schema exists. An application's
   migration may run against an older Cairn schema; then Cairn's migration creates the snapshot table later, from the
   catalog. The name check covers the `snapshots` schema too.
-- **`Delete.JournalTable`** drops the snapshot table, with its snapshots, before the journal table. If the
-  `snapshots` schema exists and the snapshot table doesn't, it throws and deletes nothing.
+- **`Delete.JournalTable`** drops the snapshot table, with its snapshots, before the journal table. A snapshot is a
+  cache, so a snapshot table that's already gone, or a `snapshots` schema that doesn't exist yet, doesn't stop it.
 - **Grants.** With a role, `Create.JournalTable` grants it `SELECT`, `INSERT`, and `UPDATE` on the snapshot table and
   `USAGE` on `snapshots`, never `DELETE`. The eraser's role needs `SELECT` and `DELETE` on every snapshot table and
   `USAGE` on `snapshots`; the application grants those, as it does the journal tables'.

@@ -38,8 +38,7 @@ public static class JournalTableExpressionRootExtensions
         WHERE catalog.aggregate_type = @aggregate_type OR catalog.table_name = @table_name
         """;
 
-    // Reads the aggregate type's catalog row, whether its table exists, and whether its snapshot table exists or the
-    // snapshot schema doesn't (Cairn's migration that creates it hasn't run), and locks the row until the migration's
+    // Reads the aggregate type's catalog row, and whether its table exists, and locks the row until the migration's
     // transaction ends. Constant, with the aggregate type as a parameter.
     private const string CatalogQuery =
         $"""
@@ -47,11 +46,7 @@ public static class JournalTableExpressionRootExtensions
                EXISTS (
                    SELECT 1 FROM pg_catalog.pg_tables AS journal_table
                    WHERE journal_table.schemaname = '{JournalSchema.Name}'
-                     AND journal_table.tablename = catalog.table_name),
-               to_regnamespace('{SnapshotSchema.Name}') IS NULL OR EXISTS (
-                   SELECT 1 FROM pg_catalog.pg_tables AS snapshot_table
-                   WHERE snapshot_table.schemaname = '{SnapshotSchema.Name}'
-                     AND snapshot_table.tablename = catalog.table_name)
+                     AND journal_table.tablename = catalog.table_name)
         FROM {JournalSchema.Name}.{JournalSchema.Catalog} AS catalog
         WHERE catalog.aggregate_type = @aggregate_type
         FOR UPDATE
@@ -155,11 +150,11 @@ public static class JournalTableExpressionRootExtensions
     /// </para>
     /// <para>
     /// When the migration runs, it first checks that the catalog has a row for <paramref name="aggregateType"/> that
-    /// names the derived table, that the table exists, and that its snapshot table exists if the <c>snapshots</c>
-    /// schema does. If not, it throws an
+    /// names the derived table, and that the table exists. If not, it throws an
     /// <see cref="InvalidOperationException"/>, and the migration's transaction rolls back with nothing deleted. So it
     /// never drops a table that isn't this aggregate type's journal table, such as another aggregate type's with the
-    /// same derived name.
+    /// same derived name. A snapshot table that's already gone, or a <c>snapshots</c> schema that doesn't exist yet,
+    /// doesn't stop it: a snapshot is a cache.
     /// </para>
     /// </remarks>
     /// <param name="root">The migration's <c>Delete</c>.</param>
@@ -193,8 +188,8 @@ public static class JournalTableExpressionRootExtensions
             },
         });
 
-        // FluentMigrator can't drop a table only if its schema exists. The check above makes sure it's there if the
-        // schema is.
+        // FluentMigrator can't drop a table only if it exists. A snapshot is a cache, so one that's already gone, or
+        // a schema Cairn's migration hasn't created yet, doesn't stop the journal table being deleted.
         context.Expressions.Add(Sql($"DROP TABLE IF EXISTS {SnapshotSchema.Name}.\"{tableName}\";"));
         root.Table(tableName).InSchema(JournalSchema.Name);
     }
@@ -353,13 +348,6 @@ public static class JournalTableExpressionRootExtensions
             throw new InvalidOperationException(
                 $"The journal table {JournalSchema.Name}.{tableName} of the aggregate type '{aggregateType}' is in "
                 + $"{JournalSchema.Name}.{JournalSchema.Catalog} but doesn't exist. Nothing was deleted.");
-        }
-
-        if (!reader.GetBoolean(2))
-        {
-            throw new InvalidOperationException(
-                $"The snapshot table {SnapshotSchema.Name}.{tableName} of the aggregate type '{aggregateType}' doesn't "
-                + $"exist, though its journal table and the {SnapshotSchema.Name} schema do. Nothing was deleted.");
         }
     }
 
