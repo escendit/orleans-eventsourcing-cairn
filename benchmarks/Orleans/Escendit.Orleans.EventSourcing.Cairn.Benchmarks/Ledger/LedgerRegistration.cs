@@ -54,4 +54,16 @@ public static class LedgerRegistration
             .WithUpcaster<MovedV2, MovedV3>(LedgerJson.Default.MovedV2, LedgerUpcasters.ToV3)
             .WithUpcaster<MovedV3, Moved>(LedgerJson.Default.MovedV3, LedgerUpcasters.ToV4);
     }
+
+    /// <summary>
+    /// Registers the aggregate's events and upcasters, as <see cref="Configure"/> does, and takes snapshots of its
+    /// state at state version 1.
+    /// </summary>
+    /// <param name="aggregate">The aggregate's registration.</param>
+    /// <param name="every">How many events past its last snapshot an activation takes the next one.</param>
+    public static void ConfigureWithSnapshots(JournalAggregateBuilder aggregate, int every)
+    {
+        Configure(aggregate);
+        aggregate.WithSnapshots(LedgerJson.Default.LedgerState, stateVersion: 1, every);
+    }
 }

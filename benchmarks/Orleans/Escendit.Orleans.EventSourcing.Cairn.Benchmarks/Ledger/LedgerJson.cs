@@ -20,4 +20,5 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(MovedV2))]
 [JsonSerializable(typeof(MovedV3))]
 [JsonSerializable(typeof(Moved))]
+[JsonSerializable(typeof(LedgerState))]
 public sealed partial class LedgerJson : JsonSerializerContext;

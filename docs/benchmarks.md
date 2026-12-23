@@ -2,8 +2,10 @@
 
 BenchmarkDotNet benchmarks of Cairn's hot paths, in
 [`benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks`](../benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks).
-They answer three questions: how activation time grows with the length of a journal (and so when snapshots would be
-worth adding), what an append costs for one event and for a batch, and what upcasting costs per event.
+They answer how activation time grows with the length of a journal, what an append costs for one event and for a
+batch, and what upcasting costs per event; and, for [snapshots](decisions/0004-store-snapshots-as-a-cache-of-state.md),
+how much an activation saves with one, what a snapshot write adds to a command, what a snapshot read and write cost
+by the size of the state, and how the queue of background writes holds up under a replay wave.
 
 CI builds them and never runs them. They're a baseline to compare against, measured the same way, not a guarantee:
 the numbers depend on the machine, and on the container runtime's disk.
@@ -30,6 +32,10 @@ The benchmark aggregate, `bench.ledger` (`Ledger/`), is built for measuring:
 | `UpcastingBenchmarks` | Reading one stored event into its current shape with the aggregate's event registry, as an activation does for each event, with no database. Results are per event. | 0 (baseline), 1, and 3 steps |
 | `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. | `BatchSize`: 1, 10, 100 |
 | `GrainAppendBenchmarks` | One `Post(BatchSize)` command on an active grain: the Orleans call, the ids and times, serialization, the append, and confirmation. | `BatchSize`: 1, 10, 100 |
+| `SnapshotActivationBenchmarks` | `ColdCall`, as in `ActivationBenchmarks`, with the aggregate taking snapshots (`every` at its default, 1,000) or not. | `Events`: 1,000, 10,000; `Start`: `Journal` (no snapshots: every event), `Snapshot` (a snapshot at the last version: no event after it), `Behind` (a snapshot 999 events back, the most `every` leaves) |
+| `SnapshotAppendBenchmarks` | `Post(1)` on an active grain, as in `GrainAppendBenchmarks`, without snapshots, and with a snapshot written after every command (`every: 1`), which the command awaits. | `Snapshots`: `False`, `True` |
+| `SnapshotStoreBenchmarks` | `ReadAsync`: one `IJournalSnapshotStore.ReadSnapshotAsync` of a usable snapshot, as the silo's role, without deserializing it. `WriteAsync`: one `WriteSnapshotAsync` that replaces the stored row. | `StateBytes`: 25 (the ledger's state), 65,536, 1,048,576 |
+| `SnapshotQueueBenchmarks` | A replay wave: 200 streams of 1,000 events, none with a snapshot, activated at once, so each queues a background snapshot write. `Activate` times the activations; `ActivateAndDrain` waits until every write is written or dropped. | `SnapshotWriters`: 1, 2, 4; `SnapshotQueueCapacity`: 64, 1,024 |
 
 Some details matter when you read the results:
 
@@ -40,6 +46,15 @@ Some details matter when you read the results:
 - The append benchmarks append to one stream that grows through the run, as a busy aggregate's stream does. The
   store benchmark builds its batch of `JournalEvent`s (ids and times) inside the measured call.
 - The append results are per write. Divide by the batch size for the cost per event.
+- The snapshot benchmarks write their snapshots with the ledger's state version and state hash, as the silo would.
+  `SnapshotActivationBenchmarks` never writes one while it measures: after a snapshot, fewer than `every` events are
+  read, and without snapshots, none is taken.
+- `SnapshotStoreBenchmarks`' large states are order lines with values of their own, so PostgreSQL compresses them
+  (TOAST) about as it would a real state. Each write alternates the state hash, so the upsert always replaces the row.
+- `SnapshotQueueBenchmarks` runs 1 warm-up and 10 iterations, one wave each: a wave takes seconds. The iteration
+  setup deactivates every grain and deletes every snapshot, outside the measured time. It counts the background writes
+  from the silo's `cairn.snapshot.writes` metric, never on a delay, and writes the number dropped to the log as
+  `// Snapshot queue: …` after each case.
 
 ## Running them
 
