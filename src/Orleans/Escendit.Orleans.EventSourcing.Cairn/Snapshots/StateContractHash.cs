@@ -119,7 +119,7 @@ internal static class StateContractHash
                 description
                     .Append(member)
                     .Append('=')
-                    .Append(Convert.ToString(Enum.Parse(type, member), System.Globalization.CultureInfo.InvariantCulture))
+                    .Append(Enum.Format(type, Enum.Parse(type, member), "D"))
                     .Append(',');
             }
         }

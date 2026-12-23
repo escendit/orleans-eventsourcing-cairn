@@ -77,6 +77,17 @@ public class StateContractHashTests
     }
 
     /// <summary>
+    /// An enum member renumbered, with its name kept, changes the JSON, which stores the number, and so the hash.
+    /// </summary>
+    [Fact]
+    public void GivenAnEnumMemberRenumberedWhenHashingThenTheHashChanges()
+    {
+        Assert.NotEqual(
+            StateContractHash.Compute(ContractJson.Default.PriorityState),
+            StateContractHash.Compute(ContractJson.Default.RenumberedPriorityState));
+    }
+
+    /// <summary>
     /// A state that reaches itself, directly and through a collection, is hashed without walking it forever.
     /// </summary>
     [Fact]

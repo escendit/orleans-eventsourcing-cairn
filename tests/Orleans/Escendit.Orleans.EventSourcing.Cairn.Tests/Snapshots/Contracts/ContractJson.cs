@@ -17,4 +17,6 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(IShape))]
 [JsonSerializable(typeof(IShapeWithSquare))]
 [JsonSerializable(typeof(IShapeRenamed))]
+[JsonSerializable(typeof(PriorityState))]
+[JsonSerializable(typeof(RenumberedPriorityState))]
 internal sealed partial class ContractJson : JsonSerializerContext;
