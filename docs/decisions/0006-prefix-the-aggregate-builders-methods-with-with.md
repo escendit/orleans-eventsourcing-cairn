@@ -1,6 +1,6 @@
 # 0006. Prefix the aggregate builder's methods with `With`
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Issue: #59
 

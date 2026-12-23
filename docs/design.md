@@ -415,5 +415,5 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
   taken, read, and erased.
 - [ADR 0005](decisions/0005-name-the-journal-schema-journals.md) (#57): the schema is `journals`, not
   `journal`.
-- [ADR 0006](decisions/0006-prefix-the-aggregate-builders-methods-with-with.md) (proposed, #59): the builder's
+- [ADR 0006](decisions/0006-prefix-the-aggregate-builders-methods-with-with.md) (#59): the builder's
   methods start with `With`.
