@@ -11,6 +11,14 @@ Only the latest released versions of the Cairn packages receive security fixes:
 The three packages share one version, which follows the Orleans version they are built against (for example `10.4.2`,
 or `10.4.2.1` for a re-release against the same Orleans version).
 
+A release candidate (for example `10.4.2-rc.1`) receives no fixes once its stable version (`10.4.2`) is released.
+Move to the stable version.
+
+## Verifying Packages
+
+Every GitHub release carries build provenance and SBOM attestations for its packages. How to verify them is in the
+README, under [Verifying a package](README.md#verifying-a-package).
+
 ## Reporting a Vulnerability
 
 Please **do not** open a public issue for security vulnerabilities.
