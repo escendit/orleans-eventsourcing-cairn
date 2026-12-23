@@ -6,7 +6,8 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using System.Text.Json.Serialization;
 
 /// <summary>
-/// The source-generated System.Text.Json metadata of every <c>sales.order</c> event shape, current and old.
+/// The source-generated System.Text.Json metadata of every <c>sales.order</c> event shape, current and old, and of
+/// its state, for snapshots.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,4 +27,5 @@ using System.Text.Json.Serialization;
 [JsonSerializable(typeof(OrderPlacedV1))]
 [JsonSerializable(typeof(OrderPlaced))]
 [JsonSerializable(typeof(OrderLineAdded))]
+[JsonSerializable(typeof(SalesOrderState))]
 public sealed partial class SalesOrderJson : JsonSerializerContext;

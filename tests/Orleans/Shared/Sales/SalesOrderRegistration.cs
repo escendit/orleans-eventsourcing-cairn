@@ -45,4 +45,17 @@ public static class SalesOrderRegistration
             .WithEvent(SalesOrderJson.Default.OrderLineAdded, LineAddedType, LineAddedSchema)
             .WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2);
     }
+
+    /// <summary>
+    /// Registers the <c>sales.order</c> events and upcasters, as <see cref="Configure"/> does, with snapshots of the
+    /// state.
+    /// </summary>
+    /// <param name="aggregate">The aggregate's builder.</param>
+    /// <param name="every">How many events past its last snapshot the grain takes another.</param>
+    /// <param name="stateVersion">The state's version.</param>
+    public static void ConfigureWithSnapshots(JournalAggregateBuilder aggregate, int every, int stateVersion = 1)
+    {
+        Configure(aggregate);
+        aggregate.WithSnapshots(SalesOrderJson.Default.SalesOrderState, stateVersion, every);
+    }
 }

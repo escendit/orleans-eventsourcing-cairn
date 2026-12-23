@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 
+using System.Text.Json.Serialization;
 using global::Orleans;
 
 /// <summary>
@@ -17,6 +18,7 @@ public sealed class SalesOrderState
     /// </summary>
     /// <value><see langword="true"/> once placed.</value>
     [Id(0)]
+    [JsonPropertyName("placed")]
     public bool Placed { get; set; }
 
     /// <summary>
@@ -24,6 +26,7 @@ public sealed class SalesOrderState
     /// </summary>
     /// <value>The total.</value>
     [Id(1)]
+    [JsonPropertyName("amount")]
     public decimal Amount { get; set; }
 
     /// <summary>
@@ -31,6 +34,7 @@ public sealed class SalesOrderState
     /// </summary>
     /// <value>The currency, or <see langword="null"/> before the order is placed.</value>
     [Id(2)]
+    [JsonPropertyName("currency")]
     public string? Currency { get; set; }
 
     /// <summary>
@@ -38,6 +42,7 @@ public sealed class SalesOrderState
     /// </summary>
     /// <value>The reference, or <see langword="null"/>.</value>
     [Id(3)]
+    [JsonPropertyName("reference")]
     public string? Reference { get; set; }
 
     /// <summary>
@@ -45,6 +50,7 @@ public sealed class SalesOrderState
     /// </summary>
     /// <value>The sum of the lines' quantities.</value>
     [Id(4)]
+    [JsonPropertyName("quantity")]
     public int Quantity { get; set; }
 
     /// <summary>

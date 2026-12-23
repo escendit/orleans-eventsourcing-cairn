@@ -172,3 +172,5 @@ static readonly Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.Default
 Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry
 const Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry.ActivitySourceName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
 const Escendit.Orleans.EventSourcing.Cairn.CairnTelemetry.MeterName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.DefaultSnapshotEvery = 1000 -> int
+Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.WithSnapshots<TState>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TState!>! typeInfo, int stateVersion, int every = 1000) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!

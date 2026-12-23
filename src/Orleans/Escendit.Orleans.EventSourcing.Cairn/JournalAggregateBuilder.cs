@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
+using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 
 /// <summary>
@@ -28,9 +29,16 @@ using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 /// </remarks>
 public sealed class JournalAggregateBuilder
 {
+    /// <summary>
+    /// The number of events past its last snapshot an activation takes another, unless <see cref="WithSnapshots"/>
+    /// sets another.
+    /// </summary>
+    public const int DefaultSnapshotEvery = 1_000;
+
     private readonly Type _grainType;
     private readonly List<EventRegistration> _events = [];
     private readonly List<UpcasterRegistration> _upcasters = [];
+    private SnapshotRegistration? _snapshots;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JournalAggregateBuilder"/> class.
@@ -115,10 +123,67 @@ public sealed class JournalAggregateBuilder
     }
 
     /// <summary>
+    /// Turns snapshots on for the aggregate: its activations read the latest snapshot of the state and only the
+    /// events after it, instead of the whole stream.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A snapshot is a cache of the confirmed state, never the source of truth. It's read only if it was written with
+    /// the same <paramref name="stateVersion"/> and the same JSON contract of <typeparamref name="TState"/>, at an event
+    /// that's still stored; otherwise the stream is replayed from its first event, and the snapshot written again.
+    /// </para>
+    /// <para>
+    /// <typeparamref name="TState"/> must round-trip through its JSON: applying the same events to a state and to its
+    /// deserialized copy gives the same state. Raise <paramref name="stateVersion"/> when what <c>Apply</c> makes of an
+    /// event changes, or when a custom <c>JsonConverter</c> in the state writes different JSON; a change to the
+    /// state's JSON shape is noticed without it.
+    /// </para>
+    /// <para>
+    /// Under <c>LogStorage</c>, snapshots don't apply, and the registration is ignored.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TState">The grain's state.</typeparam>
+    /// <param name="typeInfo">The state's source-generated System.Text.Json metadata.</param>
+    /// <param name="stateVersion">The state's version, from 1.</param>
+    /// <param name="every">
+    /// How many events past its last snapshot an activation takes another, from 1: <see cref="DefaultSnapshotEvery"/>
+    /// unless set.
+    /// </param>
+    /// <returns>The same builder, for chaining.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="stateVersion"/> or <paramref name="every"/> is less than 1.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">Snapshots are already registered for the aggregate.</exception>
+    public JournalAggregateBuilder WithSnapshots<TState>(
+        JsonTypeInfo<TState> typeInfo,
+        int stateVersion,
+        int every = DefaultSnapshotEvery)
+        where TState : class
+    {
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentOutOfRangeException.ThrowIfLessThan(stateVersion, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(every, 1);
+        if (_snapshots is not null)
+        {
+            throw new InvalidOperationException(
+                $"Snapshots are already registered for the grain {_grainType}: call WithSnapshots once.");
+        }
+
+        _snapshots = new SnapshotRegistration(
+            typeof(TState),
+            stateVersion,
+            every,
+            typeInfo,
+            state => JsonSerializer.SerializeToUtf8Bytes((TState)state, typeInfo),
+            data => JsonSerializer.Deserialize(data.Span, typeInfo));
+        return this;
+    }
+
+    /// <summary>
     /// Returns what was configured.
     /// </summary>
     /// <returns>The registration.</returns>
-    internal JournalAggregateRegistration Build() => new(_grainType, [.. _events], [.. _upcasters]);
+    internal JournalAggregateRegistration Build() => new(_grainType, [.. _events], [.. _upcasters], _snapshots);
 
     private static EventTypeName ParseType(string type, [CallerArgumentExpression(nameof(type))] string? name = null)
     {
