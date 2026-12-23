@@ -125,8 +125,9 @@ declares less stops the relay at startup, instead of quietly giving a weaker ord
 the value.
 
 A strategy that changes the schema, the rights, or the append path needs an ADR of its own. An outbox would write in
-the append's transaction, and logical replication needs the `REPLICATION` right and a slot. Both strategies fit the
-abstraction above, and neither is part of version 2.
+the append's transaction, after its guarded inserts so that the transaction horizon keeps its order (see
+[Why each stream stays in order](#the-transaction-horizon)), and logical replication needs the `REPLICATION` right and
+a slot. Both strategies fit the abstraction above, and neither is part of version 2.
 
 ### The transaction horizon
 
@@ -159,6 +160,12 @@ checkpoint the relay has taken.
 insert's guard reads it (see [Keys and ordering](../design.md#keys-and-ordering)). Version N's transaction got its id
 before that commit, and N + 1's gets one after it, so N's id is lower. One append is one transaction, and its events
 are in `position` order within it.
+
+That holds only while **an append's first write is its first guarded insert**. A transaction takes its id at its
+first write, and that insert's guard has just seen version N committed. A transaction that writes anything earlier,
+such as an outbox row, takes its id before it reads version N, and can sort before it: a stream would then be relayed
+out of order. The append path keeps this rule, and #52's contract tests check it with appends that race on one
+stream.
 
 So the order is `PerPartition`: one total order within each aggregate type, which keeps every stream's version order,
 but isn't commit order. Across aggregate types there's no order.
