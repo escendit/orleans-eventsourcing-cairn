@@ -453,6 +453,7 @@ public class AggregateJournalTests
         var warning = Assert.Single(capture.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
         Assert.Contains("'sales.order'", warning.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("org-01", warning.Message, StringComparison.Ordinal);
+        AssertSerializationFailureCounted(capture, "command");
     }
 
     /// <summary>
@@ -476,6 +477,7 @@ public class AggregateJournalTests
 
         Assert.Null(queued);
         Assert.Single(capture.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        AssertSerializationFailureCounted(capture, "read");
     }
 
     // A journal whose state's JSON goes through a custom converter that throws FormatException, as DateTime.Parse
@@ -526,6 +528,25 @@ public class AggregateJournalTests
         }
 
         Assert.True(await journal.AppendAsync(store, events, 0, cancellationToken));
+    }
+
+    // A state that can't be serialized is counted once as a failed write, with its reason and error type, and has no
+    // span and no duration, as nothing reached the store.
+    private static void AssertSerializationFailureCounted(TelemetryCapture capture, string reason)
+    {
+        var write = Assert.Single(capture.Of("cairn.snapshot.writes"));
+        Assert.Equal(
+            new Dictionary<string, object?>
+            {
+                ["cairn.aggregate.type"] = SalesOrderRegistration.AggregateType,
+                ["cairn.snapshot.reason"] = reason,
+                ["cairn.snapshot.write.outcome"] = "failed",
+                ["error.type"] = typeof(FormatException).FullName,
+            },
+            write.Tags);
+        Assert.Equal(1, write.Value);
+        Assert.Empty(capture.Of("cairn.snapshot.write.duration"));
+        Assert.DoesNotContain(capture.Activities, activity => activity.OperationName == JournalTelemetry.SnapshotWriteActivityName);
     }
 
     private static bool IsOfStream(EventFixture fixture) => fixture.Stream == Stream;
