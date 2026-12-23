@@ -57,7 +57,7 @@ public class JournalAggregateBuilderTests
         const string Type = "com.example.sales.\uD83D\uDCE6order.placed.v2";
         var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
 
-        builder.Event(SalesOrderJson.Default.OrderPlaced, Type, PlacedSchema);
+        builder.WithEvent(SalesOrderJson.Default.OrderPlaced, Type, PlacedSchema);
 
         Assert.Equal(Type, Assert.Single(builder.Build().Events).EventType);
     }
@@ -76,14 +76,14 @@ public class JournalAggregateBuilderTests
     }
 
     /// <summary>
-    /// <c>Event</c> records the event's CLR type, its stored <c>type</c>, and its <c>dataschema</c>.
+    /// <c>WithEvent</c> records the event's CLR type, its stored <c>type</c>, and its <c>dataschema</c>.
     /// </summary>
     [Fact]
     public void GivenAnEventWhenRegisteringThenRecordsItsTypeAndSchema()
     {
         var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
 
-        builder.Event(SalesOrderJson.Default.OrderPlaced, PlacedType, PlacedSchema);
+        builder.WithEvent(SalesOrderJson.Default.OrderPlaced, PlacedType, PlacedSchema);
 
         var @event = Assert.Single(builder.Build().Events);
         Assert.Equal(
@@ -92,29 +92,29 @@ public class JournalAggregateBuilderTests
     }
 
     /// <summary>
-    /// <c>Upcast</c> records the step's source and target CLR types.
+    /// <c>WithUpcaster</c> records the step's source and target CLR types.
     /// </summary>
     [Fact]
     public void GivenAnUpcasterWhenRegisteringThenRecordsItsSourceAndTarget()
     {
         var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
 
-        builder.Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2);
+        builder.WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2);
 
         var upcaster = Assert.Single(builder.Build().Upcasters);
         Assert.Equal((typeof(OrderPlacedV1), typeof(OrderPlaced)), (upcaster.From, upcaster.To));
     }
 
     /// <summary>
-    /// <c>Event</c> and <c>Upcast</c> return the builder, so calls chain.
+    /// <c>WithEvent</c> and <c>WithUpcaster</c> return the builder, so calls chain.
     /// </summary>
     [Fact]
     public void GivenABuilderWhenRegisteringThenReturnsTheSameBuilder()
     {
         var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
 
-        var afterEvent = builder.Event(SalesOrderJson.Default.OrderPlaced, PlacedType, PlacedSchema);
-        var afterUpcast = builder.Upcast<OrderPlacedV1, OrderPlaced>(
+        var afterEvent = builder.WithEvent(SalesOrderJson.Default.OrderPlaced, PlacedType, PlacedSchema);
+        var afterUpcast = builder.WithUpcaster<OrderPlacedV1, OrderPlaced>(
             SalesOrderJson.Default.OrderPlacedV1,
             SalesOrderUpcasters.ToV2);
 
@@ -133,7 +133,7 @@ public class JournalAggregateBuilderTests
         var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
 
         var exception = Assert.ThrowsAny<ArgumentException>(
-            () => builder.Event(SalesOrderJson.Default.OrderPlaced, type, PlacedSchema));
+            () => builder.WithEvent(SalesOrderJson.Default.OrderPlaced, type, PlacedSchema));
 
         Assert.Equal("type", exception.ParamName);
     }
@@ -149,13 +149,13 @@ public class JournalAggregateBuilderTests
         var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
 
         var exception = Assert.ThrowsAny<ArgumentException>(
-            () => builder.Event(SalesOrderJson.Default.OrderPlaced, PlacedType, dataschema));
+            () => builder.WithEvent(SalesOrderJson.Default.OrderPlaced, PlacedType, dataschema));
 
         Assert.Equal("dataschema", exception.ParamName);
     }
 
     /// <summary>
-    /// A null argument to <c>Event</c> throws <see cref="ArgumentNullException"/>, naming it.
+    /// A null argument to <c>WithEvent</c> throws <see cref="ArgumentNullException"/>, naming it.
     /// </summary>
     /// <param name="argument">The argument that's null.</param>
     [Theory]
@@ -166,7 +166,7 @@ public class JournalAggregateBuilderTests
     {
         var builder = new JournalAggregateBuilder(typeof(JournalAggregateBuilderTests));
 
-        var exception = Assert.Throws<ArgumentNullException>(() => builder.Event(
+        var exception = Assert.Throws<ArgumentNullException>(() => builder.WithEvent(
             argument == "typeInfo" ? null! : SalesOrderJson.Default.OrderPlaced,
             argument == "type" ? null! : PlacedType,
             argument == "dataschema" ? null! : PlacedSchema));
@@ -175,7 +175,7 @@ public class JournalAggregateBuilderTests
     }
 
     /// <summary>
-    /// A null argument to <c>Upcast</c> throws <see cref="ArgumentNullException"/>, naming it.
+    /// A null argument to <c>WithUpcaster</c> throws <see cref="ArgumentNullException"/>, naming it.
     /// </summary>
     /// <param name="argument">The argument that's null.</param>
     [Theory]
@@ -187,7 +187,7 @@ public class JournalAggregateBuilderTests
         JsonTypeInfo<OrderPlacedV1>? typeInfo = argument == "typeInfo" ? null : SalesOrderJson.Default.OrderPlacedV1;
         Func<OrderPlacedV1, OrderPlaced>? upcast = argument == "upcast" ? null : SalesOrderUpcasters.ToV2;
 
-        var exception = Assert.Throws<ArgumentNullException>(() => builder.Upcast(typeInfo!, upcast!));
+        var exception = Assert.Throws<ArgumentNullException>(() => builder.WithUpcaster(typeInfo!, upcast!));
 
         Assert.Equal(argument, exception.ParamName);
     }

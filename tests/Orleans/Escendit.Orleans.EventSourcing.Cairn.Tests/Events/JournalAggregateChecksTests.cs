@@ -130,7 +130,7 @@ public class JournalAggregateChecksTests
     public void GivenAGrainWithObjectEventsWhenCheckingThenReportsThatItIsNotAnAggregate()
     {
         var registration = SalesOrderRegistrations.Build<ObjectEventGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.untyped.created.v1", Schema("created")));
+            .WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.untyped.created.v1", Schema("created")));
 
         var problems = JournalAggregateChecks.Check([registration]);
 
@@ -159,7 +159,7 @@ public class JournalAggregateChecksTests
     public void GivenTheMarkerAsTheEventBaseWhenCheckingThenReportsIt()
     {
         var registration = SalesOrderRegistrations.Build<MarkerEventGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.marker.created.v1", Schema("created")));
+            .WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.marker.created.v1", Schema("created")));
 
         var problems = JournalAggregateChecks.Check([registration]);
 
@@ -177,11 +177,11 @@ public class JournalAggregateChecksTests
     public void GivenAnUpcasterSourceDerivedFromTheEventBaseWhenCheckingThenReportsIt()
     {
         var registration = SalesOrderRegistrations.Build<GadgetGrain>(aggregate => aggregate
-            .Event(
+            .WithEvent(
                 GadgetJson.Default.GadgetCreated,
                 "com.example.catalog.gadget.created.v2",
                 "https://example.com/schemas/catalog/gadget/created/v2.0.json")
-            .Upcast<GadgetCreatedV1, GadgetCreated>(
+            .WithUpcaster<GadgetCreatedV1, GadgetCreated>(
                 GadgetJson.Default.GadgetCreatedV1,
                 v1 => new GadgetCreated(v1.Name, "grey")));
 
@@ -200,7 +200,7 @@ public class JournalAggregateChecksTests
     public void GivenAnUnregisteredEventTypeWhenCheckingThenReportsIt()
     {
         var registration = SalesOrderRegistrations.Build<WidgetGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created")));
+            .WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created")));
 
         var problems = JournalAggregateChecks.Check([registration]);
 
@@ -216,7 +216,7 @@ public class JournalAggregateChecksTests
         var registration = SalesOrderRegistrations.Build(aggregate =>
         {
             SalesOrderRegistration.Configure(aggregate);
-            aggregate.Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created"));
+            aggregate.WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created"));
         });
 
         var problems = JournalAggregateChecks.Check([registration]);
@@ -231,8 +231,8 @@ public class JournalAggregateChecksTests
     public void GivenAV2EventWithoutAnUpcasterWhenCheckingThenReportsNoPathFromV1()
     {
         var registration = SalesOrderRegistrations.Build(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
-            .Event(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema));
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
+            .WithEvent(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema));
 
         var problems = JournalAggregateChecks.Check([registration]);
 
@@ -246,9 +246,9 @@ public class JournalAggregateChecksTests
     public void GivenAV3EventWithOnlyTheStepFromV2WhenCheckingThenReportsNoPathFromV1()
     {
         var registration = SalesOrderRegistrations.Build(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, PlacedV3, SalesOrderRegistration.PlacedSchema)
-            .Event(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema)
-            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2));
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, PlacedV3, SalesOrderRegistration.PlacedSchema)
+            .WithEvent(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema)
+            .WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2));
 
         var problems = JournalAggregateChecks.Check([registration]);
 
@@ -264,7 +264,7 @@ public class JournalAggregateChecksTests
         var registration = SalesOrderRegistrations.Build(aggregate =>
         {
             SalesOrderRegistration.Configure(aggregate);
-            aggregate.Upcast<WidgetCreated, WidgetRenamed>(WidgetJson.Default.WidgetCreated, created => new WidgetRenamed(created.Name));
+            aggregate.WithUpcaster<WidgetCreated, WidgetRenamed>(WidgetJson.Default.WidgetCreated, created => new WidgetRenamed(created.Name));
         });
 
         var problems = JournalAggregateChecks.Check([registration]);
@@ -282,8 +282,8 @@ public class JournalAggregateChecksTests
         {
             SalesOrderRegistration.Configure(aggregate);
             aggregate
-                .Upcast<WidgetCreated, WidgetRenamed>(WidgetJson.Default.WidgetCreated, created => new WidgetRenamed(created.Name))
-                .Upcast<WidgetRenamed, WidgetCreated>(WidgetJson.Default.WidgetRenamed, renamed => new WidgetCreated(renamed.Name));
+                .WithUpcaster<WidgetCreated, WidgetRenamed>(WidgetJson.Default.WidgetCreated, created => new WidgetRenamed(created.Name))
+                .WithUpcaster<WidgetRenamed, WidgetCreated>(WidgetJson.Default.WidgetRenamed, renamed => new WidgetCreated(renamed.Name));
         });
 
         var problems = JournalAggregateChecks.Check([registration]);
@@ -300,7 +300,7 @@ public class JournalAggregateChecksTests
         var registration = SalesOrderRegistrations.Build(aggregate =>
         {
             SalesOrderRegistration.Configure(aggregate);
-            aggregate.Upcast<WidgetCreated, OrderLineAdded>(WidgetJson.Default.WidgetCreated, created => new OrderLineAdded(created.Name, 1));
+            aggregate.WithUpcaster<WidgetCreated, OrderLineAdded>(WidgetJson.Default.WidgetCreated, created => new OrderLineAdded(created.Name, 1));
         });
 
         var problems = JournalAggregateChecks.Check([registration]);
@@ -317,7 +317,7 @@ public class JournalAggregateChecksTests
         var registration = SalesOrderRegistrations.Build(aggregate =>
         {
             SalesOrderRegistration.Configure(aggregate);
-            aggregate.Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2);
+            aggregate.WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2);
         });
 
         var problems = JournalAggregateChecks.Check([registration]);
@@ -334,7 +334,7 @@ public class JournalAggregateChecksTests
         var registration = SalesOrderRegistrations.Build(aggregate =>
         {
             SalesOrderRegistration.Configure(aggregate);
-            aggregate.Upcast<OrderLineAdded, OrderPlaced>(SalesOrderJson.Default.OrderLineAdded, line => new OrderPlaced(line.Quantity, "EUR"));
+            aggregate.WithUpcaster<OrderLineAdded, OrderPlaced>(SalesOrderJson.Default.OrderLineAdded, line => new OrderPlaced(line.Quantity, "EUR"));
         });
 
         var problems = JournalAggregateChecks.Check([registration]);
@@ -353,7 +353,7 @@ public class JournalAggregateChecksTests
         var registration = SalesOrderRegistrations.Build(aggregate =>
         {
             SalesOrderRegistration.Configure(aggregate);
-            aggregate.Event(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema);
+            aggregate.WithEvent(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.LineAddedType, SalesOrderRegistration.LineAddedSchema);
         });
 
         var problems = JournalAggregateChecks.Check([registration]);
@@ -368,9 +368,9 @@ public class JournalAggregateChecksTests
     public void GivenOneTypeForTwoEventsInOneAggregateWhenCheckingThenReportsIt()
     {
         var registration = SalesOrderRegistrations.Build(aggregate => aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
-            .Event(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.PlacedType, SalesOrderRegistration.LineAddedSchema)
-            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2));
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, SalesOrderRegistration.PlacedType, SalesOrderRegistration.PlacedSchema)
+            .WithEvent(SalesOrderJson.Default.OrderLineAdded, SalesOrderRegistration.PlacedType, SalesOrderRegistration.LineAddedSchema)
+            .WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2));
 
         var problems = JournalAggregateChecks.Check([registration]);
 
@@ -388,8 +388,8 @@ public class JournalAggregateChecksTests
     public void GivenOneTypeInTwoAggregatesWhenCheckingThenReportsIt()
     {
         var widget = SalesOrderRegistrations.Build<WidgetGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, SalesOrderRegistration.LineAddedType, Schema("created"))
-            .Event(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", Schema("renamed")));
+            .WithEvent(WidgetJson.Default.WidgetCreated, SalesOrderRegistration.LineAddedType, Schema("created"))
+            .WithEvent(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", Schema("renamed")));
 
         var problems = JournalAggregateChecks.Check([SalesOrderRegistrations.Build(), widget]);
 
@@ -406,8 +406,8 @@ public class JournalAggregateChecksTests
     public void GivenAnUpcasterSourceWhoseTypeIsAnotherEventsWhenCheckingThenReportsIt()
     {
         var widget = SalesOrderRegistrations.Build<WidgetGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, PlacedV1, Schema("created"))
-            .Event(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", Schema("renamed")));
+            .WithEvent(WidgetJson.Default.WidgetCreated, PlacedV1, Schema("created"))
+            .WithEvent(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", Schema("renamed")));
 
         var problems = JournalAggregateChecks.Check([SalesOrderRegistrations.Build(), widget]);
 
@@ -449,7 +449,7 @@ public class JournalAggregateChecksTests
     {
         var unmarked = SalesOrderRegistrations.Build<UnmarkedGrain>(SalesOrderRegistration.Configure);
         var widget = SalesOrderRegistrations.Build<WidgetGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created")));
+            .WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created")));
 
         var problems = JournalAggregateChecks.Check([unmarked, widget]);
 
@@ -458,8 +458,8 @@ public class JournalAggregateChecksTests
 
     private static JournalAggregateRegistration CompleteWidget() =>
         SalesOrderRegistrations.Build<WidgetGrain>(aggregate => aggregate
-            .Event(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created"))
-            .Event(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", Schema("renamed")));
+            .WithEvent(WidgetJson.Default.WidgetCreated, "com.example.catalog.widget.created.v1", Schema("created"))
+            .WithEvent(WidgetJson.Default.WidgetRenamed, "com.example.catalog.widget.renamed.v1", Schema("renamed")));
 
     private static string Schema(string @event) => $"https://example.com/schemas/catalog/widget/{@event}/v1.0.json";
 

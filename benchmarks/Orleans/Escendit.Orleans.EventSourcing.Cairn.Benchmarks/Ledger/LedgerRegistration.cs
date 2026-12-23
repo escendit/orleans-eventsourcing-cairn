@@ -46,12 +46,12 @@ public static class LedgerRegistration
     {
         ArgumentNullException.ThrowIfNull(aggregate);
         aggregate
-            .Event(LedgerJson.Default.Posted, PostedType, Schemas + "posted/v1.0.json")
-            .Event(LedgerJson.Default.Noted, NotedType, Schemas + "noted/v2.0.json")
-            .Event(LedgerJson.Default.Moved, MovedType, Schemas + "moved/v4.0.json")
-            .Upcast<NotedV1, Noted>(LedgerJson.Default.NotedV1, LedgerUpcasters.ToV2)
-            .Upcast<MovedV1, MovedV2>(LedgerJson.Default.MovedV1, LedgerUpcasters.ToV2)
-            .Upcast<MovedV2, MovedV3>(LedgerJson.Default.MovedV2, LedgerUpcasters.ToV3)
-            .Upcast<MovedV3, Moved>(LedgerJson.Default.MovedV3, LedgerUpcasters.ToV4);
+            .WithEvent(LedgerJson.Default.Posted, PostedType, Schemas + "posted/v1.0.json")
+            .WithEvent(LedgerJson.Default.Noted, NotedType, Schemas + "noted/v2.0.json")
+            .WithEvent(LedgerJson.Default.Moved, MovedType, Schemas + "moved/v4.0.json")
+            .WithUpcaster<NotedV1, Noted>(LedgerJson.Default.NotedV1, LedgerUpcasters.ToV2)
+            .WithUpcaster<MovedV1, MovedV2>(LedgerJson.Default.MovedV1, LedgerUpcasters.ToV2)
+            .WithUpcaster<MovedV2, MovedV3>(LedgerJson.Default.MovedV2, LedgerUpcasters.ToV3)
+            .WithUpcaster<MovedV3, Moved>(LedgerJson.Default.MovedV3, LedgerUpcasters.ToV4);
     }
 }

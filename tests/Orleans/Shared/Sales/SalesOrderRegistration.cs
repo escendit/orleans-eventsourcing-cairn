@@ -41,8 +41,8 @@ public static class SalesOrderRegistration
     {
         ArgumentNullException.ThrowIfNull(aggregate);
         aggregate
-            .Event(SalesOrderJson.Default.OrderPlaced, PlacedType, PlacedSchema)
-            .Event(SalesOrderJson.Default.OrderLineAdded, LineAddedType, LineAddedSchema)
-            .Upcast<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2);
+            .WithEvent(SalesOrderJson.Default.OrderPlaced, PlacedType, PlacedSchema)
+            .WithEvent(SalesOrderJson.Default.OrderLineAdded, LineAddedType, LineAddedSchema)
+            .WithUpcaster<OrderPlacedV1, OrderPlaced>(SalesOrderJson.Default.OrderPlacedV1, SalesOrderUpcasters.ToV2);
     }
 }
