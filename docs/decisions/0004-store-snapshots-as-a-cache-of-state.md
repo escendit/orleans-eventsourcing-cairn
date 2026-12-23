@@ -1,6 +1,6 @@
 # 0004. Store snapshots as a cache of state
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Issue: #46
 
@@ -126,6 +126,19 @@ The state is serialized at once, on the grain's scheduler, before anything else 
   it. The write only moves the row forward, and only if the event is stored, so it's safe to finish after the call,
   or after the activation is gone.
 
+Background writes go through **one bounded queue per silo**, drained by a few writers, so the database sees a steady
+trickle, never a burst:
+
+- **When the queue is full, the write is dropped**: logged and counted, with the aggregate type only. The stream's
+  next read queues it again, so nothing is lost but a replay. This matters most after a release that changes
+  `TState` (see [How a snapshot goes stale](#how-a-snapshot-goes-stale)), when every stream's first activation
+  replays and wants to write at once.
+- **When the silo stops**, it waits a short, fixed time for the queue to drain, and then drops what's left. A
+  snapshot is a cache: one that's lost costs a replay, while a shutdown that waits on the database costs every grain
+  on the silo.
+
+The queue's capacity, its writers, and the drain time are options, with defaults #48 sets and #49 measures.
+
 Either way, **a failed snapshot write never fails the command or the read**: it's logged (with the aggregate type
 only, as all of Cairn's telemetry), and the next chance tries again. The events are already stored by then, so
 nothing is lost. The snapshot write is never in the append's transaction, and the append path doesn't change.
@@ -188,7 +201,9 @@ Two things mark the state a snapshot was written in, and a snapshot is only read
   (a C# rename with the same JSON name, a new method) doesn't. A new System.Text.Json that describes the same JSON
   differently only costs one replay per stream.
 - **`stateVersion`, from the registration**: an integer from 1 that the grain author raises when **what `Apply` makes
-  of an event** changes, such as after a bug fix, which no hash of the JSON can see. Adding an event type, a new
+  of an event** changes, such as after a bug fix, which no hash of the JSON can see, and when **a custom
+  `JsonConverter`** in the state writes different JSON. The metadata names a type with its own converter only by the
+  converter's type, so the hash can't see inside it; the README says so. Adding an event type, a new
   major, or an upcaster doesn't change it: upcasters never change what an old event means (see
   [Events, majors, and upcasters](../design.md#events-majors-and-upcasters)).
 
@@ -260,6 +275,9 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
 - **Write every snapshot in the background**, after commands too. Rejected: a command's write costs one statement in
   every `every` commands, so awaiting it is cheap, and keeps a command's work inside its call. Only the read's write,
   which heals a slow activation, is worth moving off it.
+- **An unbounded queue, or none, for background writes.** Rejected: after a release that changes `TState`, every
+  activation would write at once, against a database that's already serving their replays.
+- **Wait for every queued write when the silo stops.** Rejected: it ties the shutdown to the database for a cache.
 - **Awaiting the read's write too.** Rejected: it adds a write to an activation that has just replayed at least
   `every` events, the slowest path there is.
 - **Throw when the snapshot can't be read**, as a journal read does. Rejected: the journal alone can answer the read,
@@ -299,6 +317,11 @@ adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-
   `WithSnapshots`.
 - The hash of the state's contract is computed once per aggregate type when the silo starts, from metadata the source
   generator already wrote.
+- **A release that changes `TState` invalidates every snapshot of that aggregate type at once.** Until each stream is
+  read again, its activations are as slow as in version 1, and the queue of background writes is at its fullest. The
+  README tells operators to expect it.
+- **A large state costs more to write**, on every snapshot. PostgreSQL already compresses a large `json` value
+  (TOAST), so Cairn neither compresses the state nor limits its size; `every` is the knob.
 - A background write can finish after its activation is gone, so the tests of #48 wait for it explicitly, never on
   a delay.
 - Cairn takes a second schema name in the application's database, and a common word. Cairn's migration that creates
