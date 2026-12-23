@@ -1,0 +1,216 @@
+# 0004. Store snapshots as a cache of state
+
+- Status: Proposed
+- Date: 2026-12-23
+- Issue: #46
+
+## Context
+
+Every activation reads its aggregate's whole stream. The [benchmarks](../benchmarks.md) show about 2.5 ms plus a few
+microseconds per event: 10 ms for 1,000 events, and 27 to 39 ms for 10,000. Version 2 (#45) adds snapshots: the
+aggregate's `TState` at a version, so that `ReadStateFromStorage` reads the latest snapshot and then only the events
+after it.
+
+The constraints from version 1 hold:
+
+- **The journal is the source of truth.** Stored events are never rewritten. Deleting every snapshot must leave the
+  journal correct, and only make activations slower.
+- **Least privilege.** The silo's role has `SELECT` and `INSERT` on its journal tables, and nothing that could change
+  them ([Security → Rules for agents](../agents/security.md#rules-for-agents)). The startup validation warns about
+  more.
+- **One table per aggregate type**, catalogued in `journal.aggregates`, whose names must fit PostgreSQL's 63-byte
+  limit with their constraint names. A journal table name is at most 49 bytes.
+- **Provider parity.** The same grain code runs under `CustomStorage` and `LogStorage`.
+- **A command never fails for something that didn't decide it.** Orleans retries a failed `ReadStateFromStorage`
+  without end, so a read must not throw for a problem it can recover from.
+
+`TState` is the grain author's class, folded by `Apply`, and it changes between releases in two ways: its shape (a
+property renamed, added, or removed), and its meaning (`Apply` folds an event differently, such as after a bug fix).
+Either one makes a snapshot written by the older release wrong for the newer one, and only the second can't be seen
+in the JSON.
+
+## Decision
+
+### Where they're stored
+
+Each aggregate type gets a snapshot table with **the same name as its journal table, in a schema of its own,
+`journal_snapshot`**: `sales.order` has `journal.sales_order` and `journal_snapshot.sales_order`. The catalog doesn't
+change: every catalogued aggregate type has both tables, whether its grain uses snapshots or not.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `organization` | `text` | The primary key is `(organization, aggregate_id)`: one snapshot per stream. |
+| `aggregate_id` | `text` | |
+| `version` | `integer` | The aggregate's version the state is at. |
+| `event_id` | `uuid` | The `id` of the stored event at `version`. |
+| `state_version` | `integer` | The state's version, from the grain's registration. See [How a snapshot goes stale](#how-a-snapshot-goes-stale). |
+| `data` | `json` | The state's JSON. |
+| `recorded_at` | `timestamptz` | `DEFAULT now()`, set again when the row is replaced. |
+
+The constraints are `<table>_pkey`, and one check `<table>_version_check`, `CHECK (version > 0 AND state_version >
+0)`. There's no foreign key to the journal table.
+
+- A Cairn migration creates the schema, and a snapshot table for every aggregate type already in the catalog, and
+  grants it to the roles that already have `INSERT` on the journal table (as
+  [ADR 0003](0003-expose-the-schema-version-to-the-silo-role.md) did for the view).
+- `Create.JournalTable` creates both tables, and `Delete.JournalTable` deletes both.
+- The table-name rules don't change: the same name, in another schema, has the same constraint names, and no
+  aggregate type's journal table can take a snapshot table's name.
+
+### Writing
+
+A snapshot row is written with one statement, an upsert:
+
+```sql
+INSERT INTO journal_snapshot."sales_order" AS snapshot
+    (organization, aggregate_id, version, event_id, state_version, data)
+VALUES (@organization, @aggregate_id, @version, @event_id, @state_version, @data)
+ON CONFLICT (organization, aggregate_id) DO UPDATE
+SET version = excluded.version, event_id = excluded.event_id, state_version = excluded.state_version,
+    data = excluded.data, recorded_at = now()
+WHERE excluded.state_version <> snapshot.state_version OR excluded.version > snapshot.version;
+```
+
+So a later snapshot replaces an earlier one, an older one never replaces a later one of the same state version, and
+a snapshot of the running build's state version replaces one of any other.
+
+### When one is taken
+
+Snapshots are **opt-in per aggregate type, off by default**, with the aggregate's registration:
+
+```csharp
+services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
+    .Event(
+        OrderJsonContext.Default.OrderPlaced,
+        "com.example.sales.order.placed.v1",
+        "https://example.com/schemas/sales/order/placed/v1.json")
+    .Snapshots(OrderJsonContext.Default.OrderState, stateVersion: 1, every: 500));
+```
+
+`every` is a number of events, at least 1, with no default. The grain takes a snapshot, itself, when its activation
+is at least `every` events past the version of the snapshot it last read or wrote (0 without one):
+
+- **after a command**, in `Execute`, once the conditional raise is confirmed; and
+- **after a read**, in `ReadStateFromStorage`, once the state is folded. This is how a stale or missing snapshot is
+  replaced: the full replay that follows it reads more than `every` events.
+
+The state is serialized at once, on the grain's scheduler, before anything else can change it, and then written. The
+write is awaited, so no work outlives the grain call, but **a failed snapshot write never fails the command or the
+read**: it's logged (with the aggregate type only, as all of Cairn's telemetry), and the next command tries again.
+The events are already stored by then, so nothing is lost. The snapshot write is never in the append's transaction,
+and the append path doesn't change.
+
+Not by time, and not on the grain's request: a time needs a timer per activation and says nothing about how much a
+read would cost, and a request would put a storage decision into grain code, which provider parity keeps out.
+
+### Reading
+
+With snapshots on, `ReadStateFromStorage` asks the store for the stream's snapshot **with the build's state version,
+whose `event_id` is the `id` of the stream's stored event at its `version`**, and for the events after that version.
+The check against the journal row is one primary-key lookup, and it means a snapshot is only used if the event it was
+taken at is still stored. The events after the version are read as today, with the same gap check, starting at
+`version + 1`. The version returned to Orleans is the snapshot's version plus the events read after it.
+
+A snapshot is **ignored, never upcast or repaired**, and the stream replayed from version 1, when:
+
+- there's none, or its `state_version` isn't the build's;
+- its `event_id` doesn't match, or there's no event at its `version`;
+- its `data` can't be deserialized into `TState`: this is logged as a warning, with the aggregate type only.
+
+### How a snapshot goes stale
+
+The registration names the state's version, `stateVersion`, an integer from 1 that the grain author raises whenever
+`TState`'s JSON **or what `Apply` makes of an event** changes. A snapshot records it in `state_version`, and only a
+snapshot with the build's state version is read. Adding an event type, a new major, or an upcaster doesn't change it:
+upcasters never change what an old event means (see
+[Events, majors, and upcasters](../design.md#events-majors-and-upcasters)).
+
+### Serialization
+
+The state is serialized with System.Text.Json and source generation, like events: the `JsonTypeInfo<TState>` passed
+to `Snapshots`. The startup validation checks it's for the grain's `TState`. It's stored in a `json` column, as the
+bytes the serializer wrote, like `data` in the journal.
+
+`TState` must round-trip through its JSON: applying the same events to a state and to its deserialized copy gives the
+same state. The README says so, with an example test. Cairn can't check it.
+
+### Organization and erasure
+
+The organization is the first column of the key, and every snapshot query filters by it, like the journal's.
+`IJournalEraser.EraseOrganizationAsync` deletes the organization's snapshots from every catalogued snapshot table in
+the same transaction as its events; the number it returns is still the number of events. The overload of #31 does
+the same for the aggregate types it erases. The eraser's role needs `DELETE` and `SELECT` on the snapshot tables too;
+without them, the erasure fails and deletes nothing.
+
+### Rights
+
+| Role | On `journal_snapshot.<table>` | On the schema |
+| --- | --- | --- |
+| The silo's role | `SELECT`, `INSERT`, `UPDATE` | `USAGE` on `journal_snapshot` |
+| The eraser's role | `SELECT`, `DELETE` | `USAGE` on `journal_snapshot` |
+
+`Create.JournalTable(type, role)` grants the silo's. The silo never needs `DELETE` on a snapshot table, and still
+never needs more than `SELECT` and `INSERT` on a journal table. For an aggregate type with snapshots on, the startup
+validation checks the snapshot table, its columns, and the silo's three rights, and `PrivilegeCheck` covers `DELETE`,
+`TRUNCATE`, and ownership of it.
+
+### Under `LogStorage`
+
+Snapshots don't apply: Orleans keeps the log in grain storage and never calls `ReadStateFromStorage`. The `Snapshots`
+registration is accepted and ignored, so the grain's code and registration don't change between providers. The README
+adds it to [What differs under `LogStorage`](../../README.md#what-differs-under-logstorage).
+
+## Alternatives
+
+- **A snapshot table next to the journal table, `journal.sales_order_snapshot`.** Rejected: the suffix pushes the
+  check constraint's name past 63 bytes, so every table name would have to get shorter (a migration, and aggregate
+  types that worked in version 1 rejected); `sales.order.snapshot`'s journal table would take `sales.order`'s snapshot
+  table's name; and the silo would hold `UPDATE` in the journal schema, which the privilege check would have to tell
+  apart from `UPDATE` on a journal table.
+- **One shared snapshot table, with an `aggregate_type` column.** Rejected for the reasons the journal has a table
+  per type (see [A table per aggregate type](../design.md#a-table-per-aggregate-type)): every index holds every type's
+  rows, and rights can't be granted per type.
+- **Keep every snapshot (insert only), and read the latest.** Rejected: the silo would need no `UPDATE`, but the table
+  grows without end, and someone with `DELETE` would have to prune it.
+- **One snapshot per stream and state version, `(organization, aggregate_id, state_version)`.** Rejected: each release
+  that raises the state version leaves a dead row per stream behind. One row per stream lets a rolling deployment's
+  old and new silos replace each other's snapshot until it ends, which only costs replays.
+- **A hash of `TState`'s JSON schema instead of a state version.** Rejected: it misses a change in what `Apply` does,
+  which is the change a snapshot can't survive, and changes with things that don't matter, such as the serializer's
+  version.
+- **Upcast a stale snapshot.** Rejected: an upcaster for every state version would be code to write and test for
+  something a replay recovers by itself.
+- **Write the snapshot in the background**, after the grain call returns. Rejected: the work outlives the call,
+  races with deactivation, and makes tests depend on timing. Awaiting the write costs one statement in every `every`
+  commands.
+- **Write the snapshot in the append's transaction.** Rejected: it slows every append, and a failed snapshot would
+  fail the command.
+- **`jsonb`.** Rejected: it reorders keys, and System.Text.Json, by default, reads a polymorphic `$type` only as the
+  first property, so a state with a polymorphic property could stop deserializing. Cairn never queries inside
+  `data`.
+- **A foreign key to the journal row**, instead of the `event_id` check. Rejected: it ties the eraser's and
+  `Delete.JournalTable`'s order to it across two schemas, and the check on read already guarantees the same, at the
+  cost of one index lookup.
+- **On for every aggregate type.** Rejected: a version 1 grain would change behaviour on upgrade, and its `TState`
+  may not round-trip through JSON.
+
+## Consequences
+
+- An aggregate with snapshots on activates in about the time of reading its snapshot and fewer than `every` events,
+  plus one primary-key lookup, whatever its stream's length. #49 measures it.
+- Turning snapshots on or off is a code change, with no migration. A snapshot table of an aggregate type with
+  snapshots off stays empty, or keeps rows that are no longer read, until the organization is erased.
+- Grain authors take on two obligations: `TState` round-trips through its JSON, and `stateVersion` goes up when the
+  state's JSON or `Apply` changes. Forgetting the second gives a wrong state, silently, until the stream's next
+  replay. The README says so where it explains `Snapshots`.
+- The snapshot tables hold an organization's data, derived from its events, and are erased with it.
+- A new interface in the core package, beside `IJournalStore`, reads and writes snapshots, so the stores that
+  implement `IJournalStore` today don't break. The PostgreSQL store implements both.
+- What changes with the work that follows (#47 to #49, and #54):
+  - the schema: a `journal_snapshot` schema, a migration, `Create.JournalTable` and `Delete.JournalTable`, and the
+    schema version the startup validation needs;
+  - [Schema migrations](../agents/schema-migrations.md), [Security](../agents/security.md#rules-for-agents), and
+    [Orleans](../agents/orleans.md): the snapshot tables, the silo's `UPDATE` on them, and the snapshot path of
+    `ReadStateFromStorage` and `Execute`;
+  - [`docs/design.md`](../design.md): the roles table, the startup checks, and a section on snapshots;
+  - the README: `Snapshots`, the eraser's grants, and `LogStorage`.

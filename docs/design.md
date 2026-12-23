@@ -21,7 +21,8 @@ Version 1 is:
 Not in version 1:
 
 - **Snapshots.** Every activation reads its aggregate's whole stream. The [benchmarks](benchmarks.md) show when that
-  starts to matter.
+  starts to matter. Version 2 adds them, as
+  [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) proposes.
 - **An outbox relay** that publishes stored events to a broker. It can come later as its own package,
   `Escendit.Orleans.EventSourcing.Cairn.Relay`, reading the journal in `position` order.
 - **Another database.** The journal store is an interface, `IJournalStore`, but PostgreSQL is the only one.
@@ -410,3 +411,5 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 - [ADR 0001](decisions/0001-allow-the-postgresql-licence.md): the PostgreSQL licence, for Npgsql.
 - [ADR 0002](decisions/0002-ship-a-journal-health-check.md): the journal health check.
 - [ADR 0003](decisions/0003-expose-the-schema-version-to-the-silo-role.md): the `journal.schema_version` view.
+- [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) (proposed, #46): how snapshots are stored,
+  taken, read, and erased.
