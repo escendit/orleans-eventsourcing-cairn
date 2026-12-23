@@ -7,6 +7,7 @@ using System.Text;
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
+using Escendit.Orleans.EventSourcing.Cairn.Hosting;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
@@ -396,6 +397,103 @@ public class AggregateJournalTests
         Assert.Equal(
             """{"placed":true,"amount":80.00,"currency":"CHF","quantity":2}""",
             Encoding.UTF8.GetString(snapshot.Data.Span));
+    }
+
+    /// <summary>
+    /// A snapshot that a custom converter in the state can't read, with an exception System.Text.Json doesn't wrap,
+    /// is never applied either: the stream is read from its first event, with a warning that names the aggregate type
+    /// and the error's type only.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAConverterThatThrowsOnReadWhenReadingThenReplaysTheWholeStreamAndWarns()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 1, cancellationToken);
+        store.SeedSnapshot(Stream, Snapshot(2, new SalesOrderState { Quantity = 100 }), store[Stream][1].Event.Id);
+        using var capture = new TelemetryCapture();
+
+        var read = await ConverterJournal(capture.Telemetry, failsOnRead: true).ReadAsync(
+            store,
+            store,
+            Apply,
+            JournalReadReason.Activation,
+            cancellationToken);
+
+        Assert.Equal((2, 0, 1), (read.Version, read.SnapshotVersion, read.State.Quantity));
+        var warning = Assert.Single(capture.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("'sales.order'", warning.Message, StringComparison.Ordinal);
+        Assert.Contains(typeof(FormatException).FullName!, warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("org-01", warning.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A state that a custom converter can't write, with an exception System.Text.Json doesn't wrap, is never written
+    /// and never thrown: the write answers that it failed, with a warning that names the aggregate type only.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAConverterThatThrowsOnWriteWhenWritingASnapshotThenNothingIsWrittenAndItWarns()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryJournalStore();
+        await SeedAsync(store, lines: 1, cancellationToken);
+        using var capture = new TelemetryCapture();
+
+        var written = await ConverterJournal(capture.Telemetry, failsOnRead: false).WriteSnapshotAsync(
+            store,
+            new SalesOrderState { Placed = true, Quantity = 1 },
+            2,
+            cancellationToken);
+
+        Assert.False(written);
+        Assert.Empty(store.SnapshotWrites);
+        var warning = Assert.Single(capture.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("'sales.order'", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("org-01", warning.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A state that a custom converter can't write is never queued for the background either, and never thrown.
+    /// </summary>
+    [Fact]
+    public void GivenAConverterThatThrowsOnWriteWhenQueuingASnapshotThenNothingIsQueued()
+    {
+        var store = new InMemoryJournalStore();
+        using var capture = new TelemetryCapture();
+        using var writer = new JournalSnapshotWriter(
+            Microsoft.Extensions.Options.Options.Create(new EventJournalOptions()),
+            new ManualTimeProvider(new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero)),
+            capture.Telemetry);
+
+        var queued = ConverterJournal(capture.Telemetry, failsOnRead: false).QueueSnapshot(
+            writer,
+            store,
+            new SalesOrderState { Placed = true, Quantity = 1 },
+            2);
+
+        Assert.Null(queued);
+        Assert.Single(capture.Logs, log => log.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
+    // A journal whose state's JSON goes through a custom converter that throws FormatException, as DateTime.Parse
+    // does, on read or on write: System.Text.Json passes that exception through unwrapped.
+    private static AggregateJournal<SalesOrderState, SalesOrderEvent> ConverterJournal(
+        JournalTelemetry telemetry,
+        bool failsOnRead)
+    {
+        var built = SalesOrderRegistrations.Build(aggregate => SalesOrderRegistration.ConfigureWithSnapshots(aggregate, every: 2));
+        var snapshots = built.Snapshots!;
+        var throwing = failsOnRead
+            ? snapshots with { Deserialize = _ => throw new FormatException("The string 'org-01' isn't a date.") }
+            : snapshots with { Serialize = _ => throw new FormatException("The string 'org-01' isn't a date.") };
+        return new(
+            Stream,
+            EventRegistry.Create(SalesOrderRegistration.AggregateType, built),
+            Source,
+            telemetry,
+            SnapshotSettings.Create(throwing));
     }
 
     private static AggregateJournal<SalesOrderState, SalesOrderEvent> SnapshotJournal(JournalTelemetry? telemetry = null)

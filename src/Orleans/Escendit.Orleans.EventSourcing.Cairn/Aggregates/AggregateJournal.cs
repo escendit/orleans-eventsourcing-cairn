@@ -4,7 +4,6 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using Escendit.Orleans.EventSourcing.Cairn.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Hosting;
@@ -199,7 +198,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
             var events = snapshotVersion > 0
                 ? snapshotStore!.ReadAfterAsync(stream, snapshotVersion, cancellationToken)
                 : store.ReadAsync(stream, cancellationToken);
-            await foreach (var recorded in events)
+            await foreach (var recorded in events.WithCancellation(cancellationToken))
             {
                 if (recorded.Version != version + 1)
                 {
@@ -268,8 +267,10 @@ internal sealed class AggregateJournal<TState, TEvent>(
             // Now, on the grain's scheduler, before a later call can change the state: the JSON is the copy.
             snapshot = CreateSnapshot(state, version);
         }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            // Any exception, not only a JsonException: a custom converter in the state can throw its own, such as a
+            // FormatException, which System.Text.Json doesn't wrap. A snapshot never fails the command.
             telemetry.SnapshotWriteFailed(stream.AggregateType, exception);
             return Task.FromResult(false);
         }
@@ -298,7 +299,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
         {
             return writer.Enqueue(store, stream, CreateSnapshot(state, version));
         }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             telemetry.SnapshotWriteFailed(stream.AggregateType, exception);
             return null;
@@ -394,8 +395,10 @@ internal sealed class AggregateJournal<TState, TEvent>(
 
             telemetry.SnapshotUnreadable(stream.AggregateType, null);
         }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            // Any exception, as a custom converter can throw its own: a read that threw would be retried by Orleans
+            // without end, and the journal can answer it alone.
             telemetry.SnapshotUnreadable(stream.AggregateType, exception);
         }
 
