@@ -413,3 +413,5 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 - [ADR 0003](decisions/0003-expose-the-schema-version-to-the-silo-role.md): the `journals.schema_version` view.
 - [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md) (#46): how snapshots are stored,
   taken, read, and erased.
+- [ADR 0005](decisions/0005-name-the-journal-schema-journals.md) (#57): the schema is `journals`, not
+  `journal`.

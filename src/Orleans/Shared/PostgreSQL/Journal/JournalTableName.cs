@@ -48,7 +48,7 @@ internal static class JournalTableName
         {
             throw new ArgumentException(
                 $"The aggregate type '{aggregateType}' gives the table name '{tableName}', which every journal table "
-                + "shares in the journal schema.",
+                + "shares in the journals schema.",
                 nameof(aggregateType));
         }
 

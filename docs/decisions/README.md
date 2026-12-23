@@ -11,7 +11,7 @@ One record per decision that shaped Cairn. When and how to write one is in
 | [0002](0002-ship-a-journal-health-check.md) | Ship a journal health check | Accepted |
 | [0003](0003-expose-the-schema-version-to-the-silo-role.md) | Expose the schema version to the silo role | Accepted |
 | [0004](0004-store-snapshots-as-a-cache-of-state.md) | Store snapshots as a cache of state | Accepted |
-| [0005](0005-name-the-journal-schema-journals.md) | Name the journal schema journals | Proposed |
+| [0005](0005-name-the-journal-schema-journals.md) | Name the journal schema `journals` | Accepted |
 
 ## Template
 

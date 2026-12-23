@@ -612,7 +612,8 @@ The three packages share one version: the Orleans version they're built against.
 | `10.4.2-rc.1` | A release candidate. |
 
 A database created with `10.4.2-rc.1` has its journal in the schema `journal`. Later versions name it `journals` and
-don't upgrade it, so recreate that database (see
+don't upgrade it: create that database again, or rename the schema by hand with
+`ALTER SCHEMA journal RENAME TO journals`, which keeps its grants (see
 [ADR 0005](docs/decisions/0005-name-the-journal-schema-journals.md)).
 
 Use the Cairn version that matches the Orleans version of your silo. Upgrading Orleans means upgrading Cairn to the
