@@ -16,11 +16,11 @@ public class PackageDependencyTests
     /// Gets the assembly names of the packages the relay's PostgreSQL package must not depend on.
     /// </summary>
     /// <value>The assembly name of each package.</value>
-    public static TheoryData<string> SiloPackages { get; } = new()
-    {
+    public static TheoryData<string> SiloPackages { get; } =
+    [
         "Escendit.Orleans.EventSourcing.Cairn",
         "Escendit.Orleans.EventSourcing.Cairn.PostgreSQL",
-    };
+    ];
 
     /// <summary>
     /// A silo package isn't among the dependencies of the relay's PostgreSQL package, so it can't be loaded beside it.
