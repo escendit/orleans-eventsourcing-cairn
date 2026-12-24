@@ -77,12 +77,13 @@ public class JournalMigrationOptionsValidatorTests
 
     /// <summary>
     /// The version table can't live in the <c>journals</c> schema, which Cairn's first migration creates and drops, or
-    /// in the <c>snapshots</c> schema, which a later one creates, and fails to if it exists.
+    /// in the <c>snapshots</c> or <c>relays</c> schema, which later ones create, and fail to if they exist.
     /// </summary>
     /// <param name="schemaName">The schema Cairn owns.</param>
     [Theory]
     [InlineData("journals")]
     [InlineData("snapshots")]
+    [InlineData("relays")]
     public void GivenCairnsSchemaWhenValidatingThenFails(string schemaName)
     {
         var options = new JournalMigrationOptions { VersionTableSchemaName = schemaName };
@@ -150,5 +151,54 @@ public class JournalMigrationOptionsValidatorTests
         var validator = new JournalMigrationOptionsValidator();
 
         Assert.Throws<ArgumentNullException>(() => validator.Validate(name: null, null!));
+    }
+
+    /// <summary>
+    /// The lock timeout of Cairn's migrations is 5 seconds by default.
+    /// </summary>
+    [Fact]
+    public void GivenDefaultOptionsWhenReadingTheLockTimeoutThenItIsFiveSeconds()
+    {
+        var options = new JournalMigrationOptions();
+
+        Assert.Equal(TimeSpan.FromSeconds(5), options.LockTimeout);
+    }
+
+    /// <summary>
+    /// A lock timeout of whole milliseconds, from one millisecond up to <see cref="int.MaxValue"/> milliseconds, is
+    /// accepted.
+    /// </summary>
+    /// <param name="milliseconds">The lock timeout, in milliseconds.</param>
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(100L)]
+    [InlineData(int.MaxValue)]
+    public void GivenLockTimeoutInRangeWhenValidatingThenSucceeds(long milliseconds)
+    {
+        var options = new JournalMigrationOptions { LockTimeout = TimeSpan.FromMilliseconds(milliseconds) };
+
+        var result = new JournalMigrationOptionsValidator().Validate(name: null, options);
+
+        Assert.True(result.Succeeded, result.FailureMessage);
+    }
+
+    /// <summary>
+    /// A lock timeout of zero, which PostgreSQL reads as no timeout, a negative one, one with a fraction of a
+    /// millisecond, or one longer than PostgreSQL's limit, is rejected.
+    /// </summary>
+    /// <param name="ticks">The lock timeout, in ticks.</param>
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-TimeSpan.TicksPerMillisecond)]
+    [InlineData(TimeSpan.TicksPerMillisecond + 1)]
+    [InlineData((int.MaxValue + 1L) * TimeSpan.TicksPerMillisecond)]
+    public void GivenLockTimeoutOutOfRangeWhenValidatingThenFails(long ticks)
+    {
+        var options = new JournalMigrationOptions { LockTimeout = TimeSpan.FromTicks(ticks) };
+
+        var result = new JournalMigrationOptionsValidator().Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(JournalMigrationOptions.LockTimeout), result.FailureMessage, StringComparison.Ordinal);
     }
 }

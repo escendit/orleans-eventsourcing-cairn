@@ -1,4 +1,4 @@
-# Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations
+﻿# Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations
 
 The FluentMigrator migrations for the `Escendit.Orleans.EventSourcing.Cairn` PostgreSQL journal, with a version table
 of their own, and the `Create.JournalTable` helper for an application's migrations.
@@ -12,6 +12,10 @@ services.AddFluentMigratorCore()
         .WithGlobalConnectionString(connectionString)
         .AddCairnJournal());
 ```
+
+Keep FluentMigrator's default of one transaction per migration: one of Cairn's migrations builds an index on every
+journal table concurrently, which PostgreSQL only allows outside a transaction, so Cairn's runner rejects
+`TransactionPerSession`.
 
 Then create one journal table per aggregate type in the application's migrations, and grant it to the silo's role:
 
@@ -31,6 +35,18 @@ reports Cairn's schema version. `Create.JournalTable` also creates the aggregate
 `snapshots.sales_order`, and grants the role `SELECT`, `INSERT`, and `UPDATE` on it, never `DELETE`, and `USAGE` on
 the `snapshots` schema. Run Cairn's migrations before you deploy a silo that needs them: a silo stops when
 Cairn's schema is older than it needs.
+
+To relay the journal to a broker (`Escendit.Orleans.EventSourcing.Cairn.Relay`), grant the relay's own role in the
+same migrations, and again in each migration that adds an aggregate type:
+
+```csharp
+Create.RelayAccess("sales_relay");                  // every catalogued aggregate type
+Create.RelayAccess("sales_relay", "sales.order");   // or the listed ones only
+Delete.RelayAccess("sales_relay");                  // in Down()
+```
+
+The role gets `SELECT` on the journal tables, the catalog, and `journals.schema_version`, `SELECT`, `INSERT`, and
+`UPDATE` on `relays.checkpoints`, and `USAGE` on both schemas. It can't change or delete an event.
 
 The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see [Quick start](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#quick-start),
 [Database roles](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#database-roles), and [Configuration](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#journalmigrationoptions).

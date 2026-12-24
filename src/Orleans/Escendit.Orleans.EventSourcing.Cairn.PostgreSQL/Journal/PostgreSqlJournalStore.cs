@@ -44,6 +44,10 @@ internal sealed class PostgreSqlJournalStore(NpgsqlDataSource dataSource) : IJou
 
         await using var connection = await DataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // Only the guarded inserts, and nothing before them: the transaction takes its id at its first write, after
+        // its guard has seen the previous version committed, so the relay's transaction horizon reads each stream in
+        // version order (ADR 0007). Anything written earlier in this transaction, such as an outbox row, breaks that.
         await using var batch = new NpgsqlBatch(connection, transaction);
         for (var i = 0; i < events.Count; i++)
         {

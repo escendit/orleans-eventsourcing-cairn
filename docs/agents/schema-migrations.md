@@ -15,7 +15,8 @@ Two kinds of migrations change the journal:
 - **Cairn's own migrations**, in this package: the `journals` schema, the catalog table
   `journals.aggregates (aggregate_type, table_name, created_at)`, the shared `bigint` sequence for `position`, the
   view `journals.schema_version`, the `snapshots` schema with the snapshot tables of aggregate types catalogued before
-  it, and every later change to the shape of the journal and snapshot tables.
+  it, the relay's column and index on every journal table with the `relays` schema (see [Relay](#relay)), and every
+  later change to the shape of the journal and snapshot tables.
 - **The application's migrations**, in the application: one `Create.JournalTable("sales.order")` per aggregate type.
   It creates the journal table and the snapshot table in the current shape, and records them in the catalog.
 
@@ -148,6 +149,38 @@ nothing else, and fails if anything else is left in `snapshots`.
   `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every role.
 - Examples use neutral aggregate types, such as `sales.order`.
 
+## Relay
+
+The relay's transaction horizon ([ADR 0007](../decisions/0007-relay-the-journal-through-a-strategy.md)) adds a column
+and an index to every journal table, and a schema of its own, in two Cairn migrations:
+
+1. **`M20261224100000AddRelayTransactionId`**, in a transaction: `transaction_id xid8 NOT NULL DEFAULT
+   pg_current_xact_id()` on every catalogued table (`ADD COLUMN IF NOT EXISTS`), the `relays` schema, and
+   `relays.checkpoints (relay, aggregate_type, transaction_id, position, updated_at)` with the primary key
+   `checkpoints_pkey (relay, aggregate_type)`. The default is `STABLE`, so no table is rewritten, and every existing
+   row reads as the migration's own transaction id. It sets `lock_timeout` from `JournalMigrationOptions.LockTimeout`,
+   and fails if `relays` already exists.
+2. **`M20261224100100CreateRelayIndexes`**, **outside a transaction** (`TransactionBehavior.None`): for each catalogued
+   table, a plain `DROP INDEX` of `<table>_relay_idx` if it's invalid (a `DO` block, under the lock timeout), then
+   `CREATE INDEX CONCURRENTLY IF NOT EXISTS <table>_relay_idx (transaction_id, position)`. PostgreSQL allows neither a
+   transaction nor a `DO` block around the build, so the migration reads the catalog through FluentMigrator's
+   processor when it starts (`IMigrationProcessor.ReadTableData`), checks each table name against
+   `JournalTableName`, and emits one `Execute.Sql` per table. Running it again after a failure finishes what's left.
+
+- **No `TransactionPerSession`.** FluentMigrator runs a `TransactionBehavior.None` migration inside the session's
+  transaction, where `CREATE INDEX CONCURRENTLY` fails. `AddCairnJournal` registers `JournalRunnerOptionsValidator`,
+  which rejects the option when the runner is resolved, and the index migration throws if it's handed a transaction
+  anyway.
+- **`Create.JournalTable`** adds the column and builds the index the ordinary way, since its table is empty. Its name
+  check covers `<table>_relay_idx` too.
+- **The schema version** the silo and the relay need is the index migration's, `JournalSchema.RequiredVersion` and
+  `RelaySchema.RequiredVersion`.
+- **Grants.** `Create.JournalTable` grants nothing to the relay's role. The application grants it with
+  `Create.RelayAccess(role)` or `Create.RelayAccess(role, aggregateTypes)`, and revokes it with
+  `Delete.RelayAccess(role)`, in `Migrations/Relay/RelayAccessExpressionRootExtensions.cs`. They can run again, throw
+  for an aggregate type that isn't catalogued, and reject `public`. Call `Create.RelayAccess` again in the migration
+  that adds an aggregate type.
+
 ## Changing every journal table
 
 A later change to the shape of the journal tables (a new column, a new index) is a Cairn migration that applies to
@@ -208,7 +241,10 @@ internal sealed class M20270115093000AddExampleColumn : Migration
 - `Create.JournalTable` and `Delete.JournalTable` are tested the same way, with the catalog row checked too.
 - Table name validation is unit-tested, including the 49-byte limit and names that must be rejected.
 - `Create.JournalTable` is tested against names already taken, in both orders (`sales.order` and
-  `sales.order.pkey`): the second fails, names the taken name, and changes nothing.
+  `sales.order.pkey`), and against a table that takes its relay index's name (`sales.order.relay.idx`): the second
+  fails, names the taken name, and changes nothing.
+- A migration that changes every journal table is tested on tables in their earlier shape, with rows: no rewrite
+  (`relfilenode` unchanged), and the same shape as a table `Create.JournalTable` creates after it.
 - `Delete.JournalTable` is tested against a broken catalog (no row, a row naming another table, a missing table) and an
   aggregate type that derives another's table name: each fails and changes nothing.
 - The test applications' migrations follow the same [names](#names) as Cairn's: `M<yyyyMMddHHmmss><Title>` with

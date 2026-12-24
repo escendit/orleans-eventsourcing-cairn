@@ -1,1 +1,152 @@
 #nullable enable
+const Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.CloudEventsSpecVersion = "1.0" -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.IJournalEventPublisher
+Escendit.Orleans.EventSourcing.Cairn.Relay.IJournalEventPublisher.PublishAsync(string! aggregateType, System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! events, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder.Configure(System.Action<Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions!>! configure) -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder.Name.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder.RequireOrdering(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering ordering) -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder.UseStrategy(System.Func<System.IServiceProvider!, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IJournalRelayStrategy!>! factory) -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder.WithPublisher(System.Func<System.IServiceProvider!, Escendit.Orleans.EventSourcing.Cairn.Relay.IJournalEventPublisher!>! factory) -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder.WithPublisher<TPublisher>() -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ClaimInterval.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ClaimInterval.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.JournalRelayOptions() -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryInitialDelay.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryInitialDelay.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryMaxDelay.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryMaxDelay.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.RequiredOrdering.get -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering?
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.RequiredOrdering.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ValidationRetryInterval.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ValidationRetryInterval.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayServiceCollectionExtensions
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AggregateType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AggregateType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AggregateVersion.get -> int
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AggregateVersion.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AuthId.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AuthId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AuthType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.AuthType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.CausationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.CausationId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.CorrelationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.CorrelationId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.DataContentType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.DataContentType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Data.get -> System.ReadOnlyMemory<byte>?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Data.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.DataRef.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.DataRef.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.DataSchema.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.DataSchema.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Equals(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Id.get -> System.Guid
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Id.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Organization.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Organization.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.PartitionKey.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.PartitionKey.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.RaisedAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.RaisedAt.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.RecordedAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.RecordedAt.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.RelayedEvent() -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Source.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Source.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.SpecVersion.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.SpecVersion.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Subject.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Subject.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Time.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Time.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.TraceParent.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.TraceParent.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.TraceState.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.TraceState.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Type.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Type.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IJournalRelayStrategy
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IJournalRelayStrategy.GetPartitionsAsync(string! relay, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition!>!>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IJournalRelayStrategy.Ordering.get -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IJournalRelayStrategy.TryClaimAsync(string! relay, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition! partition, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IRelayClaim?>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IJournalRelayStrategy.ValidateAsync(string! relay, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding!>!>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IRelayClaim
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IRelayClaim.AcknowledgeAsync(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch! batch, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IRelayClaim.Lost.get -> System.Threading.CancellationToken
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.IRelayClaim.ReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch!>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Deconstruct(out System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! Events, out Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPosition! Position) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Equals(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Events.get -> System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Events.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Position.get -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPosition!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Position.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.RelayBatch(System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! Events, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPosition! Position) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity.Error = 1 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity.Warning = 0 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering.CommitOrder = 2 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering.PerPartition = 1 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering.PerStream = 0 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayOrdering
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.Deconstruct(out string! Name) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.Equals(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.Name.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.Name.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.RelayPartition(string! Name) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPosition
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPosition.RelayPosition() -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.AggregateType.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.AggregateType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.<Clone>$() -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Deconstruct(out string? AggregateType, out Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity Severity, out string! Message) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Equals(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? other) -> bool
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Message.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Message.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.RelayValidationFinding(string? AggregateType, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity Severity, string! Message) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Severity.get -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayFindingSeverity
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Severity.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher.OrleansStreamJournalEventPublisher(System.IServiceProvider! services, Microsoft.Extensions.Options.IOptions<Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions!>! options) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher.PublishAsync(string! aggregateType, System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! events, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.ItemMapper.get -> System.Func<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!, object!>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.ItemMapper.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.OrleansStreamPublisherOptions() -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.StreamIdMapper.get -> System.Func<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!, Orleans.Runtime.StreamId>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.StreamIdMapper.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.StreamProviderName.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.StreamProviderName.set -> void
+override Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.ToString() -> string!
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.ToString() -> string!
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.ToString() -> string!
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Equals(object? obj) -> bool
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.GetHashCode() -> int
+override Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.ToString() -> string!
+static Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayServiceCollectionExtensions.AddCairnRelay(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! name, System.Action<Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.operator !=(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent? left, Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent? left, Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.operator !=(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.operator !=(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.operator !=(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? right) -> bool
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultItem(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> object!
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultStreamId(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> Orleans.Runtime.StreamId

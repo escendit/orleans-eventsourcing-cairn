@@ -42,5 +42,5 @@ internal static class JournalSchema
     /// <summary>
     /// The schema version the journal store needs: the version of Cairn's latest migration. A newer schema is fine.
     /// </summary>
-    public const long RequiredVersion = 20261223131742;
+    public const long RequiredVersion = 20261224100100;
 }

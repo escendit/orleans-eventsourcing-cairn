@@ -96,6 +96,22 @@ public sealed partial class JournalDatabase : IAsyncDisposable
         RunCairn(configure, runner => runner.MigrateUp());
 
     /// <summary>
+    /// Runs Cairn's migrations up to a version.
+    /// </summary>
+    /// <param name="version">The version to migrate up to.</param>
+    /// <param name="configure">Configures the options, or <see langword="null"/> for the defaults.</param>
+    public void MigrateCairnUp(long version, Action<JournalMigrationOptions>? configure = null) =>
+        RunCairn(configure, runner => runner.MigrateUp(version));
+
+    /// <summary>
+    /// Runs Cairn's migrations up to the latest version, in a runner whose services are changed after Cairn's are
+    /// added, such as its <see cref="RunnerOptions"/>.
+    /// </summary>
+    /// <param name="configureServices">Changes the runner's services.</param>
+    public void MigrateCairnUp(Action<IServiceCollection> configureServices) =>
+        RunCairn(configure: null, runner => runner.MigrateUp(), configureServices);
+
+    /// <summary>
     /// Rolls Cairn's migrations back to a version.
     /// </summary>
     /// <param name="version">The version to roll back to; 0 for none.</param>
@@ -191,7 +207,10 @@ public sealed partial class JournalDatabase : IAsyncDisposable
         run(scope.ServiceProvider.GetRequiredService<IMigrationRunner>());
     }
 
-    private void RunCairn(Action<JournalMigrationOptions>? configure, Action<IMigrationRunner> run)
+    private void RunCairn(
+        Action<JournalMigrationOptions>? configure,
+        Action<IMigrationRunner> run,
+        Action<IServiceCollection>? configureServices = null)
     {
         var services = new ServiceCollection()
             .AddFluentMigratorCore()
@@ -199,6 +218,7 @@ public sealed partial class JournalDatabase : IAsyncDisposable
                 .AddPostgres()
                 .WithGlobalConnectionString(ConnectionString)
                 .AddCairnJournal(configure));
+        configureServices?.Invoke(services);
         Run(services, run);
     }
 

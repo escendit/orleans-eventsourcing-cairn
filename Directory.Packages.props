@@ -22,6 +22,9 @@
     <PackageVersion Include="Microsoft.Orleans.EventSourcing" Version="$(OrleansVersion)" />
     <!-- The relay's Orleans Streams publisher (ADR 0007): IAsyncStream, IStreamProvider, and GetStreamProvider. -->
     <PackageVersion Include="Microsoft.Orleans.Streaming" Version="$(OrleansVersion)" />
+    <!-- The relay's [GenerateSerializer] on RelayedEvent: the code generator, referenced on purpose rather than
+         arriving through Microsoft.Orleans.Streaming. -->
+    <PackageVersion Include="Microsoft.Orleans.Sdk" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
   </ItemGroup>
   <!-- Hosting: the journal health check (ADR 0002), and the relay's BackgroundService and cairn-relay health check

@@ -1,1 +1,17 @@
 #nullable enable
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilder
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilderExtensions
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilder.UseTransactionHorizon(System.Action<Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions!>? configure = null) -> Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilder!
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.AggregateTypes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.AggregateTypes.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.BatchSize.get -> int
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.BatchSize.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.LockCheckInterval.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.LockCheckInterval.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PollMaxDelay.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PollMaxDelay.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PollMinDelay.get -> System.TimeSpan
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PollMinDelay.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.TransactionHorizonOptions() -> void
+static Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilderExtensions.UsePostgreSql(this Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder! relay, string! dataSourceKey, System.Action<Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilder!>! configure) -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!

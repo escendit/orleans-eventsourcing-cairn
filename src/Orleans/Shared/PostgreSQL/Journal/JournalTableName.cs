@@ -28,6 +28,8 @@ internal static class JournalTableName
 
     private const string IdUniqueKeySuffix = "_id_key";
 
+    private const string RelayIndexSuffix = "_relay_idx";
+
     /// <summary>
     /// Returns the table name for an aggregate type: each <c>.</c> becomes <c>_</c>, and the result must match
     /// <c>^[a-z][a-z0-9_]*$</c>, be at most <see cref="MaxBytes"/> bytes long, and not be the name of an object every
@@ -82,4 +84,12 @@ internal static class JournalTableName
     /// <param name="tableName">The table name, from <see cref="FromAggregateType"/>.</param>
     /// <returns>The constraint name.</returns>
     public static string VersionCheck(string tableName) => tableName + VersionCheckSuffix;
+
+    /// <summary>
+    /// Returns the name of the relay's index on a journal table, <c>&lt;table&gt;_relay_idx</c>, on
+    /// <c>(transaction_id, position)</c> (see ADR 0007).
+    /// </summary>
+    /// <param name="tableName">The table name, from <see cref="FromAggregateType"/>.</param>
+    /// <returns>The index name.</returns>
+    public static string RelayIndex(string tableName) => tableName + RelayIndexSuffix;
 }

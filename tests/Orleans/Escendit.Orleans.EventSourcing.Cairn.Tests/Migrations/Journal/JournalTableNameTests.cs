@@ -123,4 +123,17 @@ public class JournalTableNameTests
         Assert.Equal("sales_order_id_key", JournalTableName.IdUniqueKey("sales_order"));
         Assert.Equal("sales_order_version_check", JournalTableName.VersionCheck("sales_order"));
     }
+
+    /// <summary>
+    /// The relay's index is <c>&lt;table&gt;_relay_idx</c>, which fits PostgreSQL's 63-byte limit after the longest
+    /// table name.
+    /// </summary>
+    [Fact]
+    public void GivenTableNameWhenNamingTheRelayIndexThenItFitsTheLimit()
+    {
+        var longest = new string('t', JournalTableName.MaxBytes);
+
+        Assert.Equal("sales_order_relay_idx", JournalTableName.RelayIndex("sales_order"));
+        Assert.True(JournalTableName.RelayIndex(longest).Length <= PostgreSqlIdentifier.MaxBytes);
+    }
 }
