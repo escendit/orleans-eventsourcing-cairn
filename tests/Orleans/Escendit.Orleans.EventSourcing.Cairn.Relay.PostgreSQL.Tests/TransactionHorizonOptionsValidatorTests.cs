@@ -10,6 +10,14 @@ using Xunit;
 /// </summary>
 public class TransactionHorizonOptionsValidatorTests
 {
+    // Every interval option, each set to the longest wait before one is set beyond it.
+    private static readonly string[] Intervals =
+    [
+        nameof(TransactionHorizonOptions.PollMinDelay),
+        nameof(TransactionHorizonOptions.PollMaxDelay),
+        nameof(TransactionHorizonOptions.LockCheckInterval),
+    ];
+
     /// <summary>
     /// The defaults are valid: every catalogued type, 100 events a batch, polls from 100 milliseconds to 5 seconds,
     /// and a lock check every 10 seconds.
@@ -79,6 +87,34 @@ public class TransactionHorizonOptionsValidatorTests
 
         Assert.True(result.Failed);
         Assert.Contains($"{option} ", result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An interval is at most the longest wait <see cref="Task.Delay(TimeSpan, TimeProvider, CancellationToken)"/>
+    /// takes, <see cref="uint.MaxValue"/> − 1 milliseconds: that much is accepted, a millisecond more is rejected,
+    /// naming the option, rather than fail when the relay first waits that long.
+    /// </summary>
+    /// <param name="option">The option.</param>
+    [Theory]
+    [InlineData(nameof(TransactionHorizonOptions.PollMinDelay))]
+    [InlineData(nameof(TransactionHorizonOptions.PollMaxDelay))]
+    [InlineData(nameof(TransactionHorizonOptions.LockCheckInterval))]
+    public void GivenIntervalBeyondTheLongestWaitWhenValidatingThenFailsNamingIt(string option)
+    {
+        var longest = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+        var options = new TransactionHorizonOptions();
+        foreach (var property in Intervals)
+        {
+            typeof(TransactionHorizonOptions).GetProperty(property)!.SetValue(options, longest);
+        }
+
+        var accepted = new TransactionHorizonOptionsValidator().Validate(name: null, options);
+        typeof(TransactionHorizonOptions).GetProperty(option)!.SetValue(options, longest + TimeSpan.FromMilliseconds(1));
+        var rejected = new TransactionHorizonOptionsValidator().Validate(name: null, options);
+
+        Assert.True(accepted.Succeeded);
+        Assert.True(rejected.Failed);
+        Assert.Contains($"{option} '{longest + TimeSpan.FromMilliseconds(1)}' must be at most", rejected.FailureMessage, StringComparison.Ordinal);
     }
 
     /// <summary>

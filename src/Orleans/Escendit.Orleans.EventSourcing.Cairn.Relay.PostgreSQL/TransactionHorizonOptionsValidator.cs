@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Validates <see cref="TransactionHorizonOptions"/>: each aggregate type gives a valid table name, the batch size is
-/// from 1 to 10,000, every interval is more than zero, and the longest poll delay is at least the first.
+/// from 1 to 10,000, every interval is more than zero and at most <see cref="MaxInterval"/>, and the longest poll
+/// delay is at least the first.
 /// </summary>
 internal sealed class TransactionHorizonOptionsValidator : IValidateOptions<TransactionHorizonOptions>
 {
@@ -16,6 +17,12 @@ internal sealed class TransactionHorizonOptionsValidator : IValidateOptions<Tran
     /// The largest batch size.
     /// </summary>
     public const int MaxBatchSize = 10_000;
+
+    /// <summary>
+    /// The longest interval: the longest wait <see cref="Task.Delay(TimeSpan, TimeProvider, CancellationToken)"/>
+    /// takes, <see cref="uint.MaxValue"/> − 1 milliseconds, about 49.7 days.
+    /// </summary>
+    public static readonly TimeSpan MaxInterval = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     /// <inheritdoc />
     public ValidateOptionsResult Validate(string? name, TransactionHorizonOptions options)
@@ -48,9 +55,9 @@ internal sealed class TransactionHorizonOptionsValidator : IValidateOptions<Tran
                 $"{nameof(TransactionHorizonOptions.BatchSize)} '{options.BatchSize}' must be from 1 to {MaxBatchSize}.");
         }
 
-        Positive(failures, nameof(TransactionHorizonOptions.PollMinDelay), options.PollMinDelay);
-        Positive(failures, nameof(TransactionHorizonOptions.PollMaxDelay), options.PollMaxDelay);
-        Positive(failures, nameof(TransactionHorizonOptions.LockCheckInterval), options.LockCheckInterval);
+        Interval(failures, nameof(TransactionHorizonOptions.PollMinDelay), options.PollMinDelay);
+        Interval(failures, nameof(TransactionHorizonOptions.PollMaxDelay), options.PollMaxDelay);
+        Interval(failures, nameof(TransactionHorizonOptions.LockCheckInterval), options.LockCheckInterval);
         if (options.PollMaxDelay < options.PollMinDelay)
         {
             failures.Add(
@@ -61,11 +68,16 @@ internal sealed class TransactionHorizonOptionsValidator : IValidateOptions<Tran
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 
-    private static void Positive(List<string> failures, string option, TimeSpan value)
+    // More than zero, and no longer than Task.Delay waits, so the relay never fails on its first wait that long.
+    private static void Interval(List<string> failures, string option, TimeSpan value)
     {
         if (value <= TimeSpan.Zero)
         {
             failures.Add($"{option} '{value}' must be more than zero.");
+        }
+        else if (value > MaxInterval)
+        {
+            failures.Add($"{option} '{value}' must be at most {MaxInterval}, the longest a wait can be.");
         }
     }
 }
