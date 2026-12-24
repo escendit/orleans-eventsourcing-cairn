@@ -16,7 +16,8 @@ using Xunit;
 
 /// <summary>
 /// Runs the relay end to end into Orleans: the journal on PostgreSQL, the transaction horizon, the relay loop, and
-/// the default Orleans Streams publisher on a real cluster's memory streams, read by a stream subscriber.
+/// the default Orleans Streams publisher on a real cluster's memory streams, read by a stream subscriber. The relay
+/// runs in a host of its own, publishing through a cluster client, or in the silo.
 /// </summary>
 /// <param name="postgres">The PostgreSQL server.</param>
 public class OrleansStreamRelayTests(PostgreSqlContainerFixture postgres)
@@ -34,7 +35,7 @@ public class OrleansStreamRelayTests(PostgreSqlContainerFixture postgres)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var journal = await RelayJournal.CreateAsync(postgres, "relay_orleans_streams", cancellationToken);
-        await using var cluster = await StartClusterAsync(cancellationToken);
+        await using var cluster = await StartClusterAsync(configure: null, cancellationToken);
         var subscriber = await Subscriber.SubscribeAsync(cluster, "sales.order", "org-01/order-01", 3);
         for (var version = 1; version <= 3; version++)
         {
@@ -56,12 +57,54 @@ public class OrleansStreamRelayTests(PostgreSqlContainerFixture postgres)
         });
     }
 
-    private static async Task<InProcessTestCluster> StartClusterAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// A relay hosted in the silo, with the publisher registered as the README shows, publishes from outside any grain
+    /// to the silo's own stream provider, and every event reaches its stream in version order.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRelayHostedInTheSiloWhenRelayingThenTheSubscriberGetsEveryEventInOrder()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_orleans_silo", cancellationToken);
+
+        // The strategy polls on the journal's manual clock, which the pump moves on; the loop's first claim cycle,
+        // which runs at once, claims the partition.
+        await using var pump = new ClockPump(journal.Time, cancellationToken);
+        await using var cluster = await StartClusterAsync(
+            silo => silo.Services
+                .Configure<OrleansStreamPublisherOptions>(options => options.StreamProviderName = StreamProvider)
+                .AddCairnRelay(Relay, relay => relay
+                    .WithPublisher<OrleansStreamJournalEventPublisher>()
+                    .UseStrategy(_ => journal.CreateStrategy(Relay))),
+            cancellationToken);
+        var subscriber = await Subscriber.SubscribeAsync(cluster, "sales.order", "org-01/order-01", 3);
+
+        // Appended once subscribed: memory streams deliver only to the subscribers they have.
+        for (var version = 1; version <= 3; version++)
+        {
+            await journal.AppendAsync("sales.order", "order-01", version, version, cancellationToken);
+        }
+
+        await subscriber.All.WaitAsync(cancellationToken);
+        var received = await subscriber.UnsubscribeAsync();
+
+        Assert.Equal([1, 2, 3], received.Select(relayedEvent => relayedEvent.AggregateVersion));
+        Assert.Equal(
+            [RelayJournal.EventId(1), RelayJournal.EventId(2), RelayJournal.EventId(3)],
+            received.Select(relayedEvent => relayedEvent.Id));
+    }
+
+    private static async Task<InProcessTestCluster> StartClusterAsync(
+        Action<ISiloBuilder>? configure,
+        CancellationToken cancellationToken)
     {
         var builder = new InProcessTestClusterBuilder(1);
-        builder.ConfigureSilo((_, silo) => silo
-            .AddMemoryStreams(StreamProvider)
-            .AddMemoryGrainStorage("PubSubStore"));
+        builder.ConfigureSilo((_, silo) =>
+        {
+            silo.AddMemoryStreams(StreamProvider).AddMemoryGrainStorage("PubSubStore");
+            configure?.Invoke(silo);
+        });
         builder.ConfigureClient(client => client.AddMemoryStreams(StreamProvider));
         var cluster = builder.Build();
         await cluster.DeployAsync(cancellationToken);
