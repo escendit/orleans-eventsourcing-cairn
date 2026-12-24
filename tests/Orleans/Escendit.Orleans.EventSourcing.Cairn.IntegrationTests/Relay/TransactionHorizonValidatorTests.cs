@@ -26,7 +26,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenTableNotGrantedWhenValidatingThenFindsAnErrorToRunRelayAccessAgain()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_no_select", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_select", cancellationToken);
         await journal.Database.ScalarAsync<object>(
             $"REVOKE SELECT ON TABLE journals.sales_invoice FROM {RelayAll.Role}",
             cancellationToken);
@@ -47,7 +47,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenMissingTableWhenValidatingThenFindsAnErrorNamingIt()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_no_table", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_table", cancellationToken);
         await journal.Database.ScalarAsync<object>("DROP TABLE journals.sales_invoice", cancellationToken);
 
         var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
@@ -67,7 +67,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenMissingColumnWhenValidatingThenFindsAnErrorNamingIt()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_no_column", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_column", cancellationToken);
         await journal.Database.ScalarAsync<object>(
             "ALTER TABLE journals.sales_order DROP COLUMN transaction_id",
             cancellationToken);
@@ -90,7 +90,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenNoUsageOnRelaysSchemaWhenValidatingThenFindsAnError()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_no_usage", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_usage", cancellationToken);
         await journal.Database.ScalarAsync<object>($"REVOKE USAGE ON SCHEMA relays FROM {RelayAll.Role}", cancellationToken);
 
         var findings = await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken);
@@ -111,7 +111,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenNoUpdateOnCheckpointsWhenValidatingThenFindsAnErrorNamingIt()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_no_update", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_update", cancellationToken);
         await journal.Database.ScalarAsync<object>(
             $"REVOKE UPDATE ON TABLE relays.checkpoints FROM {RelayAll.Role}",
             cancellationToken);
@@ -132,7 +132,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenMissingIndexWhenValidatingThenFindsAWarningNamingIt()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_no_index", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_index", cancellationToken);
         await journal.Database.ScalarAsync<object>("DROP INDEX journals.sales_order_relay_idx", cancellationToken);
 
         var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
@@ -150,7 +150,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenInvalidIndexWhenValidatingThenFindsAWarningSayingSo()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_invalid_index", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_invalid_index", cancellationToken);
         await journal.Database.ScalarAsync<object>(
             "UPDATE pg_catalog.pg_index SET indisvalid = false WHERE indexrelid = 'journals.sales_order_relay_idx'::regclass",
             cancellationToken);
@@ -170,9 +170,9 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     /// <param name="database">The test's database name.</param>
     /// <returns>A task that completes when the test has run.</returns>
     [Theory]
-    [InlineData(RelayPrivilegeCheck.Off, null, "validator_excess_off")]
-    [InlineData(RelayPrivilegeCheck.Warn, RelayFindingSeverity.Warning, "validator_excess_warn")]
-    [InlineData(RelayPrivilegeCheck.Fail, RelayFindingSeverity.Error, "validator_excess_fail")]
+    [InlineData(RelayPrivilegeCheck.Off, null, "relay_validator_excess_off")]
+    [InlineData(RelayPrivilegeCheck.Warn, RelayFindingSeverity.Warning, "relay_validator_excess_warn")]
+    [InlineData(RelayPrivilegeCheck.Fail, RelayFindingSeverity.Error, "relay_validator_excess_fail")]
     public async Task GivenInsertOnJournalTableWhenValidatingThenReportsItAsThePrivilegeCheckSays(
         RelayPrivilegeCheck check,
         RelayFindingSeverity? expected,
@@ -208,7 +208,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenDeleteOnCheckpointsWhenValidatingThenFindsAWarning()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_excess_checkpoints", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_excess_checkpoints", cancellationToken);
         await journal.Database.ScalarAsync<object>(
             $"GRANT DELETE ON TABLE relays.checkpoints TO {RelayAll.Role}",
             cancellationToken);
@@ -230,7 +230,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     {
         const string Role = "journal_relay_superuser";
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_superuser", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_superuser", cancellationToken);
         await journal.Database.ScalarAsync<object>(
             $"""
             DO $$ BEGIN
@@ -259,7 +259,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     public async Task GivenUngrantedTableNotListedWhenValidatingThenFindsNothing()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var journal = await RelayJournal.CreateAsync(postgres, "validator_unlisted", cancellationToken);
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_unlisted", cancellationToken);
         await journal.Database.ScalarAsync<object>(
             $"REVOKE SELECT ON TABLE journals.sales_invoice FROM {RelayAll.Role}",
             cancellationToken);
