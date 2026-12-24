@@ -14,6 +14,7 @@ One record per decision that shaped Cairn. When and how to write one is in
 | [0005](0005-name-the-journal-schema-journals.md) | Name the journal schema `journals` | Accepted |
 | [0006](0006-prefix-the-aggregate-builders-methods-with-with.md) | Prefix the aggregate builder's methods with `With` | Accepted |
 | [0007](0007-relay-the-journal-through-a-strategy.md) | Relay the journal through a strategy, starting with the transaction horizon | Accepted |
+| [0008](0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md) | Name a health check per relay, and read open transactions only when granted | Accepted |
 
 ## Template
 
