@@ -30,8 +30,8 @@
   <!-- Hosting: the journal health check (ADR 0002), and the relay's BackgroundService and cairn-relay health check
        (ADR 0007). Same version as the Microsoft.Extensions.* packages Orleans brings in. -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.5" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.5" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
   </ItemGroup>
   <!-- PostgreSQL -->
   <ItemGroup>
