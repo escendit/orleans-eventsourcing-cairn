@@ -236,3 +236,44 @@ The share dropped is over the 12 waves (warm-up included) of each of the two ben
 - The drain time of 5 seconds covers thousands of queued writes at 0.5 ms each with 2 writers; waiting for this
   wave's 200 added less than the spread of the measurements.
 
+
+## Results: relay
+
+The third set, measured on 2026-12-24 with the default BenchmarkDotNet job (`RelayThroughputBenchmarks`: 1 warm-up and
+10 iterations), from the branch that added the relay benchmarks, on the same machine, .NET, BenchmarkDotNet, and
+PostgreSQL as the first set. `--filter '*StoreAppendBenchmarks*' '*GrainAppendBenchmarks*' '*RelayThroughputBenchmarks*'`
+ran in 12 minutes.
+
+### The append path with and without the relay's schema
+
+`RelaySchema` `False` is version 1's table, measured in the same run; `True` has the relay's `transaction_id` column
+and `_relay_idx` index. The budget is ADR 0007's.
+
+| Events per write | Store: v1 | Store: relay's schema | Change | Budget | Grain: v1 | Grain: relay's schema | Change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 694 µs | 694 µs | +0.1 % | 783 µs | 826 µs | 852 µs | +3.1 % |
+| 10 | 1,987 µs | 2,010 µs | +1.1 % | 2,255 µs | 2,219 µs | 2,285 µs | +3.0 % |
+| 100 | 13,017 µs | 14,561 µs | +11.9 % | 15,819 µs | 14,273 µs | 14,845 µs | +4.0 % |
+
+- **Every case is within the ADR's figures**, which are 10 % over the first set's version-1 results. Against version 1
+  measured in this run, which was faster than in the first set at 100 events, the store's 100-event writes are 11.9 %
+  slower (medians 12,849 µs and 14,397 µs), above 10 %; 1 and 10 events are within the noise.
+- What the schema adds grows with the events a write holds, as an index entry per event would: about 15 µs per event
+  at 100 events, too little to show at 1 or 10 next to the round trip.
+- The grain adds 3 to 4 %, within its spread (StdDev 2 to 8 %). BenchmarkDotNet found the store's distributions
+  bimodal in one case (mValue 3.24), and the grain's possibly multimodal in two (2.83 and 3.04).
+
+### Relay throughput
+
+10,000 events in 100 streams, from the first checkpoint to the last, as the relay's role:
+
+| `BatchSize` | Mean | StdDev | Per event | Events per second |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 (the default) | 157.9 ms | 7.1 ms | 15.8 µs | about 63,000 |
+| 1,000 | 108.8 ms | 9.6 ms | 10.9 µs | about 92,000 |
+
+- With a publisher that costs nothing, the relay reads and checkpoints the journal at tens of thousands of events per
+  second: a broker, not the relay, sets the pace.
+- A larger batch saves a round trip and a checkpoint per batch: 1,000 events a read is about a third faster than 100.
+- Both include the startup checks and the claim, a few milliseconds. The shortest iteration was 99 ms, just under
+  BenchmarkDotNet's recommended 100 ms.
