@@ -88,7 +88,7 @@ jobs:
       - name: Build
         run: dotnet build -c Release --no-restore
 
-      # Coverage covers the three packages only: test assemblies, third-party assemblies, and generated code
+      # Coverage covers the five packages only: test assemblies, third-party assemblies, and generated code
       # (Orleans and System.Text.Json source generation mark it with GeneratedCodeAttribute) are excluded.
       - name: Unit tests
         run: >-
@@ -96,6 +96,30 @@ jobs:
           --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests
           -c Release --no-build
           --results-directory "${{ runner.temp }}/test-results/unit"
+          --report-xunit-trx
+          --coverlet
+          --coverlet-output-format opencover
+          --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude-by-attribute GeneratedCodeAttribute
+
+      - name: Relay unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-relay"
+          --report-xunit-trx
+          --coverlet
+          --coverlet-output-format opencover
+          --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude-by-attribute GeneratedCodeAttribute
+
+      - name: Relay PostgreSQL unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-relay-postgresql"
           --report-xunit-trx
           --coverlet
           --coverlet-output-format opencover

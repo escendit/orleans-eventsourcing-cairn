@@ -20,12 +20,15 @@
   <!-- Orleans: every Microsoft.Orleans.* entry uses $(OrleansVersion). -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Orleans.EventSourcing" Version="$(OrleansVersion)" />
+    <!-- The relay's Orleans Streams publisher (ADR 0007): IAsyncStream, IStreamProvider, and GetStreamProvider. -->
+    <PackageVersion Include="Microsoft.Orleans.Streaming" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
   </ItemGroup>
-  <!-- Hosting: the journal health check (ADR 0002). Same version as the Microsoft.Extensions.* packages Orleans
-       brings in. -->
+  <!-- Hosting: the journal health check (ADR 0002), and the relay's BackgroundService and cairn-relay health check
+       (ADR 0007). Same version as the Microsoft.Extensions.* packages Orleans brings in. -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.5" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.5" />
   </ItemGroup>
   <!-- PostgreSQL -->
   <ItemGroup>

@@ -27,11 +27,14 @@ the PR.
   or `--coverage`: its licence isn't on the allow-list. Coverage is `coverlet.MTP`.
 - **Assertions:** xUnit's built-in `Assert`. No assertion library without an agreed issue first.
 - **Layout:** `tests/Orleans/<Project>.Tests` for unit tests and `tests/Orleans/<Project>.IntegrationTests` for
-  integration tests. One unit and one integration project cover all three packages today. Inside a project, folders
-  mirror the source folders.
-- **Shared test code** that both test projects use (test grains, events, scenario drivers) goes in the library
+  integration tests. One unit project covers the three journal packages (`Cairn.Tests`), and each relay package has
+  its own (`Cairn.Relay.Tests`, `Cairn.Relay.PostgreSQL.Tests`), which never references the core package. One
+  integration project covers all five. Inside a project, folders mirror the source folders.
+- **Shared test code** that the test projects use (test grains, events, scenario drivers) goes in the library
   `tests/Orleans/Shared` (`Escendit.Orleans.EventSourcing.Cairn.Testing`). It isn't a test project and has no xUnit:
-  the facts and assertions stay in the test projects that reference it.
+  the facts and assertions stay in the test projects that reference it. The library references the core package, so
+  the relay's test projects don't reference it: code they share, such as the package version check in
+  `tests/Orleans/Shared/Versioning`, is linked as source (`<Compile Include … Link …>`) and left out of the library.
 - **Namespaces** match the project under test with a `.Tests` (or `.IntegrationTests`) suffix, plus the folder.
 - **Classes** are named `<TypeUnderTest>Tests`, and have an XML `<summary>`.
 - **Methods** are named `Given<Context>When<Action>Then<ExpectedResult>`, in PascalCase with no underscores, and have an XML

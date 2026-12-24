@@ -4,24 +4,25 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests;
 
 using System.Reflection;
-using System.Text.RegularExpressions;
+using Escendit.Orleans.EventSourcing.Cairn.Testing.Versioning;
 using Xunit;
 
 /// <summary>
-/// Tests that every package is versioned after the Orleans version it's built against (see Directory.Build.props).
+/// Tests that each journal package is versioned after the Orleans version it's built against (see
+/// Directory.Build.props). The relay's packages are checked in their own unit test projects.
 /// </summary>
-public partial class PackageVersionTests
+public class PackageVersionTests
 {
     /// <summary>
-    /// Gets the assembly names of the packages.
+    /// Gets the assembly names of the journal packages.
     /// </summary>
-    /// <value>The assembly name of each package.</value>
-    public static TheoryData<string> Packages { get; } = new()
-    {
+    /// <value>The assembly name of each journal package.</value>
+    public static TheoryData<string> Packages { get; } =
+    [
         "Escendit.Orleans.EventSourcing.Cairn",
         "Escendit.Orleans.EventSourcing.Cairn.PostgreSQL",
         "Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations",
-    };
+    ];
 
     /// <summary>
     /// The package version is the Orleans version, or a revision of it.
@@ -31,27 +32,13 @@ public partial class PackageVersionTests
     [MemberData(nameof(Packages))]
     public void GivenPackageWhenReadingItsVersionThenIsOrleansVersionOrARevisionOfIt(string assemblyName)
     {
-        var orleansVersion = InformationalVersion(typeof(global::Orleans.EventSourcing.JournaledGrain<,>).Assembly);
-        var packageVersion = InformationalVersion(Assembly.Load(new AssemblyName(assemblyName)));
+        var orleansVersion = PackageVersion.Of(typeof(global::Orleans.EventSourcing.JournaledGrain<,>).Assembly);
+        var packageVersion = PackageVersion.Of(Assembly.Load(new AssemblyName(assemblyName)));
 
+        Assert.NotNull(orleansVersion);
+        Assert.NotNull(packageVersion);
         Assert.True(
-            packageVersion == orleansVersion || packageVersion.StartsWith(orleansVersion + ".", StringComparison.Ordinal),
+            PackageVersion.IsOrleansVersionOrARevisionOfIt(packageVersion, orleansVersion),
             $"Expected {assemblyName} {packageVersion} to be Orleans {orleansVersion} or a revision of it.");
     }
-
-    /// <summary>
-    /// Returns the version at the start of an assembly's informational version, without what follows it: a source
-    /// revision after a '+' (ours), or a ". Commit Hash: ..." (Orleans).
-    /// </summary>
-    private static string InformationalVersion(Assembly assembly)
-    {
-        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        Assert.NotNull(version);
-        var match = LeadingVersion().Match(version);
-        Assert.True(match.Success, $"Expected {assembly.GetName().Name} to have a version, got '{version}'.");
-        return match.Value;
-    }
-
-    [GeneratedRegex(@"^[0-9]+(\.[0-9]+)*", RegexOptions.CultureInvariant)]
-    private static partial Regex LeadingVersion();
 }

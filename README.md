@@ -41,8 +41,10 @@ Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in relea
 | `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, the event registry and upcasters, the Orleans wiring, the startup checks, the health check, and the telemetry. | The grains and the silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, and `Create.JournalTable` for the application's migrations. | Whatever runs the application's migrations. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which publishes stored events to a broker. In development for version 2: it holds no relay yet. | The relay's host. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider. In development for version 2. | The relay's host. |
 
-The three packages share one version (see [Versioning](#versioning)).
+The five packages share one version (see [Versioning](#versioning)).
 
 ## Installing
 
@@ -50,12 +52,14 @@ The three packages share one version (see [Versioning](#versioning)).
 dotnet add package Escendit.Orleans.EventSourcing.Cairn --prerelease
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL --prerelease
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations --prerelease
+dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay --prerelease              # the relay, once released
+dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL --prerelease
 ```
 
 A release candidate is a NuGet prerelease: `dotnet add package` installs it only with `--prerelease`, or with an
 explicit version such as `--version 10.4.2-rc.1`. Without either, it takes the latest stable version.
 
-The three packages must have the same version, in every project that references them (see [Versioning](#versioning)).
+The five packages must have the same version, in every project that references them (see [Versioning](#versioning)).
 
 ## Verifying a package
 
@@ -684,14 +688,15 @@ after the erasure started isn't deleted.
 - **Snapshots are opt-in.** Without them, every activation reads its aggregate's whole stream. On the
   [benchmark machine](docs/benchmarks.md), that's about 2.5 ms plus a few microseconds per event: 10 ms for 1,000
   events, 27 to 39 ms for 10,000. Turn on [snapshots](#snapshots) for an aggregate type whose streams get long.
-- **No outbox or relay**, and no way to read the journal across aggregates: `position` is never exposed. A relay may
-  come later as its own package.
+- **No outbox or relay yet**, and no way to read the journal across aggregates: `position` is never exposed. The
+  relay is in development for version 2 (#45), in `Escendit.Orleans.EventSourcing.Cairn.Relay` and
+  `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`, which don't publish anything yet.
 - **PostgreSQL only.**
 - **No import** of a log already stored under `LogStorage`.
 
 ## Versioning
 
-The three packages share one version: the Orleans version they're built against.
+The five packages share one version: the Orleans version they're built against.
 
 | Version | What it is |
 | --- | --- |

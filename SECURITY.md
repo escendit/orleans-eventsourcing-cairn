@@ -7,8 +7,10 @@ Only the latest released versions of the Cairn packages receive security fixes:
 - `Escendit.Orleans.EventSourcing.Cairn`
 - `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL`
 - `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations`
+- `Escendit.Orleans.EventSourcing.Cairn.Relay`
+- `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`
 
-The three packages share one version, which follows the Orleans version they are built against (for example `10.4.2`,
+The five packages share one version, which follows the Orleans version they are built against (for example `10.4.2`,
 or `10.4.2.1` for a re-release against the same Orleans version).
 
 A release candidate (for example `10.4.2-rc.1`) receives no fixes once its stable version (`10.4.2`) is released.

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The unit tests of Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL, with no I/O. Tests that need PostgreSQL
+    go in the integration tests.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The package version check, shared as source with the other unit test projects. -->
+    <Compile Include="../Shared/Versioning/PackageVersion.cs" Link="Versioning/PackageVersion.cs" />
+  </ItemGroup>
+</Project>

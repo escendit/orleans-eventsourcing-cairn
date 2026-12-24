@@ -74,15 +74,22 @@ flowchart LR
 | `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, `Recorded<TEvent>`, the event registry and upcasters, the snapshot settings and the queue of background snapshot writes, the startup validation, the health check, and the telemetry. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal and snapshot store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, with a version table of their own, and the `Create.JournalTable` and `Delete.JournalTable` helpers. | Wherever the application runs its migrations. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, in development for version 2: the relay loop, the publisher interface and the Orleans Streams publisher, and the strategy abstraction. It knows no database, and doesn't depend on the core package. | Any generic host: a process of its own, or beside a silo. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider, in development for version 2: the transaction horizon strategy, its checkpoints and leases, and its startup checks, on Npgsql. | With the relay. |
 
-**Why three packages.** The migrations run with the rights to create tables, usually in a deployment step. The silo
+**Why five packages.** The migrations run with the rights to create tables, usually in a deployment step. The silo
 runs as a role that may only read and insert, and needs neither FluentMigrator nor DDL. Keeping the migrations in a
 package of their own keeps FluentMigrator out of the silo, and keeps the core package free of any database, so a
 grain can be tested without one.
 
+The relay is split the way the journal is: one package that knows no database, and one per database. It publishes
+events as stored and never upcasts, so it doesn't depend on the core package. A relay never pulls in the silo's
+store, and the silo's store never carries relay code
+([ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md#packages)).
+
 ## Versioning
 
-The three packages share one version: the Orleans version they're built against, such as `10.4.2`. A re-release with
+The five packages share one version: the Orleans version they're built against, such as `10.4.2`. A re-release with
 our own fixes against the same Orleans version adds a fourth segment (`10.4.2.1`), and a prerelease adds `-rc.N`.
 The details are in [Build → Versioning](agents/build.md#versioning).
 

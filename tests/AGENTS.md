@@ -7,10 +7,13 @@ Rules for everything under `tests/`, on top of the root [`AGENTS.md`](../AGENTS.
   expected reason.
 - **Names:** test classes are `<TypeUnderTest>Tests`, and test methods `Given<Context>When<Action>Then<ExpectedResult>`, in
   PascalCase with no underscores (CA1707 is an error here too). Both have an XML `<summary>`.
-- **Where:** unit tests in `Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests`, with no I/O. Tests that need
-  PostgreSQL or a silo go in `Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests`, on the assembly's
-  PostgreSQL fixture and `Microsoft.Orleans.TestingHost`. Each test uses its own database, schema, organization, or
-  aggregate id. Code both projects share goes in the `Orleans/Shared` library, which has no xUnit and no tests.
+- **Where:** unit tests, with no I/O, in the unit test project of the package under test:
+  `Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests` for the three journal packages, and
+  `Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests` and `….Cairn.Relay.PostgreSQL.Tests` for the relay's,
+  which never reference the core package. Tests that need PostgreSQL or a silo go in
+  `Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests`, on the assembly's PostgreSQL fixture and
+  `Microsoft.Orleans.TestingHost`. Each test uses its own database, schema, organization, or aggregate id. Code the
+  test projects share goes in the `Orleans/Shared` library, which has no xUnit and no tests.
 - **Event fixtures** in `Fixtures/Events/` are never edited, renamed, or deleted once merged. A new event version adds
   a new fixture. If the code can't read an old fixture, fix the code.
 - **Doubles:** hand-written fakes first. NSubstitute only when proposed in the PR. No Moq, FakeItEasy, or assertion
