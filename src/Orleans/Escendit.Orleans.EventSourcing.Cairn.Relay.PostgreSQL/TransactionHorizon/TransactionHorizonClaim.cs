@@ -122,7 +122,10 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         await _lockCheck;
         try
         {
-            if (!_lost.IsCancellationRequested)
+            // Whenever the connection is open, lost or not: a claim lost to a failed check may still hold its lock,
+            // and a pooled connection keeps it until the pool resets it, if ever. Unlocking a lock it doesn't hold
+            // only returns false.
+            if (_connection.State == System.Data.ConnectionState.Open)
             {
                 await using var unlock = new NpgsqlCommand(TransactionHorizonStatements.Unlock, _connection);
                 unlock.Parameters.Add(new NpgsqlParameter<int> { TypedValue = RelayLockKey.ClassId });

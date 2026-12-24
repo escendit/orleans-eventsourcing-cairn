@@ -216,6 +216,36 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
         Assert.Contains($"'{first}', '{second}'", exception.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A lock check that fails while its connection stays open, here because the relay's role can't read
+    /// <c>pg_locks</c>, loses the claim; disposing the claim still releases its lock, rather than leave it held by a
+    /// pooled connection, which a pool that doesn't reset on close never releases.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenLockCheckFailsOnOpenConnectionWhenDisposingLostClaimThenItReleasesTheLock()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_lost_unlock", cancellationToken);
+        var claim = await journal.CreateStrategy(Relay).TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken);
+        Assert.NotNull(claim);
+        var signalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = claim.Lost.Register(() => signalled.TrySetResult());
+
+        await journal.Database.ScalarAsync<object>("REVOKE SELECT ON pg_catalog.pg_locks FROM PUBLIC", cancellationToken);
+        await journal.LetClaimsNoticeAsync(cancellationToken);
+        await signalled.Task.WaitAsync(cancellationToken);
+        await claim.DisposeAsync();
+
+        const string HeldLocks =
+            """
+            SELECT count(*) FROM pg_catalog.pg_locks
+            WHERE locktype = 'advisory' AND classid = 1128352082 AND database = (
+                SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+            """;
+        Assert.Equal(0L, await journal.Database.ScalarAsync<long>(HeldLocks, cancellationToken));
+    }
+
     // The relay's lock key, as documented: FNV-1a over the UTF-8 bytes of the relay, a NUL, and the aggregate type.
     private static int LockKey(string relay, string aggregateType)
     {
