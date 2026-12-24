@@ -48,7 +48,7 @@ Work test-first: a failing test, then the code, then the refactor ([Testing](../
   [Security → Rules for agents](../../docs/agents/security.md#rules-for-agents) for SQL.
 - **The migrations** (`Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations`): follow
   [Schema migrations](../../docs/agents/schema-migrations.md) to the letter.
-- **Options, registration, and validation**, and the public API shape of all three packages.
+- **Options, registration, and validation**, and the public API shape of all five packages.
 
 ## Repository overrides
 
@@ -56,7 +56,7 @@ The upstream agent says things that don't hold here. These rules win over it and
 
 | Upstream says | Repository rule |
 |---|---|
-| Layered `Api/Application/Domain/Infrastructure` folders | Three packages under `src/Orleans/`, with folders by concern, mirrored in the test projects. |
+| Layered `Api/Application/Domain/Infrastructure` folders | Five packages under `src/Orleans/`, with folders by concern, mirrored in the test projects. |
 | Entity Framework Core, Dapper, FluentValidation, Minimal APIs | Don't apply. Data access is Npgsql with parameterized SQL; schema changes are FluentMigrator. Don't add them. |
 | `jsonb`, or normalizing JSON | `data` is a `json` column, stored and read as the exact bytes given. |
 | Database defaults for IDs and times | IDs and `occurred_at`/`raised_at` come from injected services. Only `recorded_at` and `position` come from the database. |

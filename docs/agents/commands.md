@@ -12,7 +12,7 @@ The SDK is pinned by `global.json` (.NET 10). If it's missing, report it. Don't 
 dotnet restore --locked-mode    # exactly what the committed lock files say, as CI does
 dotnet build -c Release         # warnings are errors
 dotnet test                     # Microsoft.Testing.Platform runner, configured in global.json
-dotnet pack -c Release -o "$(mktemp -d)"   # the three packages, written outside the repository
+dotnet pack -c Release -o "$(mktemp -d)"   # the five packages, written outside the repository
 ```
 
 The full local gate:
@@ -28,6 +28,8 @@ Test commands use native Microsoft.Testing.Platform (MTP) mode: no positional pr
 
 ```sh
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests              # unit tests
+dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests        # the relay's unit tests
+dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests   # and its provider's
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests   # integration tests
 dotnet test --solution Solution.slnx -c Release --list-tests --no-build                     # discovery check
 ```
@@ -63,7 +65,7 @@ dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests -
   --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*' --coverlet-exclude-by-attribute GeneratedCodeAttribute
 ```
 
-`--coverlet-include` keeps the three packages and drops the test assemblies. `--coverlet-exclude-by-attribute` drops
+`--coverlet-include` keeps the five packages and drops the test assemblies. `--coverlet-exclude-by-attribute` drops
 generated code (Orleans and System.Text.Json source generation mark it). Use the same options for the integration
 tests.
 

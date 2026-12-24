@@ -7,7 +7,7 @@ are in [Commands](commands.md).
 
 - `Directory.Build.props`: settings for every project: `net10.0`, nullable, implicit usings, `TreatWarningsAsErrors`,
   analyzers with code style enforced in the build, NuGet audit, lock files, SourceLink, symbol packages, and
-  versioning. Projects are not packable unless they say so; the three packages under `src/` do.
+  versioning. Projects are not packable unless they say so; the five packages under `src/` do.
   - A project whose name ends in `Tests` is a test project. It gets xUnit v3 on Microsoft.Testing.Platform
     (`xunit.v3.mtp-v2`), `coverlet.MTP`, and the xUnit analyzers automatically.
   - Every project gets the Escendit analyzer packages and `Escendit.Tools.Branding`, which sets the authors, licence,
@@ -24,7 +24,7 @@ are in [Commands](commands.md).
 
 ## Versioning
 
-The three packages share one version: the Orleans version they're built against.
+The five packages share one version: the Orleans version they're built against.
 
 - The version is `$(OrleansVersion)`, or `$(OrleansVersion).$(PackageRevision)` for a re-release of our own fixes
   against the same Orleans version (`10.4.2`, `10.4.2.1`).
@@ -67,7 +67,7 @@ Every release is published by a human from a draft. Nothing publishes on a push.
    sorted by their Conventional Commit type. Before the first published release, they list every change since the
    root commit (`scripts/release-check.sh baseline`).
 2. A maintainer reviews a draft and publishes it, keeping its pre-release flag.
-3. `release.yml` checks the tag against the version (`scripts/release-check.sh`), builds, tests, packs the three
+3. `release.yml` checks the tag against the version (`scripts/release-check.sh`), builds, tests, packs the five
    packages, creates a CycloneDX SBOM and the build provenance and SBOM attestations, attaches them to the release,
    and publishes to nuget.org through trusted publishing. No NuGet API key is stored anywhere.
 4. After a stable release, a `build(api)` PR moves each package's `PublicAPI.Unshipped.txt` entries to
