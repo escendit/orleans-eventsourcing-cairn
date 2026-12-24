@@ -26,7 +26,7 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
-  # The three packages share one version (docs/agents/build.md -> Versioning), so one project gives it.
+  # The five packages share one version (docs/agents/build.md -> Versioning), so one project gives it.
   PROJECT: src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj
 
 defaults:

@@ -1,8 +1,8 @@
 name: Release
 
-# Publishes the three Cairn packages to nuget.org when a maintainer publishes a GitHub release by hand (see "Releasing"
+# Publishes the five Cairn packages to nuget.org when a maintainer publishes a GitHub release by hand (see "Releasing"
 # in docs/agents/build.md). Nothing here runs on a push or a schedule. Ported from escendit/orleans-streaming-nats
-# (.github/workflows/release.yml @ 79a853a), for three packages that share one version.
+# (.github/workflows/release.yml @ 79a853a), for five packages that share one version.
 #
 # The file name, release.yml, and the environment, nuget, are registered in the nuget.org trusted publishing policy.
 # Renaming either one breaks publishing. No NuGet API key is stored anywhere: the publish job exchanges its GitHub OIDC
@@ -27,13 +27,15 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
-  # The three packages share one version (docs/agents/build.md -> Versioning), so one project gives it.
+  # The five packages share one version (docs/agents/build.md -> Versioning), so one project gives it.
   PROJECT: src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj
   # Space-separated. Each one is src/Orleans/<id>/<id>.csproj.
   PACKAGE_IDS: >-
     Escendit.Orleans.EventSourcing.Cairn
     Escendit.Orleans.EventSourcing.Cairn.PostgreSQL
     Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations
+    Escendit.Orleans.EventSourcing.Cairn.Relay
+    Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL
 
 defaults:
   run:
@@ -124,6 +126,8 @@ jobs:
       CAIRN: Escendit.Orleans.EventSourcing.Cairn
       POSTGRESQL: Escendit.Orleans.EventSourcing.Cairn.PostgreSQL
       MIGRATIONS: Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations
+      RELAY: Escendit.Orleans.EventSourcing.Cairn.Relay
+      RELAY_POSTGRESQL: Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,6 +157,22 @@ jobs:
           --results-directory "${{ runner.temp }}/test-results/unit"
           --report-xunit-trx
 
+      - name: Relay unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-relay"
+          --report-xunit-trx
+
+      - name: Relay PostgreSQL unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-relay-postgresql"
+          --report-xunit-trx
+
       - name: Integration tests
         run: >-
           dotnet test
@@ -169,7 +189,7 @@ jobs:
           path: ${{ runner.temp }}/test-results
           if-no-files-found: warn
 
-      # Exactly the three packages and their symbol packages, nothing else.
+      # Exactly the five packages and their symbol packages, nothing else.
       - name: Pack
         run: |
           dotnet pack -c Release --no-build -o "$RUNNER_TEMP/release" "-p:VersionSuffix=$SUFFIX"
@@ -229,6 +249,18 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/release/${{ env.MIGRATIONS }}.${{ env.VERSION }}.nupkg
           sbom-path: ${{ runner.temp }}/release/${{ env.MIGRATIONS }}.${{ env.VERSION }}.cdx.json
+
+      - name: Attest the SBOM of ${{ env.RELAY }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/${{ env.RELAY }}.${{ env.VERSION }}.nupkg
+          sbom-path: ${{ runner.temp }}/release/${{ env.RELAY }}.${{ env.VERSION }}.cdx.json
+
+      - name: Attest the SBOM of ${{ env.RELAY_POSTGRESQL }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/${{ env.RELAY_POSTGRESQL }}.${{ env.VERSION }}.nupkg
+          sbom-path: ${{ runner.temp }}/release/${{ env.RELAY_POSTGRESQL }}.${{ env.VERSION }}.cdx.json
 
       - name: Upload the release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
