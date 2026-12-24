@@ -136,6 +136,19 @@ Rolling Cairn's migrations back to before `M20261221120000CreateJournal` fails w
 `M20261223131742CreateSnapshots` drops every catalogued snapshot table with its snapshots, which costs replays and
 nothing else, and fails if anything else is left in `snapshots`.
 
+- **Table names** are derived from the aggregate type (`sales.order` → `sales_order`), checked against
+  `^[a-z][a-z0-9_]*$`, and quoted. Never build a table name from anything else. A table name is at most 49 bytes, so
+  every name derived from it, up to `<table>_version_check`, fits PostgreSQL's 63-byte identifier limit and is never
+  truncated. `aggregates`, `position`, and `schema_version`, the shared catalog, sequence, and version view, are
+  rejected.
+- **Grants are parameters.** The caller names the role that gets `SELECT` and `INSERT` on the table, and what it needs
+  to use it: `USAGE` on the `journals` schema and the `position` sequence, and `SELECT` on `journals.aggregates` and
+  `journals.schema_version`, which the startup validation reads. The view is granted only if it exists, since an
+  application's migration may run against an older Cairn schema; the Cairn migration that creates it grants it to
+  every role that already reads the catalog. No role name is built in, and with no role given, nothing is granted.
+  `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every role.
+- Examples use neutral aggregate types, such as `sales.order`.
+
 ## Relay
 
 The relay's transaction horizon ([ADR 0007](../decisions/0007-relay-the-journal-through-a-strategy.md)) adds a column
@@ -167,19 +180,6 @@ and an index to every journal table, and a schema of its own, in two Cairn migra
   `Delete.RelayAccess(role)`, in `Migrations/Relay/RelayAccessExpressionRootExtensions.cs`. They can run again, throw
   for an aggregate type that isn't catalogued, and reject `public`. Call `Create.RelayAccess` again in the migration
   that adds an aggregate type.
-
- (`sales.order` → `sales_order`), checked against
-  `^[a-z][a-z0-9_]*$`, and quoted. Never build a table name from anything else. A table name is at most 49 bytes, so
-  every name derived from it, up to `<table>_version_check`, fits PostgreSQL's 63-byte identifier limit and is never
-  truncated. `aggregates`, `position`, and `schema_version`, the shared catalog, sequence, and version view, are
-  rejected.
-- **Grants are parameters.** The caller names the role that gets `SELECT` and `INSERT` on the table, and what it needs
-  to use it: `USAGE` on the `journals` schema and the `position` sequence, and `SELECT` on `journals.aggregates` and
-  `journals.schema_version`, which the startup validation reads. The view is granted only if it exists, since an
-  application's migration may run against an older Cairn schema; the Cairn migration that creates it grants it to
-  every role that already reads the catalog. No role name is built in, and with no role given, nothing is granted.
-  `public` is rejected: PostgreSQL reads it, even quoted, as `PUBLIC`, every role.
-- Examples use neutral aggregate types, such as `sales.order`.
 
 ## Changing every journal table
 
