@@ -1,6 +1,6 @@
 # 0009. Make the relay's schema opt-in, per aggregate type
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Issue: #53
 
@@ -80,5 +80,7 @@ consequence, "Every journal table changes shape". The rest of ADR 0007 stands.
 - The relay's catalog query and startup checks read which tables have the column. The README, the packages' READMEs,
   [`docs/design.md`](../design.md), [Schema migrations](../agents/schema-migrations.md), and the benchmarks' setup
   change with it.
+- #53 decides it; the issue after it implements it. Until then, the code is ADR 0007's, and #53's benchmarks
+  measure the schema on every table.
 - A database that ran the unreleased migrations, such as a developer's, keeps the column and the index, and
   `M20261224100100` stays in its version table. Recreate it.
