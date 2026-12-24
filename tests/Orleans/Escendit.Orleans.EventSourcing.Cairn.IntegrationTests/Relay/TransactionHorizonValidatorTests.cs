@@ -103,6 +103,66 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     }
 
     /// <summary>
+    /// Without <c>USAGE</c> on the <c>journals</c> schema, the relay can't read the journal: an error for the whole
+    /// journal that names the schema and the right, not a symptom of it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoUsageOnJournalsSchemaWhenValidatingThenFindsAnErrorNamingIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_journals_usage", cancellationToken);
+        await journal.Database.ScalarAsync<object>($"REVOKE USAGE ON SCHEMA journals FROM {RelayAll.Role}", cancellationToken);
+
+        var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
+
+        Assert.Equal(RelayFindingSeverity.Error, finding.Severity);
+        Assert.Null(finding.AggregateType);
+        Assert.Contains("USAGE", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("schema journals", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Without <c>SELECT</c> on the catalog, the relay can't list the aggregate types: an error naming the catalog.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenNoSelectOnCatalogWhenValidatingThenFindsAnErrorNamingIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_catalog", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            $"REVOKE SELECT ON TABLE journals.aggregates FROM {RelayAll.Role}",
+            cancellationToken);
+
+        var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
+
+        Assert.Equal(RelayFindingSeverity.Error, finding.Severity);
+        Assert.Null(finding.AggregateType);
+        Assert.Contains("SELECT", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("journals.aggregates", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Without <c>relays.checkpoints</c>, the relay has nowhere to keep its progress: an error naming the table.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenMissingCheckpointsWhenValidatingThenFindsAnErrorNamingIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_checkpoints", cancellationToken);
+        await journal.Database.ScalarAsync<object>("DROP TABLE relays.checkpoints", cancellationToken);
+
+        var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
+
+        Assert.Equal(RelayFindingSeverity.Error, finding.Severity);
+        Assert.Null(finding.AggregateType);
+        Assert.Contains("relays.checkpoints", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("doesn't exist", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Without <c>UPDATE</c> on <c>relays.checkpoints</c>, the relay couldn't move a checkpoint: an error naming the
     /// right and the table.
     /// </summary>

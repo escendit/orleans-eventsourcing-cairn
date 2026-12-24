@@ -48,21 +48,9 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
             Excess(findings, null, message);
         }
 
-        if (await CheckSchemaVersionAsync(connection, role, cancellationToken) is { } versionFinding)
-        {
-            findings.Add(versionFinding);
-            return findings;
-        }
-
+        // Before the schema version, which is read from the journals schema: without USAGE on it, that read fails
+        // for want of the USAGE, not of SELECT on the view.
         var (journals, relays) = await ReadSchemaUsageAsync(connection, cancellationToken);
-        if (!relays)
-        {
-            var message =
-                $"The role '{role}' has no USAGE on the schema {RelaySchema.Name}, so the relay can't keep its "
-                + "checkpoints. Create.RelayAccess grants it.";
-            findings.Add(Error(null, message));
-        }
-
         if (!journals)
         {
             var message =
@@ -70,6 +58,20 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
                 + "journal. Create.RelayAccess grants it.";
             findings.Add(Error(null, message));
             return findings;
+        }
+
+        if (await CheckSchemaVersionAsync(connection, role, cancellationToken) is { } versionFinding)
+        {
+            findings.Add(versionFinding);
+            return findings;
+        }
+
+        if (!relays)
+        {
+            var message =
+                $"The role '{role}' has no USAGE on the schema {RelaySchema.Name}, so the relay can't keep its "
+                + "checkpoints. Create.RelayAccess grants it.";
+            findings.Add(Error(null, message));
         }
 
         var catalog = await ReadCatalogAsync(connection, role, findings, cancellationToken);
