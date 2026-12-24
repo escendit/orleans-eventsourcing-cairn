@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>PostgreSQL provider for Escendit.Orleans.EventSourcing.Cairn.Relay: the transaction horizon strategy, its checkpoints and leases, and its startup checks.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Escendit.Orleans.EventSourcing.Cairn.Relay/Escendit.Orleans.EventSourcing.Cairn.Relay.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <!--
+      The journal table name rules, shared with the other PostgreSQL packages as linked source, so that the relay
+      derives table names from aggregate types the same way the migrations and the journal store do.
+    -->
+    <Compile Include="../Shared/PostgreSQL/Journal/*.cs" Link="Journal/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The package README: short and nuget.org-safe. The repository README holds the full documentation. -->
+    <None Update="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+</Project>
