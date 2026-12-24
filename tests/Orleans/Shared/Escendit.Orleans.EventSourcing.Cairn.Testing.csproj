@@ -11,6 +11,13 @@
     <SonarQubeTestProject>true</SonarQubeTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <!--
+      Linked as source into the unit test projects that check a package's version, never compiled here: this library
+      references the core package, which the relay's test projects must not load.
+    -->
+    <Compile Remove="Versioning/**" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
   </ItemGroup>
   <ItemGroup>

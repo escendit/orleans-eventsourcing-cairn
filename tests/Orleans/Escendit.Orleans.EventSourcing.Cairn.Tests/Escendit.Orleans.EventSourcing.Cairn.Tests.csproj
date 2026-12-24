@@ -14,6 +14,10 @@
     <PackageReference Include="Microsoft.Orleans.TestingHost" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The package version check, shared as source with the relay's unit test projects. -->
+    <Compile Include="../Shared/Versioning/PackageVersion.cs" Link="Versioning/PackageVersion.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The committed event fixtures, read from the output directory. Never edited (see docs/agents/testing.md). -->
     <None Include="Fixtures/Events/**/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
