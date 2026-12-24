@@ -24,6 +24,13 @@ services.AddCairnRelay("orders-to-streams", relay => relay
   across two relays only makes one wait while the other holds its claim.
 - It polls with backoff (`PollMinDelay` to `PollMaxDelay`), with no `LISTEN`/`NOTIFY`.
 - Grant the relay's role with `Create.RelayAccess` in your migrations, and run Cairn's migrations first.
+- Its startup checks find, as errors, a table, a column, `relays.checkpoints`, a right, or a schema version the relay
+  needs and doesn't have, naming the aggregate type: run `Create.RelayAccess` again for a table created after it ran.
+  A missing or invalid `<table>_relay_idx` is a warning. Rights beyond what it needs follow `PrivilegeCheck`: `Warn`
+  (the default), `Fail`, or `Off`.
+- It measures what holds the horizon back, for each aggregate type it holds: `cairn.relay.horizon.held_event.age`, and
+  `cairn.relay.horizon.transaction.age`, which needs `pg_read_all_stats` to see other roles' transactions. That right
+  is optional, and never granted by `Create.RelayAccess`.
 
 **In development for version 2.** The design is in
 [ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md).

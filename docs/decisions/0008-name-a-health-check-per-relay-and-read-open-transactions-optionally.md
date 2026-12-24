@@ -46,6 +46,6 @@ relay's role `SELECT` on the journal, the catalog, and the schema version, and `
 ## Consequences
 
 - A health probe or a dashboard selects relays by name, or all of them by the `ready` tag.
-- The README, and the relay's rights in [Security](../agents/security.md), list `pg_read_all_stats` as an optional
-  grant, with what it exposes.
+- The README's database roles, and the relay's grants in [Schema migrations](../agents/schema-migrations.md), list
+  `pg_read_all_stats` as an optional grant, with what it exposes.
 - ADR 0007 is unchanged: this record adds to its health check and telemetry, and doesn't supersede it.
