@@ -265,6 +265,47 @@ public class JournalRelayServiceTests
     }
 
     /// <summary>
+    /// An event the publisher can never take stalls only its own partition: it's retried, and never acknowledged, so
+    /// it's never skipped, while another partition's events are published and acknowledged meanwhile.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenPoisonedEventWhenRelayingThenOnlyItsPartitionStalls()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var invoices = new PushedRelayClaim("invoices", _log);
+        await using var orders = new PushedRelayClaim("orders", _log);
+        var strategy = new FakeRelayStrategy(_log)
+        {
+            Partitions = [new RelayPartition("sales.invoice"), FakeRelayStrategy.Partition],
+        };
+        strategy.ThenClaim(invoices).ThenClaim(orders);
+        using var service = CreateService(strategy, new PoisonedPublisher(_log, "sales.invoice"));
+
+        await service.StartAsync(cancellationToken);
+        invoices.Push(TestEvents.Create(1, "sales.invoice"));
+        await _log.WaitForAsync("publish:sales.invoice:1:failed", cancellationToken);
+        orders.Push(TestEvents.Create(2), TestEvents.Create(3));
+        await _log.WaitForAsync("ack:orders:3", cancellationToken);
+        foreach (var delay in new[] { RetryDelay, RetryDelay * 2 })
+        {
+            await WaitForTimerAsync(delay, cancellationToken);
+            _time.Advance(delay);
+        }
+
+        await _log.WaitForAsync("publish:sales.invoice:1:failed", 3, cancellationToken);
+        orders.Push(TestEvents.Create(4));
+        await _log.WaitForAsync("ack:orders:4", cancellationToken);
+        await service.StopAsync(cancellationToken);
+
+        Assert.DoesNotContain(_log.Entries, entry => entry.StartsWith("ack:invoices", StringComparison.Ordinal));
+        Assert.Equal(
+            ["publish:sales.order:2,3", "ack:orders:3", "publish:sales.order:4", "ack:orders:4"],
+            _log.Entries.Where(entry => entry.StartsWith("publish:sales.order", StringComparison.Ordinal) || entry.StartsWith("ack:orders", StringComparison.Ordinal)));
+        Assert.Contains("dispose:invoices", _log.Entries);
+    }
+
+    /// <summary>
     /// Stopping the relay ends each partition and releases its claim.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>

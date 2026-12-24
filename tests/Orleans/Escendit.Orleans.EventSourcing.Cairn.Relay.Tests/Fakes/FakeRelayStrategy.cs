@@ -7,13 +7,14 @@ using System.Collections.Concurrent;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 
 /// <summary>
-/// A strategy with one partition, whose claims and findings a test sets up in order, and which logs what it's asked.
+/// A strategy with one partition, or the ones a test lists, whose claims and findings a test sets up in order, and
+/// which logs what it's asked.
 /// </summary>
 /// <param name="log">The log.</param>
 public sealed class FakeRelayStrategy(RelayLog log) : IJournalRelayStrategy
 {
     /// <summary>
-    /// The one partition.
+    /// The one partition, unless a test lists others.
     /// </summary>
     public static readonly RelayPartition Partition = new("sales.order");
 
@@ -22,6 +23,12 @@ public sealed class FakeRelayStrategy(RelayLog log) : IJournalRelayStrategy
 
     /// <inheritdoc />
     public RelayOrdering Ordering { get; init; } = RelayOrdering.PerPartition;
+
+    /// <summary>
+    /// Gets the partitions, in the order the relay claims them: each claim set up goes to the next one claimed.
+    /// </summary>
+    /// <value>The partitions; <see cref="Partition"/> alone by default.</value>
+    public IReadOnlyList<RelayPartition> Partitions { get; init; } = [Partition];
 
     /// <summary>
     /// Adds what the next claim of the partition returns: a claim, or <see langword="null"/> when another instance
@@ -50,7 +57,7 @@ public sealed class FakeRelayStrategy(RelayLog log) : IJournalRelayStrategy
     public Task<IReadOnlyList<RelayPartition>> GetPartitionsAsync(string relay, CancellationToken cancellationToken)
     {
         log.Add("partitions");
-        return Task.FromResult<IReadOnlyList<RelayPartition>>([Partition]);
+        return Task.FromResult(Partitions);
     }
 
     /// <inheritdoc />
