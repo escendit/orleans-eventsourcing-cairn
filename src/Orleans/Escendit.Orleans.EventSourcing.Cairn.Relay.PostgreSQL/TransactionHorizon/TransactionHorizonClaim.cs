@@ -70,7 +70,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
     public async IAsyncEnumerable<RelayBatch> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var delay = _options.PollMinDelay;
-        while (true)
+        while (!cancellationToken.IsCancellationRequested)
         {
             var events = await UseConnectionAsync(ReadBatchAsync, cancellationToken);
             if (events.Count == 0)
@@ -85,6 +85,9 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
             _read = position;
             yield return new RelayBatch([.. events.Select(read => read.Event)], position);
         }
+
+        // Cancelled between two reads: end as a wait that's cancelled does.
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     /// <inheritdoc />

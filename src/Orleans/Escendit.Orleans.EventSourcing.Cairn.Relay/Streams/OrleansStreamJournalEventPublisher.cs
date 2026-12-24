@@ -48,8 +48,19 @@ public sealed class OrleansStreamJournalEventPublisher : IJournalEventPublisher
                 nameof(options));
         }
 
-        ArgumentNullException.ThrowIfNull(_options.StreamIdMapper, nameof(options));
-        ArgumentNullException.ThrowIfNull(_options.ItemMapper, nameof(options));
+        if (_options.StreamIdMapper is null)
+        {
+            throw new ArgumentNullException(
+                nameof(options),
+                $"{nameof(OrleansStreamPublisherOptions.StreamIdMapper)} must not be null.");
+        }
+
+        if (_options.ItemMapper is null)
+        {
+            throw new ArgumentNullException(
+                nameof(options),
+                $"{nameof(OrleansStreamPublisherOptions.ItemMapper)} must not be null.");
+        }
     }
 
     /// <inheritdoc />

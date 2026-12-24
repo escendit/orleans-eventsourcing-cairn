@@ -56,25 +56,22 @@ internal sealed class TransactionHorizonStrategy(
             {
                 tryLock.Parameters.Add(new NpgsqlParameter<int> { TypedValue = RelayLockKey.ClassId });
                 tryLock.Parameters.Add(new NpgsqlParameter<int> { TypedValue = key });
-                if (await tryLock.ExecuteScalarAsync(cancellationToken) is not true)
-                {
-                    await connection.DisposeAsync();
-                    return null;
-                }
+                locked = await tryLock.ExecuteScalarAsync(cancellationToken) is true;
             }
 
-            locked = true;
-
-            var checkpoint = await ReadCheckpointAsync(connection, relay, partition.Name, cancellationToken);
-            return new TransactionHorizonClaim(
-                connection,
-                relay,
-                partition.Name,
-                key,
-                statements,
-                checkpoint,
-                options,
-                timeProvider);
+            if (locked)
+            {
+                var checkpoint = await ReadCheckpointAsync(connection, relay, partition.Name, cancellationToken);
+                return new TransactionHorizonClaim(
+                    connection,
+                    relay,
+                    partition.Name,
+                    key,
+                    statements,
+                    checkpoint,
+                    options,
+                    timeProvider);
+            }
         }
         catch
         {
@@ -86,6 +83,10 @@ internal sealed class TransactionHorizonStrategy(
             await connection.DisposeAsync();
             throw;
         }
+
+        // Another instance holds the partition.
+        await connection.DisposeAsync();
+        return null;
     }
 
     /// <inheritdoc />

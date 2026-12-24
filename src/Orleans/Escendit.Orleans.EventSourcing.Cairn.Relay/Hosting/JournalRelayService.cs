@@ -222,8 +222,10 @@ internal sealed partial class JournalRelayService : BackgroundService
         CancellationToken cancellationToken)
     {
         var delay = _options.PublishRetryInitialDelay;
-        for (var attempt = 1; ; attempt++)
+        var attempt = 0;
+        while (true)
         {
+            attempt++;
             try
             {
                 await _publisher.PublishAsync(aggregateType, events, cancellationToken);
