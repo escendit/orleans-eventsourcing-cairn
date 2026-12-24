@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizon;
 
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Npgsql;
@@ -42,6 +43,10 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
     /// <param name="checkpoint">The last acknowledged position, or <see cref="TransactionHorizonPosition.Start"/>.</param>
     /// <param name="options">The relay's options.</param>
     /// <param name="timeProvider">The clock every wait goes through.</param>
+    [SuppressMessage(
+        "Major Code Smell",
+        "S107:Methods should not have too many parameters",
+        Justification = "Deliberate: the strategy's only call site hands over everything the claim owns at once; grouping them would add a type with no other use.")]
     public TransactionHorizonClaim(
         NpgsqlConnection connection,
         string relay,
