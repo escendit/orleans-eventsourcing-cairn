@@ -9,5 +9,7 @@
   <ItemGroup>
     <!-- The package version check, shared as source with the other unit test projects. -->
     <Compile Include="../Shared/Versioning/PackageVersion.cs" Link="Versioning/PackageVersion.cs" />
+    <!-- The manual clock, shared as source: it doesn't depend on the core package. -->
+    <Compile Include="../Shared/Fakes/ManualTimeProvider.cs" Link="Fakes/ManualTimeProvider.cs" />
   </ItemGroup>
 </Project>
