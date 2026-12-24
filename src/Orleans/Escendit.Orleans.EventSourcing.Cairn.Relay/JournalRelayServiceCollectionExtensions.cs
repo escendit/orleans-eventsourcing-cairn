@@ -33,9 +33,9 @@ public static class JournalRelayServiceCollectionExtensions
     /// </para>
     /// <para>
     /// It registers a health check named <c>cairn-relay:&lt;name&gt;</c>, tagged <c>startup</c> and <c>ready</c>:
-    /// unhealthy until the startup checks pass, degraded with their warnings or with a lag above
-    /// <see cref="JournalRelayOptions.LagThreshold"/>, and healthy otherwise. Add the health check service with
-    /// <c>services.AddHealthChecks()</c> to report it.
+    /// unhealthy until the startup checks pass and once the relay has stopped, degraded with their warnings or with a
+    /// lag above <see cref="JournalRelayOptions.LagThreshold"/>, and healthy otherwise. Add the health check service
+    /// with <c>services.AddHealthChecks()</c> to report it.
     /// </para>
     /// <para>
     /// It claims the partitions it can, publishes each batch it reads, and acknowledges a batch only after it's

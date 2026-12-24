@@ -374,7 +374,7 @@ such as with the database down. Each finding names the aggregate type and what's
 
 Each relay has a health check of its own, `cairn-relay:<relay name>`, tagged `startup` and `ready`:
 
-- **unhealthy** until its startup checks pass, listing what they found;
+- **unhealthy** until its startup checks pass, listing what they found, and once the relay has stopped;
 - **degraded** when they passed with warnings, or when a partition the instance holds is further behind than
   `JournalRelayOptions.LagThreshold` (5 minutes by default; `null` turns it off): the time since the oldest event it
   read and hasn't acknowledged was recorded. A publish that keeps failing shows as a lag that grows;

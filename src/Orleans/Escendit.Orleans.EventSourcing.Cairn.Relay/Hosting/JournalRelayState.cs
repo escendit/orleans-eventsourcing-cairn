@@ -16,12 +16,19 @@ internal sealed class JournalRelayState
 {
     private readonly ConcurrentDictionary<string, DateTimeOffset> _unacknowledged = new(StringComparer.Ordinal);
     private volatile Outcome _validation = new(JournalRelayValidationStatus.Pending, []);
+    private volatile bool _stopped;
 
     /// <summary>
     /// Gets where the startup checks are.
     /// </summary>
     /// <value>The status.</value>
     public JournalRelayValidationStatus ValidationStatus => _validation.Status;
+
+    /// <summary>
+    /// Gets a value indicating whether the relay has stopped, and so publishes nothing.
+    /// </summary>
+    /// <value><see langword="true"/> once the relay has stopped.</value>
+    public bool IsStopped => _stopped;
 
     /// <summary>
     /// Gets what the last run of the startup checks found: errors and warnings, or why they couldn't run.
@@ -42,6 +49,11 @@ internal sealed class JournalRelayState
     /// <param name="messages">What they found.</param>
     public void Validated(JournalRelayValidationStatus status, IReadOnlyList<string> messages) =>
         _validation = new Outcome(status, [.. messages]);
+
+    /// <summary>
+    /// Records that the relay has stopped: it holds no partition, and publishes nothing.
+    /// </summary>
+    public void Stopped() => _stopped = true;
 
     /// <summary>
     /// Records that a partition's batch is read, and not yet acknowledged.

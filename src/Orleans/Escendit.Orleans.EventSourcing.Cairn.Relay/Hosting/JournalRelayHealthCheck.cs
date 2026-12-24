@@ -6,9 +6,9 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 /// <summary>
-/// Reports one relay instance's health (ADR 0008): unhealthy until its startup checks pass, degraded when they passed
-/// with warnings, or when a partition it holds is further behind than <see cref="JournalRelayOptions.LagThreshold"/>,
-/// and healthy otherwise.
+/// Reports one relay instance's health (ADR 0008): unhealthy until its startup checks pass, and once it has stopped;
+/// degraded when they passed with warnings, or when a partition it holds is further behind than
+/// <see cref="JournalRelayOptions.LagThreshold"/>; and healthy otherwise.
 /// </summary>
 /// <remarks>
 /// It reports what the relay found, and doesn't query the journal on each probe. The lag is the time since the oldest
@@ -49,6 +49,11 @@ internal sealed class JournalRelayHealthCheck(
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
+        if (state.IsStopped)
+        {
+            return Task.FromResult(HealthCheckResult.Unhealthy($"The relay '{relay}' has stopped: it publishes nothing."));
+        }
+
         var result = state.ValidationStatus switch
         {
             JournalRelayValidationStatus.Pending =>

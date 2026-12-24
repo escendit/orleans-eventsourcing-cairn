@@ -102,6 +102,7 @@ internal sealed partial class JournalRelayService : BackgroundService
         {
             // Each partition's task ends on the same token, and releases its claim.
             await Task.WhenAll(running.Values);
+            _state.Stopped();
         }
     }
 

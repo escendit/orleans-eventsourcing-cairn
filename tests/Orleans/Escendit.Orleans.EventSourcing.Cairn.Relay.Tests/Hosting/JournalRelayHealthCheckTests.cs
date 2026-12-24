@@ -148,6 +148,23 @@ public class JournalRelayHealthCheckTests
     }
 
     /// <summary>
+    /// A relay that has stopped publishes nothing, so it's unhealthy, whatever its checks found before.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenStoppedRelayWhenCheckingThenUnhealthy()
+    {
+        _state.Validated(JournalRelayValidationStatus.Passed, []);
+        _state.Stopped();
+
+        var result = await CheckAsync(new JournalRelayOptions());
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Contains(Relay, result.Description, StringComparison.Ordinal);
+        Assert.Contains("stopped", result.Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Each relay's check has a name of its own, and the startup and readiness tags.
     /// </summary>
     [Fact]

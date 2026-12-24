@@ -502,6 +502,26 @@ public sealed class JournalRelayServiceTests : IDisposable
         Assert.Equal(["validate", "partitions", "claim:sales.order", "dispose:one"], _log.Entries);
     }
 
+    /// <summary>
+    /// Once the relay has stopped, its state says so, for its health check.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRunningRelayWhenStoppingThenTheStateIsStopped()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var claim = new PolledRelayClaim("one", _log, _time, PollDelay, []);
+        using var service = CreateService(new FakeRelayStrategy(_log).ThenClaim(claim), new RecordingPublisher(_log));
+        await service.StartAsync(cancellationToken);
+        await WaitForTimerAsync(PollDelay, cancellationToken);
+        var stoppedWhileRunning = _state.IsStopped;
+
+        await service.StopAsync(cancellationToken);
+
+        Assert.False(stoppedWhileRunning);
+        Assert.True(_state.IsStopped);
+    }
+
     private JournalRelayService CreateService(
         IJournalRelayStrategy strategy,
         IJournalEventPublisher publisher,

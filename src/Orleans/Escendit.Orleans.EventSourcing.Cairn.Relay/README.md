@@ -25,9 +25,9 @@ services.Configure<OrleansStreamPublisherOptions>(options => options.StreamProvi
   provider's: memory streams lose what's in flight when a silo stops.
 - Another broker is an `IJournalEventPublisher` of your own.
 - The relay publishes nothing while its strategy's startup checks find an error. Each relay has a health check,
-  `cairn-relay:<relay name>`, tagged `startup` and `ready`: unhealthy until the checks pass, degraded with their
-  warnings or a lag above `JournalRelayOptions.LagThreshold`. Add the health check service with
-  `services.AddHealthChecks()`.
+  `cairn-relay:<relay name>`, tagged `startup` and `ready`: unhealthy until the checks pass and once the relay has
+  stopped, degraded with their warnings or a lag above `JournalRelayOptions.LagThreshold`. Add the health check
+  service with `services.AddHealthChecks()`.
 - Publishes are traced and measured under the names in `CairnRelayTelemetry`, the journal's: `cairn.relay.publish`,
   `cairn.relay.publishes`, `cairn.relay.retries`, `cairn.relay.batch.events`, and `cairn.relay.lag`, from each event's
   `recorded_at` to its publish, tagged with the relay's name and the aggregate type only.
