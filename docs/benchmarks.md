@@ -3,9 +3,11 @@
 BenchmarkDotNet benchmarks of Cairn's hot paths, in
 [`benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks`](../benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks).
 They answer how activation time grows with the length of a journal, what an append costs for one event and for a
-batch, and what upcasting costs per event; and, for [snapshots](decisions/0004-store-snapshots-as-a-cache-of-state.md),
+batch, and what upcasting costs per event; for [snapshots](decisions/0004-store-snapshots-as-a-cache-of-state.md),
 how much an activation saves with one, what a snapshot write adds to a command, what a snapshot read and write cost
-by the size of the state, and how the queue of background writes holds up under a replay wave.
+by the size of the state, and how the queue of background writes holds up under a replay wave; and, for the
+[relay](decisions/0007-relay-the-journal-through-a-strategy.md), what its schema adds to an append, and how fast it
+publishes.
 
 CI builds them and never runs them. They're a baseline to compare against, measured the same way, not a guarantee:
 the numbers depend on the machine, and on the container runtime's disk.
@@ -30,11 +32,12 @@ The benchmark aggregate, `bench.ledger` (`Ledger/`), is built for measuring:
 | `ActivationBenchmarks` | `ColdCall`: a call on a deactivated grain, which activates it: it reads, deserializes, and folds every event of its stream. `WarmCall`, the baseline: the same call on the active grain, timed over 1,000 calls in a row and reported per call. | `Events`: 10, 100, 1,000, 10,000 |
 | `UpcastingActivationBenchmarks` | `ColdCall` on a stream whose events are stored 0, 1, or 3 majors back, so every read upcasts them. | `Steps`: 0, 1, 3; `Events`: 1,000 |
 | `UpcastingBenchmarks` | Reading one stored event into its current shape with the aggregate's event registry, as an activation does for each event, with no database. Results are per event. | 0 (baseline), 1, and 3 steps |
-| `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. | `BatchSize`: 1, 10, 100 |
-| `GrainAppendBenchmarks` | One `Post(BatchSize)` command on an active grain: the Orleans call, the ids and times, serialization, the append, and confirmation. | `BatchSize`: 1, 10, 100 |
+| `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. | `BatchSize`: 1, 10, 100; `RelaySchema`: `False` (the table without the relay's `transaction_id` column and `_relay_idx` index, as in version 1), `True` |
+| `GrainAppendBenchmarks` | One `Post(BatchSize)` command on an active grain: the Orleans call, the ids and times, serialization, the append, and confirmation. | `BatchSize`: 1, 10, 100; `RelaySchema`: `False`, `True` |
 | `SnapshotActivationBenchmarks` | `ColdCall`, as in `ActivationBenchmarks`, with the aggregate taking snapshots (`every` at its default, 1,000) or not. | `Events`: 1,000, 10,000; `Start`: `Journal` (no snapshots: every event), `Snapshot` (a snapshot at the last version: no event after it), `Behind` (a snapshot 999 events back, the most `every` leaves) |
 | `SnapshotAppendBenchmarks` | `Post(1)` on an active grain, as in `GrainAppendBenchmarks`, without snapshots, and with a snapshot written after every command (`every: 1`), which the command awaits. | `Snapshots`: `False`, `True` |
 | `SnapshotStoreBenchmarks` | `ReadAsync`: one `IJournalSnapshotStore.ReadSnapshotAsync` of a usable snapshot, as the silo's role, without deserializing it. `WriteAsync`: one `WriteSnapshotAsync` that replaces the stored row. | `StateBytes`: 25 (the ledger's state), 65,536, 1,048,576 |
+| `RelayThroughputBenchmarks` | A [relay](decisions/0007-relay-the-journal-through-a-strategy.md), added with `AddCairnRelay` and the transaction horizon, publishes a journal of 10,000 events in 100 streams from its first checkpoint, as the relay's role, to a publisher that takes every batch at once: its startup checks, its claim, every read, and every checkpoint. | `BatchSize`: 100 (the default), 1,000 |
 | `SnapshotQueueBenchmarks` | A replay wave: 200 streams of 1,000 events, none with a snapshot, activated at once, so each queues a background snapshot write. `Activate` times the activations; `ActivateAndDrain` waits until every write is written or dropped. | `SnapshotWriters`: 1, 2, 4; `SnapshotQueueCapacity`: 64, 1,024 |
 
 Some details matter when you read the results:
@@ -51,6 +54,13 @@ Some details matter when you read the results:
   read, and without snapshots, none is taken.
 - `SnapshotStoreBenchmarks`' large states are order lines with values of their own, so PostgreSQL compresses them
   (TOAST) about as it would a real state. Each write alternates the state hash, so the upsert always replaces the row.
+- With `RelaySchema` `False`, the setup drops the `transaction_id` column after migrating, which drops its index with
+  it: the append path of version 1, the baseline of the relay's budget in ADR 0007. The silo never reads or writes
+  the column, so nothing else changes.
+- `RelayThroughputBenchmarks` runs 1 warm-up and 10 iterations, one whole journal each. The iteration setup deletes the
+  checkpoint and builds a new relay, outside the measured time; the startup checks and the claim (a few milliseconds)
+  are in it. An operation ends once the relay's checkpoint is at the last event, asked of the database without a
+  delay after the last publish, so the last checkpoint is in it too.
 - `SnapshotQueueBenchmarks` runs 1 warm-up and 10 iterations, one wave each: a wave takes seconds. The iteration
   setup deactivates every grain and deletes every snapshot, outside the measured time. It counts the background writes
   from the silo's `cairn.snapshot.writes` metric, never on a delay, and writes the number dropped to the log as

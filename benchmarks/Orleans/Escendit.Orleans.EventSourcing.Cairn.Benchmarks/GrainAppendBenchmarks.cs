@@ -26,6 +26,15 @@ public class GrainAppendBenchmarks
     [Params(1, 10, 100)]
     public int BatchSize { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the journal table has the relay's schema: its <c>transaction_id</c>
+    /// column and <c>_relay_idx</c> index, as from version 2. Without, it's the append path of version 1, the
+    /// baseline of the relay's budget (ADR 0007).
+    /// </summary>
+    /// <value><see langword="true"/> with the relay's schema.</value>
+    [Params(false, true)]
+    public bool RelaySchema { get; set; }
+
     private LedgerSilo Silo => _silo ?? throw new InvalidOperationException("Not set up.");
 
     /// <summary>
@@ -36,6 +45,11 @@ public class GrainAppendBenchmarks
     public async Task SetUpAsync()
     {
         _journal = await BenchmarkJournal.StartAsync(CancellationToken.None);
+        if (!RelaySchema)
+        {
+            await _journal.DropRelaySchemaAsync(CancellationToken.None);
+        }
+
         _silo = await LedgerSilo.StartAsync(_journal, CancellationToken.None);
         await _silo.Ledger(AggregateId).GetConfirmedVersion(CancellationToken.None);
     }

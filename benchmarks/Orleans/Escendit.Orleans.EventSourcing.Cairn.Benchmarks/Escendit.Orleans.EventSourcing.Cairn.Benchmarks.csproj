@@ -7,6 +7,8 @@
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.csproj" />
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.csproj" />
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay/Escendit.Orleans.EventSourcing.Cairn.Relay.csproj" />
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
