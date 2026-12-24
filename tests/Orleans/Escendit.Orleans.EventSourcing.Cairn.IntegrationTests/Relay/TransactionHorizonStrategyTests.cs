@@ -16,6 +16,7 @@ using Npgsql;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 using Xunit;
+using RelayAll = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelayAll.M20261221130100GrantRelayAccess;
 
 /// <summary>
 /// Tests what's the transaction horizon's own, beyond the strategy contract: the rule the append path keeps so each
@@ -25,6 +26,14 @@ using Xunit;
 public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres)
 {
     private const string Relay = "orders-to-streams";
+
+    // Counts the relay's advisory locks held in this test's database, by any session.
+    private const string HeldLocks =
+        """
+        SELECT count(*) FROM pg_catalog.pg_locks
+        WHERE locktype = 'advisory' AND classid = 1128352082 AND database = (
+            SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+        """;
 
     /// <summary>
     /// The hazard the append path avoids (ADR 0007): a transaction that takes its id before its guarded insert, here
@@ -237,12 +246,28 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
         await signalled.Task.WaitAsync(cancellationToken);
         await claim.DisposeAsync();
 
-        const string HeldLocks =
-            """
-            SELECT count(*) FROM pg_catalog.pg_locks
-            WHERE locktype = 'advisory' AND classid = 1128352082 AND database = (
-                SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
-            """;
+        Assert.Equal(0L, await journal.Database.ScalarAsync<long>(HeldLocks, cancellationToken));
+    }
+
+    /// <summary>
+    /// A claim whose checkpoint can't be read after its lock is taken, here because the relay's role can't read
+    /// <c>relays.checkpoints</c>, fails, and releases the lock it took, rather than leave it held by a pooled
+    /// connection.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenCheckpointUnreadableWhenClaimingThenItFailsAndReleasesTheLock()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_claim_unlock", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            $"REVOKE SELECT ON relays.checkpoints FROM {RelayAll.Role}",
+            cancellationToken);
+        var strategy = journal.CreateStrategy(Relay);
+
+        await Assert.ThrowsAsync<PostgresException>(
+            () => strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken));
+
         Assert.Equal(0L, await journal.Database.ScalarAsync<long>(HeldLocks, cancellationToken));
     }
 

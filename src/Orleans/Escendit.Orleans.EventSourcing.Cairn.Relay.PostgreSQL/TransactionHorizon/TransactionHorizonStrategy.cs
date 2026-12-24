@@ -49,6 +49,7 @@ internal sealed class TransactionHorizonStrategy(
         var statements = TransactionHorizonStatements.For(partition.Name);
         var key = RelayLockKey.For(relay, partition.Name);
         var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var locked = false;
         try
         {
             await using (var tryLock = new NpgsqlCommand(TransactionHorizonStatements.TryLock, connection))
@@ -61,6 +62,8 @@ internal sealed class TransactionHorizonStrategy(
                     return null;
                 }
             }
+
+            locked = true;
 
             var checkpoint = await ReadCheckpointAsync(connection, relay, partition.Name, cancellationToken);
             return new TransactionHorizonClaim(
@@ -75,6 +78,11 @@ internal sealed class TransactionHorizonStrategy(
         }
         catch
         {
+            if (locked)
+            {
+                await UnlockAsync(connection, key);
+            }
+
             await connection.DisposeAsync();
             throw;
         }
@@ -124,6 +132,28 @@ internal sealed class TransactionHorizonStrategy(
         }
 
         return findings;
+    }
+
+    // Releases a lock taken for a claim that failed, before its connection goes back to the pool, which keeps the lock
+    // until it resets the connection, if ever. A connection that's gone took the lock with it.
+    private static async Task UnlockAsync(NpgsqlConnection connection, int key)
+    {
+        if (connection.State != System.Data.ConnectionState.Open)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var unlock = new NpgsqlCommand(TransactionHorizonStatements.Unlock, connection);
+            unlock.Parameters.Add(new NpgsqlParameter<int> { TypedValue = RelayLockKey.ClassId });
+            unlock.Parameters.Add(new NpgsqlParameter<int> { TypedValue = key });
+            await unlock.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+        catch (NpgsqlException)
+        {
+            // The connection broke meanwhile, and the lock went with it.
+        }
     }
 
     private static string? Derive(string aggregateType)
