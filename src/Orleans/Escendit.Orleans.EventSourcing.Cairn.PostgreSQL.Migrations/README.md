@@ -13,6 +13,10 @@ services.AddFluentMigratorCore()
         .AddCairnJournal());
 ```
 
+Keep FluentMigrator's default of one transaction per migration: one of Cairn's migrations builds an index on every
+journal table concurrently, which PostgreSQL only allows outside a transaction, so Cairn's runner rejects
+`TransactionPerSession`.
+
 Then create one journal table per aggregate type in the application's migrations, and grant it to the silo's role:
 
 ```csharp

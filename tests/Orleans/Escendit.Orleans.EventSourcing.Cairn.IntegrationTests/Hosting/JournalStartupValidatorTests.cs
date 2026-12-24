@@ -237,7 +237,7 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
 
         var messages = await StartFailureAsync(cluster, cancellationToken);
 
-        Assert.Contains("20261223131742", messages, StringComparison.Ordinal);
+        Assert.Contains("20261224100100", messages, StringComparison.Ordinal);
     }
 
     /// <summary>

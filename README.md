@@ -265,10 +265,12 @@ Set with `runner.AddCairnJournal(options => ...)`.
 
 | Option | Default | What it is |
 | --- | --- | --- |
-| `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journals` or `snapshots`. |
+| `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journals`, `snapshots`, or `relays`. |
 | `VersionTableName` | `cairn_version_info` | The name of Cairn's version table, apart from the application's. At most 51 bytes. |
+| `LockTimeout` | 5 seconds | How long a Cairn migration that changes every journal table waits for a table's lock, as PostgreSQL's `lock_timeout`, before it fails and changes nothing. Whole milliseconds, more than zero. |
 
-Both match `^[a-z][a-z0-9_]*$`.
+Both names match `^[a-z][a-z0-9_]*$`. Cairn's runner can't use FluentMigrator's `TransactionPerSession`: the
+migration that builds the relay's index runs outside a transaction, so resolving the runner fails with it.
 
 ### Request context
 

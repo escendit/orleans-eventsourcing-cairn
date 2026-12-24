@@ -14,7 +14,7 @@ using Xunit;
 public class M20261222080453ExposeSchemaVersionTests(PostgreSqlContainerFixture postgres)
 {
     // The view reports the version of Cairn's latest migration, which is later than this one.
-    private const long LatestVersion = 20261223131742;
+    private const long LatestVersion = 20261224100100;
 
     private const long PreviousVersion = 20261221120000;
 

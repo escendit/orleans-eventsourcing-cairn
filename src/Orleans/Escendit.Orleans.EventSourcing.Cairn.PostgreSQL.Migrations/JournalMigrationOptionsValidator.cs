@@ -8,8 +8,9 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Validates <see cref="JournalMigrationOptions"/>: both names are simple identifiers, the schema isn't
-/// <c>journals</c> or <c>snapshots</c>, and the table name leaves room for its unique index,
-/// <c>&lt;table&gt;_version_key</c>, within PostgreSQL's 63-byte limit.
+/// <c>journals</c>, <c>snapshots</c>, or <c>relays</c>, the table name leaves room for its unique index,
+/// <c>&lt;table&gt;_version_key</c>, within PostgreSQL's 63-byte limit, and the lock timeout is whole milliseconds
+/// that PostgreSQL's <c>lock_timeout</c> can hold, and not zero, which it reads as no timeout.
 /// </summary>
 internal sealed class JournalMigrationOptionsValidator : IValidateOptions<JournalMigrationOptions>
 {
@@ -25,7 +26,7 @@ internal sealed class JournalMigrationOptionsValidator : IValidateOptions<Journa
                 $"{nameof(JournalMigrationOptions.VersionTableSchemaName)} '{options.VersionTableSchemaName}' must "
                 + $"match ^[a-z][a-z0-9_]*$ and be at most {PostgreSqlIdentifier.MaxBytes} bytes long.");
         }
-        else if (options.VersionTableSchemaName is JournalSchema.Name or SnapshotSchema.Name)
+        else if (options.VersionTableSchemaName is JournalSchema.Name or SnapshotSchema.Name or RelaySchema.Name)
         {
             failures.Add(
                 $"{nameof(JournalMigrationOptions.VersionTableSchemaName)} must not be "
@@ -39,6 +40,15 @@ internal sealed class JournalMigrationOptionsValidator : IValidateOptions<Journa
             failures.Add(
                 $"{nameof(JournalMigrationOptions.VersionTableName)} '{options.VersionTableName}' must match "
                 + $"^[a-z][a-z0-9_]*$ and be at most {maxTableNameBytes} bytes long.");
+        }
+
+        if (options.LockTimeout <= TimeSpan.Zero
+            || options.LockTimeout.Ticks % TimeSpan.TicksPerMillisecond != 0
+            || options.LockTimeout.Ticks / TimeSpan.TicksPerMillisecond > int.MaxValue)
+        {
+            failures.Add(
+                $"{nameof(JournalMigrationOptions.LockTimeout)} '{options.LockTimeout}' must be whole milliseconds, "
+                + $"from 1 to {int.MaxValue}.");
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);

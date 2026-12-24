@@ -31,7 +31,7 @@ public static class JournalTableExpressionRootExtensions
         FROM pg_catalog.pg_class AS relation
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
         WHERE namespace.nspname IN ('{JournalSchema.Name}', '{SnapshotSchema.Name}')
-          AND relation.relname IN (@table_name, @primary_key, @id_unique_key)
+          AND relation.relname IN (@table_name, @primary_key, @id_unique_key, @relay_index)
         UNION ALL
         SELECT 'the catalog row ' || catalog.aggregate_type || ' -> ' || catalog.table_name
         FROM {JournalSchema.Name}.{JournalSchema.Catalog} AS catalog
@@ -64,8 +64,15 @@ public static class JournalTableExpressionRootExtensions
     /// PostgreSQL's 63-byte limit, and not be <c>aggregates</c>, <c>position</c>, or <c>schema_version</c>.
     /// </para>
     /// <para>
+    /// The table has the relay's column, <c>transaction_id xid8 NOT NULL DEFAULT pg_current_xact_id()</c>, and its
+    /// index <c>&lt;table&gt;_relay_idx (transaction_id, position)</c>, built the ordinary way, since the table is
+    /// empty (see ADR 0007). The silo never writes or reads the column. <c>Create.JournalTable</c> grants nothing to
+    /// the relay's role: call <c>Create.RelayAccess</c> again in the same migration.
+    /// </para>
+    /// <para>
     /// When the migration runs, it first checks that nothing in the <c>journals</c> or <c>snapshots</c> schema
-    /// already takes a name it would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>), and
+    /// already takes a name it would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>,
+    /// <c>&lt;table&gt;_relay_idx</c>), and
     /// that the catalog has no row for the aggregate type or the table name. If something does, it throws an
     /// <see cref="InvalidOperationException"/> that names it, and the migration's transaction rolls back with nothing
     /// created. So <c>sales.order.pkey</c>, whose table would be <c>sales_order_pkey</c>, can't be created next to
@@ -111,6 +118,11 @@ public static class JournalTableExpressionRootExtensions
             .OnTable(tableName)
             .WithSchema(JournalSchema.Name)
             .Column("id");
+        root.Index(JournalTableName.RelayIndex(tableName))
+            .OnTable(tableName)
+            .InSchema(JournalSchema.Name)
+            .OnColumn(RelaySchema.TransactionIdColumn).Ascending()
+            .OnColumn("position").Ascending();
 
         // FluentMigrator has no check constraints.
         context.Expressions.Add(Sql(VersionCheck(tableName)));
@@ -241,7 +253,11 @@ public static class JournalTableExpressionRootExtensions
             .WithColumn("occurred_at").AsDateTimeOffset().NotNullable()
             .WithColumn("raised_at").AsDateTimeOffset().NotNullable()
             .WithColumn("recorded_at").AsDateTimeOffset().NotNullable()
-                .WithDefault(SystemMethods.CurrentDateTimeOffset);
+                .WithDefault(SystemMethods.CurrentDateTimeOffset)
+
+            // The relay's column, as Cairn's migration adds it to the tables catalogued before it (ADR 0007).
+            .WithColumn(RelaySchema.TransactionIdColumn).AsCustom("xid8").NotNullable()
+                .WithDefaultValue(RawSql.Insert("pg_current_xact_id()"));
     }
 
     private static string VersionCheck(string tableName) =>
@@ -299,6 +315,7 @@ public static class JournalTableExpressionRootExtensions
         AddParameter(command, JournalSchema.TableNameColumn, tableName);
         AddParameter(command, "primary_key", JournalTableName.PrimaryKey(tableName));
         AddParameter(command, "id_unique_key", JournalTableName.IdUniqueKey(tableName));
+        AddParameter(command, "relay_index", JournalTableName.RelayIndex(tableName));
 
         List<string> taken = [];
         using (var reader = command.ExecuteReader())

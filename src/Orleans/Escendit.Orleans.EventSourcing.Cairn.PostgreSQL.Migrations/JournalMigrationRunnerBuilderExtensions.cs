@@ -22,7 +22,8 @@ public static class JournalMigrationRunnerBuilderExtensions
     /// <remarks>
     /// Use a runner of its own for Cairn's migrations, and run it before the application's runner, whose
     /// migrations call <c>Create.JournalTable</c>. A FluentMigrator runner keeps one version table, so the two
-    /// histories stay apart.
+    /// histories stay apart. The runner can't use <see cref="RunnerOptions.TransactionPerSession"/>: one of Cairn's
+    /// migrations builds indexes concurrently, outside a transaction, and resolving the runner fails with it.
     /// </remarks>
     /// <param name="builder">The runner builder.</param>
     /// <param name="configure">Configures the options, such as the version table's name, or <see langword="null"/>
@@ -42,6 +43,8 @@ public static class JournalMigrationRunnerBuilderExtensions
 
         builder.Services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<JournalMigrationOptions>, JournalMigrationOptionsValidator>());
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<RunnerOptions>, JournalRunnerOptionsValidator>());
         builder.Services.AddScoped<IVersionTableMetaDataAccessor>(services =>
             new PassThroughVersionTableMetaDataAccessor(
                 new JournalVersionTableMetaData(services.GetRequiredService<IOptions<JournalMigrationOptions>>())));

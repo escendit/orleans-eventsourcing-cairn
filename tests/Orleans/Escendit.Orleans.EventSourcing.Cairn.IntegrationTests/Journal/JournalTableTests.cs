@@ -80,7 +80,8 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
                 "authid:text:NO",
                 "occurred_at:timestamp with time zone:NO",
                 "raised_at:timestamp with time zone:NO",
-                "recorded_at:timestamp with time zone:NO"),
+                "recorded_at:timestamp with time zone:NO",
+                "transaction_id:xid8:NO"),
             actual);
     }
 
@@ -108,6 +109,27 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
             + "sales_order_pkey PRIMARY KEY (organization, aggregate_id, version) | "
             + "sales_order_id_key UNIQUE (id)",
             actual);
+    }
+
+    /// <summary>
+    /// The journal table has the relay's index on <c>(transaction_id, position)</c>, valid, since it's built with the
+    /// table (ADR 0007).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenJournalWhenCreatingAJournalTableThenHasTheRelayIndex()
+    {
+        const string relayIndex =
+            """
+            SELECT pg_get_indexdef(indexrelid) || ' ' || indisvalid::text FROM pg_catalog.pg_index
+            WHERE indexrelid = to_regclass('journals.sales_order_relay_idx')
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync("journal_table_relay_index", cancellationToken);
+
+        Assert.Equal(
+            "CREATE INDEX sales_order_relay_idx ON journals.sales_order USING btree (transaction_id, \"position\") true",
+            await database.ScalarAsync<string>(relayIndex, cancellationToken));
     }
 
     /// <summary>
@@ -265,7 +287,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         await using var readTable = new NpgsqlCommand("SELECT version FROM public.cairn_version_info", connection);
         var exception = await Assert.ThrowsAsync<PostgresException>(() => readTable.ExecuteScalarAsync(cancellationToken));
 
-        Assert.Equal(20261223131742L, version);
+        Assert.Equal(20261224100100L, version);
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
     }
 
@@ -470,6 +492,29 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.Contains($"'{second}'", message, StringComparison.Ordinal);
         Assert.Contains("sales_order_pkey", message, StringComparison.Ordinal);
         Assert.Equal(before, await database.ScalarAsync<string>(journal, cancellationToken));
+    }
+
+    /// <summary>
+    /// Creating a journal table whose relay index name, <c>&lt;table&gt;_relay_idx</c>, is another aggregate type's
+    /// table fails with a clear error naming it, and changes nothing.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTakenRelayIndexNameWhenCreatingAJournalTableThenFailsNamingItAndChangesNothing()
+    {
+        const string catalog = "SELECT string_agg(aggregate_type, ',' ORDER BY aggregate_type) FROM journals.aggregates";
+        var colliding = typeof(Applications.Colliding.RelayIndexFirst.M20261221130000CreateSalesOrderRelayIdxJournal).Namespace!;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, "journal_table_collide_relay", cancellationToken);
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(colliding, FirstApplicationVersion);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(colliding));
+
+        var message = FindCatalogError(exception).Message;
+        Assert.Contains("'sales.order'", message, StringComparison.Ordinal);
+        Assert.Contains("sales_order_relay_idx", message, StringComparison.Ordinal);
+        Assert.Equal("sales.order.relay.idx", await database.ScalarAsync<string>(catalog, cancellationToken));
     }
 
     /// <summary>

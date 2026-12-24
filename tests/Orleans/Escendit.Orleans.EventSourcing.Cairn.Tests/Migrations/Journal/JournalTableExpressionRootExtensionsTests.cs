@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Migrations.Journal;
 
 using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal;
+using FluentMigrator;
 using FluentMigrator.Builders.Create;
 using FluentMigrator.Builders.Delete;
 using FluentMigrator.Expressions;
@@ -167,6 +168,7 @@ public class JournalTableExpressionRootExtensionsTests
             expression => Assert.NotNull(Assert.IsType<PerformDBOperationExpression>(expression).Operation),
             expression => Assert.IsType<CreateTableExpression>(expression),
             expression => Assert.IsType<CreateConstraintExpression>(expression),
+            expression => Assert.IsType<CreateIndexExpression>(expression),
             expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
             expression => Assert.IsType<InsertDataExpression>(expression),
             expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
@@ -190,7 +192,7 @@ public class JournalTableExpressionRootExtensionsTests
             [
                 "organization", "aggregate_id", "version", "position", "id", "source", "type", "datacontenttype",
                 "dataschema", "partitionkey", "data", "dataref", "correlationid", "causationid", "traceparent",
-                "tracestate", "authtype", "authid", "occurred_at", "raised_at", "recorded_at",
+                "tracestate", "authtype", "authid", "occurred_at", "raised_at", "recorded_at", "transaction_id",
             ],
             table.Columns.Select(column => column.Name));
         Assert.Equal(
@@ -200,6 +202,29 @@ public class JournalTableExpressionRootExtensionsTests
             table.Columns.Where(column => column.IsPrimaryKey),
             column => Assert.Equal("sales_order_pkey", column.PrimaryKeyName));
         Assert.Equal("json", Assert.Single(table.Columns, column => column.Name == "data").CustomType);
+    }
+
+    /// <summary>
+    /// The table has the relay's column, <c>transaction_id xid8 NOT NULL</c>, whose default is the inserting
+    /// transaction's id, and the relay's index on <c>(transaction_id, position)</c> (ADR 0007).
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenCreatingAJournalTableThenAddsTheRelayColumnAndIndex()
+    {
+        var context = CreateContext();
+
+        new CreateExpressionRoot(context).JournalTable("sales.order");
+
+        var table = Assert.Single(context.Expressions.OfType<CreateTableExpression>());
+        var column = Assert.Single(table.Columns, column => column.Name == "transaction_id");
+        Assert.Equal("xid8", column.CustomType);
+        Assert.False(column.IsNullable);
+        Assert.Equal("pg_current_xact_id()", Assert.IsType<RawSql>(column.DefaultValue).Value);
+        var index = Assert.Single(context.Expressions.OfType<CreateIndexExpression>()).Index;
+        Assert.Equal("sales_order_relay_idx", index.Name);
+        Assert.Equal("journals", index.SchemaName);
+        Assert.Equal("sales_order", index.TableName);
+        Assert.Equal(["transaction_id", "position"], index.Columns.Select(indexColumn => indexColumn.Name));
     }
 
     /// <summary>
