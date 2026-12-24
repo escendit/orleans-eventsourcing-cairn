@@ -32,8 +32,8 @@ The benchmark aggregate, `bench.ledger` (`Ledger/`), is built for measuring:
 | `ActivationBenchmarks` | `ColdCall`: a call on a deactivated grain, which activates it: it reads, deserializes, and folds every event of its stream. `WarmCall`, the baseline: the same call on the active grain, timed over 1,000 calls in a row and reported per call. | `Events`: 10, 100, 1,000, 10,000 |
 | `UpcastingActivationBenchmarks` | `ColdCall` on a stream whose events are stored 0, 1, or 3 majors back, so every read upcasts them. | `Steps`: 0, 1, 3; `Events`: 1,000 |
 | `UpcastingBenchmarks` | Reading one stored event into its current shape with the aggregate's event registry, as an activation does for each event, with no database. Results are per event. | 0 (baseline), 1, and 3 steps |
-| `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. | `BatchSize`: 1, 10, 100; `RelaySchema`: `False` (the table without the relay's `transaction_id` column and `_relay_idx` index, as in version 1), `True` |
-| `GrainAppendBenchmarks` | One `Post(BatchSize)` command on an active grain: the Orleans call, the ids and times, serialization, the append, and confirmation. | `BatchSize`: 1, 10, 100; `RelaySchema`: `False`, `True` |
+| `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. `AppendAsync` appends to the table as migrated; `AppendWithoutRelaySchemaAsync`, the baseline, to the table without the relay's `transaction_id` column and `_relay_idx` index, as in version 1, so the ratio is the relay's budget. | `BatchSize`: 1, 10, 100 |
+| `GrainAppendBenchmarks` | One `Post(BatchSize)` command on an active grain: the Orleans call, the ids and times, serialization, the append, and confirmation. `PostAsync` with the relay's schema; `PostWithoutRelaySchemaAsync`, the baseline, without. | `BatchSize`: 1, 10, 100 |
 | `SnapshotActivationBenchmarks` | `ColdCall`, as in `ActivationBenchmarks`, with the aggregate taking snapshots (`every` at its default, 1,000) or not. | `Events`: 1,000, 10,000; `Start`: `Journal` (no snapshots: every event), `Snapshot` (a snapshot at the last version: no event after it), `Behind` (a snapshot 999 events back, the most `every` leaves) |
 | `SnapshotAppendBenchmarks` | `Post(1)` on an active grain, as in `GrainAppendBenchmarks`, without snapshots, and with a snapshot written after every command (`every: 1`), which the command awaits. | `Snapshots`: `False`, `True` |
 | `SnapshotStoreBenchmarks` | `ReadAsync`: one `IJournalSnapshotStore.ReadSnapshotAsync` of a usable snapshot, as the silo's role, without deserializing it. `WriteAsync`: one `WriteSnapshotAsync` that replaces the stored row. | `StateBytes`: 25 (the ledger's state), 65,536, 1,048,576 |
@@ -54,7 +54,7 @@ Some details matter when you read the results:
   read, and without snapshots, none is taken.
 - `SnapshotStoreBenchmarks`' large states are order lines with values of their own, so PostgreSQL compresses them
   (TOAST) about as it would a real state. Each write alternates the state hash, so the upsert always replaces the row.
-- With `RelaySchema` `False`, the setup drops the `transaction_id` column after migrating, which drops its index with
+- Without the relay's schema, the setup drops the `transaction_id` column after migrating, which drops its index with
   it: the append path of version 1, the baseline of the relay's budget in ADR 0007. The silo never reads or writes
   the column, so nothing else changes.
 - `RelayThroughputBenchmarks` runs 1 warm-up and 10 iterations, one whole journal each. The iteration setup deletes the
@@ -246,8 +246,9 @@ ran in 12 minutes.
 
 ### The append path with and without the relay's schema
 
-`RelaySchema` `False` is version 1's table, measured in the same run; `True` has the relay's `transaction_id` column
-and `_relay_idx` index. The budget is ADR 0007's.
+"v1" is version 1's table, measured in the same run; "relay's schema" has the relay's `transaction_id` column and
+`_relay_idx` index. The budget is ADR 0007's. This run had them as a `RelaySchema` parameter, `False` and `True`,
+before they became the two methods of each class, with the same setup and the same measured code.
 
 | Events per write | Store: v1 | Store: relay's schema | Change | Budget | Grain: v1 | Grain: relay's schema | Change |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

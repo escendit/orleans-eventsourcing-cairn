@@ -12,6 +12,12 @@ using Escendit.Orleans.EventSourcing.Cairn.Journal;
 /// Append throughput of the journal store alone: one write of <see cref="BatchSize"/> events to the end of a stream,
 /// as the silo's role. Each result is per write; divide by the batch size for the cost per event.
 /// </summary>
+/// <remarks>
+/// <see cref="AppendWithoutRelaySchemaAsync"/>, the baseline, appends to a table without the relay's
+/// <c>transaction_id</c> column and <c>_relay_idx</c> index: the append path of version 1, the baseline of the relay's
+/// budget (ADR 0007). <see cref="AppendAsync"/> appends to the table as migrated, with them, so the ratio is the
+/// budget's.
+/// </remarks>
 [MemoryDiagnoser]
 public class StoreAppendBenchmarks
 {
@@ -28,48 +34,35 @@ public class StoreAppendBenchmarks
     [Params(1, 10, 100)]
     public int BatchSize { get; set; }
 
-    /// <summary>
-    /// Gets or sets a value indicating whether the journal table has the relay's schema: its <c>transaction_id</c>
-    /// column and <c>_relay_idx</c> index, as from version 2. Without, it's the append path of version 1, the
-    /// baseline of the relay's budget (ADR 0007).
-    /// </summary>
-    /// <value><see langword="true"/> with the relay's schema.</value>
-    [Params(false, true)]
-    public bool RelaySchema { get; set; }
-
     private IJournalStore Store => _store ?? throw new InvalidOperationException("Not set up.");
 
     /// <summary>
-    /// Starts PostgreSQL, and builds a journal store as the silo's role.
+    /// Starts PostgreSQL, and builds a journal store as the silo's role, on the table as migrated.
     /// </summary>
     /// <returns>A task that completes when the journal is ready.</returns>
-    [GlobalSetup]
-    public async Task SetUpAsync()
-    {
-        _journal = await BenchmarkJournal.StartAsync(CancellationToken.None);
-        if (!RelaySchema)
-        {
-            await _journal.DropRelaySchemaAsync(CancellationToken.None);
-        }
-
-        _store = _journal.CreateSiloStore();
-    }
+    [GlobalSetup(Target = nameof(AppendAsync))]
+    public Task SetUpAsync() => SetUpAsync(relaySchema: true);
 
     /// <summary>
-    /// Appends one batch of new events at the end of the stream.
+    /// Starts PostgreSQL, and builds a journal store as the silo's role, on the table without the relay's schema.
+    /// </summary>
+    /// <returns>A task that completes when the journal is ready.</returns>
+    [GlobalSetup(Target = nameof(AppendWithoutRelaySchemaAsync))]
+    public Task SetUpWithoutRelaySchemaAsync() => SetUpAsync(relaySchema: false);
+
+    /// <summary>
+    /// Appends one batch of new events at the end of the stream, without the relay's schema, as version 1 did.
+    /// </summary>
+    /// <returns>A task that completes when the batch is stored.</returns>
+    [Benchmark(Baseline = true)]
+    public Task AppendWithoutRelaySchemaAsync() => AppendBatchAsync();
+
+    /// <summary>
+    /// Appends one batch of new events at the end of the stream, with the relay's schema.
     /// </summary>
     /// <returns>A task that completes when the batch is stored.</returns>
     [Benchmark]
-    public async Task AppendAsync()
-    {
-        var events = JournalSeeder.CreateEvents(LedgerRegistration.PostedType, BatchSize);
-        if (!await Store.AppendAsync(JournalSeeder.Stream(AggregateId), _version, events, CancellationToken.None))
-        {
-            throw new InvalidOperationException($"The append at version {_version} conflicted.");
-        }
-
-        _version += BatchSize;
-    }
+    public Task AppendAsync() => AppendBatchAsync();
 
     /// <summary>
     /// Stops PostgreSQL.
@@ -82,5 +75,27 @@ public class StoreAppendBenchmarks
         {
             await _journal.DisposeAsync();
         }
+    }
+
+    private async Task SetUpAsync(bool relaySchema)
+    {
+        _journal = await BenchmarkJournal.StartAsync(CancellationToken.None);
+        if (!relaySchema)
+        {
+            await _journal.DropRelaySchemaAsync(CancellationToken.None);
+        }
+
+        _store = _journal.CreateSiloStore();
+    }
+
+    private async Task AppendBatchAsync()
+    {
+        var events = JournalSeeder.CreateEvents(LedgerRegistration.PostedType, BatchSize);
+        if (!await Store.AppendAsync(JournalSeeder.Stream(AggregateId), _version, events, CancellationToken.None))
+        {
+            throw new InvalidOperationException($"The append at version {_version} conflicted.");
+        }
+
+        _version += BatchSize;
     }
 }
