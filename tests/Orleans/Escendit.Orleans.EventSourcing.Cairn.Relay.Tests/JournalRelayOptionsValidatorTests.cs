@@ -22,7 +22,8 @@ public class JournalRelayOptionsValidatorTests
 
     /// <summary>
     /// The defaults are valid: retries after 1 second up to 1 minute, a claim cycle every 10 seconds, startup checks
-    /// again after 30 seconds, and any ordering.
+    /// again after 30 seconds, any ordering, and a lag
+    /// threshold of 5 minutes.
     /// </summary>
     [Fact]
     public void GivenDefaultOptionsWhenValidatingThenSucceeds()
@@ -37,6 +38,30 @@ public class JournalRelayOptionsValidatorTests
         Assert.Equal(TimeSpan.FromSeconds(10), options.ClaimInterval);
         Assert.Equal(TimeSpan.FromSeconds(30), options.ValidationRetryInterval);
         Assert.Null(options.RequiredOrdering);
+        Assert.Equal(TimeSpan.FromMinutes(5), options.LagThreshold);
+    }
+
+    /// <summary>
+    /// A lag threshold of zero or less is rejected, naming the option; none turns the lag check off.
+    /// </summary>
+    /// <param name="seconds">The threshold in seconds, or <see langword="null"/> for none.</param>
+    /// <param name="expected">Whether it's accepted.</param>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    public void GivenLagThresholdWhenValidatingThenAcceptsOnlyMoreThanZero(int? seconds, bool expected)
+    {
+        var options = new JournalRelayOptions { LagThreshold = seconds is { } value ? TimeSpan.FromSeconds(value) : null };
+
+        var result = new JournalRelayOptionsValidator().Validate(name: null, options);
+
+        Assert.Equal(expected, result.Succeeded);
+        if (!expected)
+        {
+            Assert.Contains(nameof(JournalRelayOptions.LagThreshold), result.FailureMessage, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

@@ -30,6 +30,8 @@ public class JournalRelayServiceTests
 
     private readonly RelayLog _log = new();
 
+    private readonly JournalRelayState _state = new();
+
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2027, 1, 15, 9, 30, 0, TimeSpan.Zero));
 
     /// <summary>
@@ -228,6 +230,88 @@ public class JournalRelayServiceTests
     }
 
     /// <summary>
+    /// The relay's state, which its health check reports, is pending until the startup checks have run, failed with
+    /// their findings while they find an error, and passed with the warnings once they pass.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenErrorFindingWhenStartingThenTheStateReportsItUntilTheChecksPass()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var claim = new PushedRelayClaim("one", _log);
+        var strategy = new FakeRelayStrategy(_log)
+            .ThenFind(new RelayValidationFinding("sales.order", RelayFindingSeverity.Error, "No SELECT on journals.sales_order."))
+            .ThenFind(new RelayValidationFinding("sales.order", RelayFindingSeverity.Warning, "No index sales_order_relay_idx."))
+            .ThenClaim(claim);
+        using var service = CreateService(strategy, new RecordingPublisher(_log));
+        Assert.Equal(JournalRelayValidationStatus.Pending, _state.ValidationStatus);
+        await service.StartAsync(cancellationToken);
+
+        await WaitForTimerAsync(ValidationRetryInterval, cancellationToken);
+        Assert.Equal(JournalRelayValidationStatus.Failed, _state.ValidationStatus);
+        Assert.Equal(["sales.order: No SELECT on journals.sales_order."], _state.ValidationMessages);
+        _time.Advance(ValidationRetryInterval);
+        await _log.WaitForAsync("claim:sales.order", cancellationToken);
+        await service.StopAsync(cancellationToken);
+
+        Assert.Equal(JournalRelayValidationStatus.Passed, _state.ValidationStatus);
+        Assert.Equal(["sales.order: No index sales_order_relay_idx."], _state.ValidationMessages);
+    }
+
+    /// <summary>
+    /// Startup checks that can't run, such as with the database down, leave the state failed, naming the
+    /// exception's type only.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenChecksThatThrowWhenStartingThenTheStateIsFailedNamingTheExceptionType()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var strategy = new FakeRelayStrategy(_log).ThenThrowOnValidate(new TimeoutException("db-01 timed out"));
+        using var service = CreateService(strategy, new RecordingPublisher(_log));
+        await service.StartAsync(cancellationToken);
+
+        await WaitForTimerAsync(ValidationRetryInterval, cancellationToken);
+        await service.StopAsync(cancellationToken);
+
+        Assert.Equal(JournalRelayValidationStatus.Failed, _state.ValidationStatus);
+        var message = Assert.Single(_state.ValidationMessages);
+        Assert.Contains(typeof(TimeoutException).FullName!, message, StringComparison.Ordinal);
+        Assert.DoesNotContain("db-01", message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A batch whose publish keeps failing stays in the state as unacknowledged, since when its oldest event was
+    /// recorded; an acknowledged batch, and a released partition, don't.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBatchNotYetPublishedWhenRelayingThenTheStateHoldsItUntilAcknowledged()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var invoices = new PushedRelayClaim("invoices", _log);
+        await using var orders = new PushedRelayClaim("orders", _log);
+        var strategy = new FakeRelayStrategy(_log)
+        {
+            Partitions = [new RelayPartition("sales.invoice"), FakeRelayStrategy.Partition],
+        };
+        strategy.ThenClaim(invoices).ThenClaim(orders);
+        using var service = CreateService(strategy, new PoisonedPublisher(_log, "sales.invoice"));
+
+        await service.StartAsync(cancellationToken);
+        invoices.Push(TestEvents.Create(1, "sales.invoice"));
+        orders.Push(TestEvents.Create(2));
+        await _log.WaitForAsync("publish:sales.invoice:1:failed", cancellationToken);
+        await _log.WaitForAsync("ack:orders:2", cancellationToken);
+        var unacknowledged = _state.Unacknowledged;
+        await service.StopAsync(cancellationToken);
+
+        Assert.Equal(["sales.invoice"], unacknowledged.Keys);
+        Assert.Equal(TestEvents.Create(1).RecordedAt, unacknowledged["sales.invoice"]);
+        Assert.Empty(_state.Unacknowledged);
+    }
+
+    /// <summary>
     /// A strategy that guarantees less than the ordering the relay requires stops the relay when it starts, before it
     /// checks or claims anything.
     /// </summary>
@@ -339,6 +423,7 @@ public class JournalRelayServiceTests
                 PublishRetryMaxDelay = MaxRetryDelay,
                 ValidationRetryInterval = ValidationRetryInterval,
             },
+            _state,
             _time,
             NullLogger<JournalRelayService>.Instance);
 

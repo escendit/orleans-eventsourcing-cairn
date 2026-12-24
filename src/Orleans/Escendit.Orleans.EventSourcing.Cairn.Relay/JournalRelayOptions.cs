@@ -44,4 +44,13 @@ public sealed class JournalRelayOptions
     /// </summary>
     /// <value>More than zero. The default is 30 seconds.</value>
     public TimeSpan ValidationRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets or sets how far behind the relay may be before its health check reports it as degraded: the time since the
+    /// oldest event it read and hasn't acknowledged, in a partition it holds, was recorded.
+    /// </summary>
+    /// <value>
+    /// More than zero, or <see langword="null"/> not to report the lag. The default is 5 minutes.
+    /// </value>
+    public TimeSpan? LagThreshold { get; set; } = TimeSpan.FromMinutes(5);
 }

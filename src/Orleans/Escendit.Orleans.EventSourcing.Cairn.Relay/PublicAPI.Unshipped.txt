@@ -14,6 +14,8 @@ Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ClaimInterval.get -> System.TimeSpan
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ClaimInterval.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.JournalRelayOptions() -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.LagThreshold.get -> System.TimeSpan?
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.LagThreshold.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryInitialDelay.get -> System.TimeSpan
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryInitialDelay.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryMaxDelay.get -> System.TimeSpan

@@ -6,6 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Tests;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -206,5 +207,34 @@ public class JournalRelayServiceCollectionExtensionsTests
         var exception = Assert.Throws<OptionsValidationException>(() => provider.GetServices<IHostedService>().ToList());
 
         Assert.Contains(nameof(JournalRelayOptions.ClaimInterval), exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Each relay registers a health check of its own, <c>cairn-relay:&lt;name&gt;</c>, with the startup and readiness
+    /// tags (ADR 0008).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTwoRelaysWhenAddingThemThenEachHasAHealthCheckOfItsOwn()
+    {
+        await using var provider = new ServiceCollection()
+            .AddCairnRelay("orders-to-streams", relay => relay
+                .WithPublisher(_ => new RecordingPublisher(_log))
+                .UseStrategy(_ => new FakeRelayStrategy(_log)))
+            .AddCairnRelay("orders-to-archive", relay => relay
+                .WithPublisher(_ => new RecordingPublisher(_log))
+                .UseStrategy(_ => new FakeRelayStrategy(_log)))
+            .BuildServiceProvider();
+
+        var registrations = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
+        Assert.Equal(
+            ["cairn-relay:orders-to-archive", "cairn-relay:orders-to-streams"],
+            registrations.Select(registration => registration.Name).Order(StringComparer.Ordinal));
+        Assert.All(registrations, registration => Assert.Equal(["ready", "startup"], registration.Tags.Order(StringComparer.Ordinal)));
+
+        // Before the relay has started, its checks haven't run.
+        var check = registrations.Single(registration => registration.Name == "cairn-relay:orders-to-streams").Factory(provider);
+        var result = await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken);
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
     }
 }
