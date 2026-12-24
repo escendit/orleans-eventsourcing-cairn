@@ -16,10 +16,12 @@ using NpgsqlTypes;
 /// <param name="dataSource">The relay's data source, never the silo's.</param>
 /// <param name="options">The relay's options, validated.</param>
 /// <param name="timeProvider">The clock every wait goes through.</param>
+/// <param name="telemetry">The horizon's measures.</param>
 internal sealed class TransactionHorizonStrategy(
     NpgsqlDataSource dataSource,
     TransactionHorizonOptions options,
-    TimeProvider timeProvider) : IJournalRelayStrategy
+    TimeProvider timeProvider,
+    TransactionHorizonTelemetry telemetry) : IJournalRelayStrategy
 {
     /// <inheritdoc />
     public RelayOrdering Ordering => RelayOrdering.PerPartition;
@@ -70,7 +72,8 @@ internal sealed class TransactionHorizonStrategy(
                     statements,
                     checkpoint,
                     options,
-                    timeProvider);
+                    timeProvider,
+                    telemetry);
             }
         }
         catch

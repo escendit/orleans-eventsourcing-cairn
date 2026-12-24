@@ -209,6 +209,20 @@ public sealed class RelayJournal : IRelayContractJournal
     public IJournalRelayStrategy CreateStrategy(
         string relay,
         NpgsqlDataSource dataSource,
+        Action<TransactionHorizonOptions>? configure) =>
+        CreateRelayServices(relay, dataSource, configure).GetRequiredKeyedService<IJournalRelayStrategy>(relay);
+
+    /// <summary>
+    /// Creates the services of one relay instance, as <see cref="CreateStrategy(string, NpgsqlDataSource, Action{TransactionHorizonOptions}?)"/>
+    /// does, for a test that needs more of them than the strategy, such as its meters.
+    /// </summary>
+    /// <param name="relay">The relay's name.</param>
+    /// <param name="dataSource">The relay's data source.</param>
+    /// <param name="configure">Configures the transaction horizon, or <see langword="null"/> for this journal's.</param>
+    /// <returns>The services. They live as long as the journal.</returns>
+    public IServiceProvider CreateRelayServices(
+        string relay,
+        NpgsqlDataSource dataSource,
         Action<TransactionHorizonOptions>? configure)
     {
         var provider = new ServiceCollection()
@@ -226,7 +240,7 @@ public sealed class RelayJournal : IRelayContractJournal
                 })))
             .BuildServiceProvider();
         _providers.Add(provider);
-        return provider.GetRequiredKeyedService<IJournalRelayStrategy>(relay);
+        return provider;
     }
 
     /// <summary>

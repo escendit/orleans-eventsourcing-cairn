@@ -146,6 +146,20 @@ internal sealed class TransactionHorizonStatements
         FROM {RelaySchema.Name}.{RelaySchema.Checkpoints} WHERE false
         """;
 
+    /// <summary>
+    /// Reads how old, in seconds, the oldest transaction that holds an id is, in the whole server, and so the oldest
+    /// that can hold the horizon back: a running one in <c>pg_stat_activity</c>, or a prepared one. Only the sessions
+    /// the role may see count: its own, or every one with <c>pg_read_all_stats</c>. <see langword="null"/> when none
+    /// is seen. It reads, and takes no id itself.
+    /// </summary>
+    public const string TransactionAge =
+        """
+        SELECT extract(epoch FROM now() - least(
+            (SELECT min(xact_start) FROM pg_catalog.pg_stat_activity
+             WHERE backend_xid IS NOT NULL AND pid <> pg_backend_pid()),
+            (SELECT min(prepared) FROM pg_catalog.pg_prepared_xacts)))::float8
+        """;
+
     // The columns of a read, in ordinal order.
     private static readonly string[] ReadColumns =
     [
@@ -187,6 +201,11 @@ internal sealed class TransactionHorizonStatements
             + $"AND {RelaySchema.TransactionIdColumn} < pg_snapshot_xmin(pg_current_snapshot()) "
             + $"ORDER BY {RelaySchema.TransactionIdColumn}, position LIMIT $3";
         Probe = $"SELECT {string.Join(", ", ReadColumns)} FROM {table} WHERE false";
+
+        // Committed, so visible, and at or above the horizon, so not read yet: held back by an older transaction.
+        HeldEventAge =
+            $"SELECT coalesce(extract(epoch FROM now() - min(recorded_at)), 0)::float8 FROM {table} "
+            + $"WHERE {RelaySchema.TransactionIdColumn} >= pg_snapshot_xmin(pg_current_snapshot())";
         TableName = tableName;
         IndexName = JournalTableName.RelayIndex(tableName);
     }
@@ -197,6 +216,13 @@ internal sealed class TransactionHorizonStatements
     /// </summary>
     /// <value>The statement.</value>
     public string Read { get; }
+
+    /// <summary>
+    /// Gets the read of how long, in seconds, the oldest committed event that the horizon holds back has waited since
+    /// it was recorded; 0 when none is held back.
+    /// </summary>
+    /// <value>The statement.</value>
+    public string HeldEventAge { get; }
 
     /// <summary>
     /// Gets a statement that selects every column a read uses, and no row, so a missing column or right fails.

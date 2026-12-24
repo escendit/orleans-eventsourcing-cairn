@@ -23,6 +23,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
     private readonly TransactionHorizonStatements _statements;
     private readonly TransactionHorizonOptions _options;
     private readonly TimeProvider _timeProvider;
+    private readonly TransactionHorizonTelemetry _telemetry;
     private readonly CancellationTokenSource _lost = new();
     private readonly CancellationTokenSource _disposing = new();
 
@@ -30,6 +31,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Task _lockCheck;
     private TransactionHorizonPosition _read;
+    private long? _measuredAt;
     private int _disposed;
 
     /// <summary>
@@ -43,6 +45,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
     /// <param name="checkpoint">The last acknowledged position, or <see cref="TransactionHorizonPosition.Start"/>.</param>
     /// <param name="options">The relay's options.</param>
     /// <param name="timeProvider">The clock every wait goes through.</param>
+    /// <param name="telemetry">The horizon's measures, which the claim sets for its partition.</param>
     [SuppressMessage(
         "Major Code Smell",
         "S107:Methods should not have too many parameters",
@@ -55,7 +58,8 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         TransactionHorizonStatements statements,
         TransactionHorizonPosition checkpoint,
         TransactionHorizonOptions options,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        TransactionHorizonTelemetry telemetry)
     {
         _connection = connection;
         _relay = relay;
@@ -65,6 +69,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         _read = checkpoint;
         _options = options;
         _timeProvider = timeProvider;
+        _telemetry = telemetry;
         _lockCheck = CheckLockAsync(_disposing.Token);
     }
 
@@ -78,6 +83,11 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         while (!cancellationToken.IsCancellationRequested)
         {
             var events = await UseConnectionAsync(ReadBatchAsync, cancellationToken);
+            if (events.Count < _options.BatchSize)
+            {
+                await MeasureAsync(cancellationToken);
+            }
+
             if (events.Count == 0)
             {
                 await Task.Delay(delay, _timeProvider, cancellationToken);
@@ -146,6 +156,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
             // The connection is gone, and the lock with it.
         }
 
+        _telemetry.Released(_relay, _aggregateType);
         await _connection.DisposeAsync();
         _gate.Dispose();
         _lost.Dispose();
@@ -178,6 +189,43 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         }
 
         return await reader.GetFieldValueAsync<byte[]>(ordinal, cancellationToken);
+    }
+
+    // Measures what holds the horizon back, once the claim has caught up with it, at most once per longest poll: the
+    // held event's age, and the oldest transaction's the role can see. A statement that fails without breaking the
+    // connection only leaves the measures as they were.
+    private async Task MeasureAsync(CancellationToken cancellationToken)
+    {
+        if (_measuredAt is { } measuredAt && _timeProvider.GetElapsedTime(measuredAt) < _options.PollMaxDelay)
+        {
+            return;
+        }
+
+        _measuredAt = _timeProvider.GetTimestamp();
+        try
+        {
+            var (heldEventAge, transactionAge) = await UseConnectionAsync(
+                async token =>
+                {
+                    // One round trip, the two statements apart, so each reads its own snapshot and takes no id.
+                    await using var batch = new NpgsqlBatch(_connection);
+                    batch.BatchCommands.Add(new NpgsqlBatchCommand(_statements.HeldEventAge));
+                    batch.BatchCommands.Add(new NpgsqlBatchCommand(TransactionHorizonStatements.TransactionAge));
+                    await using var reader = await batch.ExecuteReaderAsync(token);
+                    await reader.ReadAsync(token);
+                    var heldAge = await reader.IsDBNullAsync(0, token) ? 0 : reader.GetDouble(0);
+                    await reader.NextResultAsync(token);
+                    await reader.ReadAsync(token);
+                    double? oldest = await reader.IsDBNullAsync(0, token) ? null : reader.GetDouble(0);
+                    return (heldAge, oldest);
+                },
+                cancellationToken);
+            _telemetry.Measured(_relay, _aggregateType, Math.Max(0, heldEventAge), transactionAge is { } age ? Math.Max(0, age) : null);
+        }
+        catch (PostgresException) when (_connection.State == System.Data.ConnectionState.Open)
+        {
+            // Such as no right on a view: the measures stay as they were, and the relay goes on.
+        }
     }
 
     // Runs one statement on the connection, alone. A failure that leaves the connection broken loses the claim.
