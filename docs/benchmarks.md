@@ -264,6 +264,24 @@ before they became the two methods of each class, with the same setup and the sa
 - The grain adds 3 to 4 %, within its spread (StdDev 2 to 8 %). BenchmarkDotNet found the store's distributions
   bimodal in one case (mValue 3.24), and the grain's possibly multimodal in two (2.83 and 3.04).
 
+A second run of the store, the same day on the same machine, with the two methods and BenchmarkDotNet's ratio,
+`--filter '*StoreAppendBenchmarks*'`, in 6 minutes:
+
+| Events per write | Store: v1 | Store: relay's schema | Change | Ratio | StdDev of each |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 720.5 µs | 720.6 µs | +0.0 % | 1.00 | 2 to 4 % |
+| 10 | 2,028.1 µs | 2,038.9 µs | +0.5 % | 1.01 | 6 to 7 % |
+| 100 | 14,393.2 µs | 14,864.1 µs | +3.3 % | 1.04 | 8 to 10 % |
+
+- **Every case is within 10 % of version 1 measured in the same run**, and within the ADR's figures. At 100 events
+  the medians are 14,359 µs and 14,706 µs (+2.4 %).
+- The first run's 11.9 % at 100 events doesn't repeat. Each method starts its own PostgreSQL container, and at 100
+  events the spread of one method, 8 to 10 %, is about the budget itself, so one run can't tell 4 % from 12 %.
+  BenchmarkDotNet again found two of the distributions bimodal (mValue 3.48 and 3.58).
+- So the first run's "about 15 µs per event" is noise, not the index. A check with `pgbench` against one PostgreSQL,
+  outside the suite, agrees: transactions of 100 guarded inserts, alternated six times for 20 seconds each, at
+  1.1 million rows, took 15.89 ms on average without the column and its index, and 15.95 ms with them (+0.4 %).
+
 ### Relay throughput
 
 10,000 events in 100 streams, from the first checkpoint to the last, as the relay's role:
