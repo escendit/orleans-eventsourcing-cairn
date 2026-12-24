@@ -15,7 +15,7 @@ using Xunit;
 /// batch, acknowledges it only after, retries a failed publish with capped backoff, and claims again a partition it
 /// lost or couldn't claim.
 /// </summary>
-public class JournalRelayServiceTests
+public sealed class JournalRelayServiceTests : IDisposable
 {
     // Each wait has a length of its own, so a test can tell which timer the relay armed.
     private static readonly TimeSpan ClaimInterval = TimeSpan.FromHours(1);
@@ -33,6 +33,16 @@ public class JournalRelayServiceTests
     private readonly JournalRelayState _state = new();
 
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2027, 1, 15, 9, 30, 0, TimeSpan.Zero));
+
+    private readonly RelayTelemetryCapture _telemetry;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="JournalRelayServiceTests"/> class.
+    /// </summary>
+    public JournalRelayServiceTests() => _telemetry = new RelayTelemetryCapture(_time);
+
+    /// <inheritdoc />
+    public void Dispose() => _telemetry.Dispose();
 
     /// <summary>
     /// A polled claim's batches are each published, then acknowledged, in order.
@@ -230,6 +240,91 @@ public class JournalRelayServiceTests
     }
 
     /// <summary>
+    /// A published batch is one span and one publish of its aggregate type, with its size, its events, and each
+    /// event's lag from its <c>recorded_at</c> to the publish, tagged with the relay's name and the aggregate type only.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenPublishedBatchWhenRelayingThenTracesAndMeasuresIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var claim = new PushedRelayClaim("one", _log);
+        using var service = CreateService(new FakeRelayStrategy(_log).ThenClaim(claim), new RecordingPublisher(_log));
+        await service.StartAsync(cancellationToken);
+        await _log.WaitForAsync("claim:sales.order", cancellationToken);
+
+        // TestEvents records each event at 09:30:01; the publish is at 09:30:10.
+        _time.Advance(TimeSpan.FromSeconds(10));
+        claim.Push(TestEvents.Create(1), TestEvents.Create(2));
+        await _log.WaitForAsync("ack:one:2", cancellationToken);
+        await service.StopAsync(cancellationToken);
+
+        Dictionary<string, object?> expected = new()
+        {
+            ["cairn.relay.name"] = "orders-to-streams",
+            ["cairn.aggregate.type"] = "sales.order",
+        };
+        var publish = Assert.Single(_telemetry.Measurements("cairn.relay.publishes"));
+        Assert.Equal(1, publish.Value);
+        Assert.Equal(new Dictionary<string, object?>(expected) { ["cairn.relay.publish.outcome"] = "published" }, publish.Tags);
+        Assert.Equal(new Dictionary<string, object?>(expected) { ["cairn.relay.publish.outcome"] = "published" }, Assert.Single(_telemetry.Measurements("cairn.relay.publish.duration")).Tags);
+        var batch = Assert.Single(_telemetry.Measurements("cairn.relay.batch.events"));
+        Assert.Equal(2, batch.Value);
+        Assert.Equal(expected, batch.Tags);
+        Assert.Equal(2, Assert.Single(_telemetry.Measurements("cairn.relay.events")).Value);
+        Assert.Equal([9.0, 9.0], _telemetry.Measurements("cairn.relay.lag").Select(lag => lag.Value));
+        Assert.All(_telemetry.Measurements("cairn.relay.lag"), lag => Assert.Equal(expected, lag.Tags));
+        Assert.Empty(_telemetry.Measurements("cairn.relay.retries"));
+
+        var span = Assert.Single(_telemetry.Activities, activity => activity.OperationName == "cairn.relay.publish");
+        Assert.Equal(System.Diagnostics.ActivityKind.Producer, span.Kind);
+        Assert.Equal("orders-to-streams", span.GetTagItem("cairn.relay.name"));
+        Assert.Equal("sales.order", span.GetTagItem("cairn.aggregate.type"));
+        Assert.Equal(2, span.GetTagItem("cairn.event.count"));
+        Assert.Equal("published", span.GetTagItem("cairn.relay.publish.outcome"));
+        Assert.Equal(System.Diagnostics.ActivityStatusCode.Unset, span.Status);
+    }
+
+    /// <summary>
+    /// Each failed attempt is a failed publish and an error span, named by the exception's type, never its message;
+    /// each try after one is a retry.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenFailingPublisherWhenRelayingThenCountsEachFailureAndRetry()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var claim = new PushedRelayClaim("one", _log);
+        using var service = CreateService(new FakeRelayStrategy(_log).ThenClaim(claim), new RecordingPublisher(_log, failures: 2));
+
+        await service.StartAsync(cancellationToken);
+        claim.Push(TestEvents.Create(1));
+        foreach (var delay in new[] { RetryDelay, RetryDelay * 2 })
+        {
+            await WaitForTimerAsync(delay, cancellationToken);
+            _time.Advance(delay);
+        }
+
+        await _log.WaitForAsync("ack:one:1", cancellationToken);
+        await service.StopAsync(cancellationToken);
+
+        Assert.Equal(
+            ["failed", "failed", "published"],
+            _telemetry.Measurements("cairn.relay.publishes").Select(publish => publish.Tags["cairn.relay.publish.outcome"]));
+        Assert.All(
+            _telemetry.Measurements("cairn.relay.publishes").Take(2),
+            publish => Assert.Equal(typeof(InvalidOperationException).FullName, publish.Tags["error.type"]));
+        Assert.Equal([1.0, 1.0], _telemetry.Measurements("cairn.relay.retries").Select(retry => retry.Value));
+        var failed = _telemetry.Activities.Where(activity => activity.Status == System.Diagnostics.ActivityStatusCode.Error).ToList();
+        Assert.Equal(2, failed.Count);
+        Assert.All(failed, activity =>
+        {
+            Assert.Equal(typeof(InvalidOperationException).FullName, activity.StatusDescription);
+            Assert.Equal(typeof(InvalidOperationException).FullName, activity.GetTagItem("error.type"));
+        });
+    }
+
+    /// <summary>
     /// The relay's state, which its health check reports, is pending until the startup checks have run, failed with
     /// their findings while they find an error, and passed with the warnings once they pass.
     /// </summary>
@@ -424,6 +519,7 @@ public class JournalRelayServiceTests
                 ValidationRetryInterval = ValidationRetryInterval,
             },
             _state,
+            _telemetry.Telemetry,
             _time,
             NullLogger<JournalRelayService>.Instance);
 

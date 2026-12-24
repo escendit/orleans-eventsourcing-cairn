@@ -3,6 +3,8 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay;
 
+using System.Diagnostics.Metrics;
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,6 +83,10 @@ public static class JournalRelayServiceCollectionExtensions
 
         services.AddSingleton(new JournalRelayName(name));
         services.AddKeyedSingleton(name, new JournalRelayState());
+        services.AddMetrics();
+        services.TryAddSingleton(provider => new JournalRelayTelemetry(
+            provider.GetRequiredService<IMeterFactory>(),
+            provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddOptions<JournalRelayOptions>(name);
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<JournalRelayOptions>, JournalRelayOptionsValidator>());
@@ -113,6 +119,7 @@ public static class JournalRelayServiceCollectionExtensions
             provider.GetRequiredKeyedService<IJournalEventPublisher>(name),
             provider.GetRequiredService<IOptionsMonitor<JournalRelayOptions>>().Get(name),
             provider.GetRequiredKeyedService<JournalRelayState>(name),
+            provider.GetRequiredService<JournalRelayTelemetry>(),
             provider.GetService<TimeProvider>() ?? TimeProvider.System,
             logger);
     }

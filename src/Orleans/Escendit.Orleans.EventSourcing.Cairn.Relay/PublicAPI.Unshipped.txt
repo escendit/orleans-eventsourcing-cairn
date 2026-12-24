@@ -156,3 +156,6 @@ Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Fail = 2 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Off = 0 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Warn = 1 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.CairnRelayTelemetry
+const Escendit.Orleans.EventSourcing.Cairn.Relay.CairnRelayTelemetry.ActivitySourceName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.Relay.CairnRelayTelemetry.MeterName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
