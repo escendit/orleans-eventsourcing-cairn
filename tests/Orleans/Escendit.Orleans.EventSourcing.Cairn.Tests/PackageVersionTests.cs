@@ -8,14 +8,15 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Versioning;
 using Xunit;
 
 /// <summary>
-/// Tests that every package is versioned after the Orleans version it's built against (see Directory.Build.props).
+/// Tests that each journal package is versioned after the Orleans version it's built against (see
+/// Directory.Build.props). The relay's packages are checked in their own unit test projects.
 /// </summary>
 public class PackageVersionTests
 {
     /// <summary>
-    /// Gets the assembly names of the packages.
+    /// Gets the assembly names of the journal packages.
     /// </summary>
-    /// <value>The assembly name of each package.</value>
+    /// <value>The assembly name of each journal package.</value>
     public static TheoryData<string> Packages { get; } = new()
     {
         "Escendit.Orleans.EventSourcing.Cairn",
