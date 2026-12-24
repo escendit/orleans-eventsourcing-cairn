@@ -17,12 +17,12 @@ public class PackageVersionTests
     /// Gets the assembly names of the journal packages.
     /// </summary>
     /// <value>The assembly name of each journal package.</value>
-    public static TheoryData<string> Packages { get; } = new()
-    {
+    public static TheoryData<string> Packages { get; } =
+    [
         "Escendit.Orleans.EventSourcing.Cairn",
         "Escendit.Orleans.EventSourcing.Cairn.PostgreSQL",
         "Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations",
-    };
+    ];
 
     /// <summary>
     /// The package version is the Orleans version, or a revision of it.
