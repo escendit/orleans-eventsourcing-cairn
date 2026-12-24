@@ -1110,6 +1110,21 @@
           "FluentMigrator.Runner.Core": "[8.0.1, )"
         }
       },
+      "escendit.orleans.eventsourcing.cairn.relay": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Diagnostics.HealthChecks": "[10.0.5, )",
+          "Microsoft.Extensions.Hosting.Abstractions": "[10.0.5, )",
+          "Microsoft.Orleans.Streaming": "[10.4.2, )"
+        }
+      },
+      "escendit.orleans.eventsourcing.cairn.relay.postgresql": {
+        "type": "Project",
+        "dependencies": {
+          "Escendit.Orleans.EventSourcing.Cairn.Relay": "[10.4.2, )",
+          "Npgsql": "[11.0.0, )"
+        }
+      },
       "escendit.orleans.eventsourcing.cairn.testing": {
         "type": "Project",
         "dependencies": {
