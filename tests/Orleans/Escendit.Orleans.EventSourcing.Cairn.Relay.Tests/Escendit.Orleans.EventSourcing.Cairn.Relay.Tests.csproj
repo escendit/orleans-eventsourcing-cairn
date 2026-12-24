@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The unit tests of Escendit.Orleans.EventSourcing.Cairn.Relay, with no I/O. They never reference the core Cairn
+    package: the relay never upcasts, and doesn't depend on it.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay/Escendit.Orleans.EventSourcing.Cairn.Relay.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The package version check, shared as source with the other unit test projects. -->
+    <Compile Include="../Shared/Versioning/PackageVersion.cs" Link="Versioning/PackageVersion.cs" />
+  </ItemGroup>
+</Project>
