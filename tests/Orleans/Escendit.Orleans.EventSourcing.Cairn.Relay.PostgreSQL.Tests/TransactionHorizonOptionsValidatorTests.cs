@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests;
 
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Xunit;
 
 /// <summary>
@@ -20,7 +21,8 @@ public class TransactionHorizonOptionsValidatorTests
 
     /// <summary>
     /// The defaults are valid: every catalogued type, 100 events a batch, polls from 100 milliseconds to 5 seconds,
-    /// and a lock check every 10 seconds.
+    /// a lock check every 10 seconds, and a
+    /// warning for rights beyond what the relay needs.
     /// </summary>
     [Fact]
     public void GivenDefaultOptionsWhenValidatingThenSucceeds()
@@ -35,6 +37,22 @@ public class TransactionHorizonOptionsValidatorTests
         Assert.Equal(TimeSpan.FromMilliseconds(100), options.PollMinDelay);
         Assert.Equal(TimeSpan.FromSeconds(5), options.PollMaxDelay);
         Assert.Equal(TimeSpan.FromSeconds(10), options.LockCheckInterval);
+        Assert.Equal(RelayPrivilegeCheck.Warn, options.PrivilegeCheck);
+    }
+
+    /// <summary>
+    /// A privilege check that isn't one of <see cref="RelayPrivilegeCheck"/>'s values is rejected, rather than read as
+    /// <see cref="RelayPrivilegeCheck.Off"/>.
+    /// </summary>
+    [Fact]
+    public void GivenUndefinedPrivilegeCheckWhenValidatingThenFailsNamingIt()
+    {
+        var options = new TransactionHorizonOptions { PrivilegeCheck = (RelayPrivilegeCheck)7 };
+
+        var result = new TransactionHorizonOptionsValidator().Validate(name: null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(nameof(TransactionHorizonOptions.PrivilegeCheck), result.FailureMessage, StringComparison.Ordinal);
     }
 
     /// <summary>

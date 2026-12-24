@@ -13,5 +13,7 @@ Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.
 Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PollMaxDelay.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PollMinDelay.get -> System.TimeSpan
 Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PollMinDelay.set -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PrivilegeCheck.get -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.PrivilegeCheck.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizonOptions.TransactionHorizonOptions() -> void
 static Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilderExtensions.UsePostgreSql(this Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder! relay, string! dataSourceKey, System.Action<Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.PostgreSqlRelayBuilder!>! configure) -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!

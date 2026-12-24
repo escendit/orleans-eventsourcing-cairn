@@ -49,4 +49,19 @@ public class TransactionHorizonStatementsTests
             TransactionHorizonStatements.SaveCheckpoint,
             StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The startup checks' probe selects every column a read uses from the aggregate type's table, and no row; the
+    /// index they check is the table's <c>_relay_idx</c>.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenBuildingTheProbeThenSelectsTheReadsColumnsAndNoRow()
+    {
+        var statements = TransactionHorizonStatements.For("sales.order");
+
+        var columns = statements.Read[..statements.Read.IndexOf(" FROM ", StringComparison.Ordinal)];
+        Assert.Equal($"{columns} FROM journals.\"sales_order\" WHERE false", statements.Probe);
+        Assert.Equal("sales_order", statements.TableName);
+        Assert.Equal("sales_order_relay_idx", statements.IndexName);
+    }
 }

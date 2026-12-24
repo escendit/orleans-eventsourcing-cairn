@@ -67,6 +67,85 @@ internal sealed class TransactionHorizonStatements
         WHERE (excluded.transaction_id, excluded.position) > (checkpoint.transaction_id, checkpoint.position)
         """;
 
+    /// <summary>
+    /// Reads the role the relay connects as, and whether it's a superuser.
+    /// </summary>
+    public const string Role =
+        "SELECT current_user::text, rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user";
+
+    /// <summary>
+    /// Reads whether the role has <c>USAGE</c> on the <c>journals</c> and the <c>relays</c> schemas. A schema that
+    /// doesn't exist reads as no usage.
+    /// </summary>
+    public const string SchemaUsage =
+        $"""
+        SELECT coalesce(bool_or(nspname = '{JournalSchema.Name}' AND has_schema_privilege(oid, 'USAGE')), false),
+               coalesce(bool_or(nspname = '{RelaySchema.Name}' AND has_schema_privilege(oid, 'USAGE')), false)
+        FROM pg_catalog.pg_namespace WHERE nspname IN ('{JournalSchema.Name}', '{RelaySchema.Name}')
+        """;
+
+    /// <summary>
+    /// Reads the role's rights on tables of a schema: <c>$1</c> the table names, <c>$2</c> the schema. One row per
+    /// table, in order: whether it exists, <c>SELECT</c>, <c>INSERT</c>, <c>UPDATE</c>, <c>DELETE</c>,
+    /// <c>TRUNCATE</c>, and whether the role owns it. The tables are looked up in <c>pg_class</c> by name, not with
+    /// <c>to_regclass</c>, which fails for a role without <c>USAGE</c> on the schema. The role owns a table when it's
+    /// a member of the owner at all: without inheriting its rights, it can still <c>SET ROLE</c> to it.
+    /// </summary>
+    public const string TableRights =
+        """
+        SELECT relation.oid IS NOT NULL,
+               coalesce(has_table_privilege(relation.oid, 'SELECT'), false),
+               coalesce(has_table_privilege(relation.oid, 'INSERT'), false),
+               coalesce(has_table_privilege(relation.oid, 'UPDATE'), false),
+               coalesce(has_table_privilege(relation.oid, 'DELETE'), false),
+               coalesce(has_table_privilege(relation.oid, 'TRUNCATE'), false),
+               coalesce(pg_has_role(relation.relowner, 'MEMBER'), false)
+        FROM unnest($1::text[]) WITH ORDINALITY AS expected(table_name, ordinal)
+        LEFT JOIN pg_catalog.pg_class AS relation
+            ON relation.relname = expected.table_name
+           AND relation.relnamespace =
+               (SELECT namespace.oid FROM pg_catalog.pg_namespace AS namespace WHERE namespace.nspname = $2)
+        ORDER BY expected.ordinal
+        """;
+
+    /// <summary>
+    /// Reads the state of the relay's index on journal tables: <c>$1</c> the table names, <c>$2</c> the index names.
+    /// One row per table, in order: <c>missing</c>, <c>invalid</c>, <c>other</c> (not on
+    /// <c>(transaction_id, position)</c>), or <c>valid</c>.
+    /// </summary>
+    public const string RelayIndexes =
+        $"""
+        SELECT CASE
+                   WHEN relay_index.indexrelid IS NULL THEN 'missing'
+                   WHEN NOT relay_index.indisvalid THEN 'invalid'
+                   WHEN (SELECT array_agg(attribute.attname::text ORDER BY key.ordinal)
+                         FROM unnest(relay_index.indkey::int2[]) WITH ORDINALITY AS key(attnum, ordinal)
+                         JOIN pg_catalog.pg_attribute AS attribute
+                             ON attribute.attrelid = relay_index.indrelid AND attribute.attnum = key.attnum)
+                        IS DISTINCT FROM ARRAY['{RelaySchema.TransactionIdColumn}', 'position'] THEN 'other'
+                   ELSE 'valid'
+               END
+        FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS expected(table_name, index_name, ordinal)
+        LEFT JOIN pg_catalog.pg_class AS relation
+            ON relation.relname = expected.index_name
+           AND relation.relkind = 'i'
+           AND relation.relnamespace =
+               (SELECT namespace.oid FROM pg_catalog.pg_namespace AS namespace
+                WHERE namespace.nspname = '{JournalSchema.Name}')
+        LEFT JOIN pg_catalog.pg_index AS relay_index ON relay_index.indexrelid = relation.oid
+        ORDER BY expected.ordinal
+        """;
+
+    /// <summary>
+    /// Selects every column the relay uses from <c>relays.checkpoints</c>, and no row, so a missing column or right
+    /// fails.
+    /// </summary>
+    public const string CheckpointsProbe =
+        $"""
+        SELECT relay, aggregate_type, transaction_id, position, updated_at
+        FROM {RelaySchema.Name}.{RelaySchema.Checkpoints} WHERE false
+        """;
+
     // The columns of a read, in ordinal order.
     private static readonly string[] ReadColumns =
     [
@@ -107,6 +186,9 @@ internal sealed class TransactionHorizonStatements
             + $"WHERE ({RelaySchema.TransactionIdColumn}, position) > ($1, $2) "
             + $"AND {RelaySchema.TransactionIdColumn} < pg_snapshot_xmin(pg_current_snapshot()) "
             + $"ORDER BY {RelaySchema.TransactionIdColumn}, position LIMIT $3";
+        Probe = $"SELECT {string.Join(", ", ReadColumns)} FROM {table} WHERE false";
+        TableName = tableName;
+        IndexName = JournalTableName.RelayIndex(tableName);
     }
 
     /// <summary>
@@ -115,6 +197,24 @@ internal sealed class TransactionHorizonStatements
     /// </summary>
     /// <value>The statement.</value>
     public string Read { get; }
+
+    /// <summary>
+    /// Gets a statement that selects every column a read uses, and no row, so a missing column or right fails.
+    /// </summary>
+    /// <value>The statement.</value>
+    public string Probe { get; }
+
+    /// <summary>
+    /// Gets the journal table's name, in the <c>journals</c> schema.
+    /// </summary>
+    /// <value>The table name.</value>
+    public string TableName { get; }
+
+    /// <summary>
+    /// Gets the name of the relay's index on the table, <c>&lt;table&gt;_relay_idx</c>.
+    /// </summary>
+    /// <value>The index name.</value>
+    public string IndexName { get; }
 
     /// <summary>
     /// Builds the statements of an aggregate type's journal table.

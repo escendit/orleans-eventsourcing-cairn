@@ -150,3 +150,7 @@ static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFind
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? right) -> bool
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultItem(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> object!
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultStreamId(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> Orleans.Runtime.StreamId
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Fail = 2 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Off = 0 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Warn = 1 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck

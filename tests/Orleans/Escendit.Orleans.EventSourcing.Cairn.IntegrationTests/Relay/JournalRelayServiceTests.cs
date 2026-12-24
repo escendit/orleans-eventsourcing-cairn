@@ -7,6 +7,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Relay;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using RelayAll = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelayAll.M20261221130100GrantRelayAccess;
 
 /// <summary>
 /// Runs the relay end to end on PostgreSQL, the loop and the transaction horizon together, as the relay's role:
@@ -79,6 +80,35 @@ public class JournalRelayServiceTests(PostgreSqlContainerFixture postgres)
 
         Assert.Equal([1, 2], before.Published.SelectMany(published => published.Numbers));
         Assert.Equal([3], after.Published.SelectMany(published => published.Numbers));
+    }
+
+    /// <summary>
+    /// A relay whose role can't read one of its tables publishes nothing, not even the tables it can read, until the
+    /// grant is fixed; then it publishes from the first event.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenMissingGrantWhenStartingThenPublishesNothingUntilItIsGranted()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_service_grant", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            $"REVOKE SELECT ON TABLE journals.sales_invoice FROM {RelayAll.Role}",
+            cancellationToken);
+        await journal.AppendAsync("sales.order", "order-01", 1, 1, cancellationToken);
+        var observed = new ObservedRelay(journal);
+        await using (var relay = await StartAsync(journal, observed, cancellationToken))
+        {
+            await observed.WaitForValidationsAsync(2, cancellationToken);
+            Assert.Empty(observed.Published);
+
+            await journal.Database.ScalarAsync<object>(
+                $"GRANT SELECT ON TABLE journals.sales_invoice TO {RelayAll.Role}",
+                cancellationToken);
+            await observed.WaitForAcknowledgedAsync(1, cancellationToken);
+        }
+
+        Assert.Equal([1], observed.Published.SelectMany(published => published.Numbers));
     }
 
     private static async Task<RunningRelay> StartAsync(

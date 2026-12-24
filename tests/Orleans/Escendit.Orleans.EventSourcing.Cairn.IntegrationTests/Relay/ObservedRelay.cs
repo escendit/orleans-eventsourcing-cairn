@@ -19,8 +19,10 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
 {
     private readonly ConcurrentQueue<(string AggregateType, int[] Numbers)> _published = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource> _acknowledged = new();
+    private readonly ConcurrentQueue<TaskCompletionSource<int>> _validationWaiters = new();
     private int _failures = failures;
     private int _failed;
+    private int _validations;
 
     /// <summary>
     /// Gets each successful publish, in order: the aggregate type and the events' numbers.
@@ -33,6 +35,27 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
     /// </summary>
     /// <value>The number.</value>
     public int Failed => Volatile.Read(ref _failed);
+
+    /// <summary>
+    /// Waits until the strategy's startup checks have run a number of times, each to its end.
+    /// </summary>
+    /// <param name="count">The number of runs.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes once they have.</returns>
+    public async Task WaitForValidationsAsync(int count, CancellationToken cancellationToken)
+    {
+        while (Volatile.Read(ref _validations) < count)
+        {
+            var waiter = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _validationWaiters.Enqueue(waiter);
+            if (Volatile.Read(ref _validations) >= count)
+            {
+                return;
+            }
+
+            await waiter.Task.WaitAsync(cancellationToken);
+        }
+    }
 
     /// <summary>
     /// Wraps a strategy, so its acknowledgements are recorded.
@@ -69,6 +92,15 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
 
     private int NumberOf(RelayedEvent relayedEvent) => journal.NumberOf(relayedEvent);
 
+    private void Validated()
+    {
+        var validations = Interlocked.Increment(ref _validations);
+        while (_validationWaiters.TryDequeue(out var waiter))
+        {
+            waiter.TrySetResult(validations);
+        }
+    }
+
     private TaskCompletionSource Acknowledgement(int number) =>
         _acknowledged.GetOrAdd(number, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 
@@ -82,8 +114,12 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
         public async Task<IRelayClaim?> TryClaimAsync(string relay, RelayPartition partition, CancellationToken cancellationToken) =>
             await inner.TryClaimAsync(relay, partition, cancellationToken) is { } claim ? new Claim(claim, owner) : null;
 
-        public Task<IReadOnlyList<RelayValidationFinding>> ValidateAsync(string relay, CancellationToken cancellationToken) =>
-            inner.ValidateAsync(relay, cancellationToken);
+        public async Task<IReadOnlyList<RelayValidationFinding>> ValidateAsync(string relay, CancellationToken cancellationToken)
+        {
+            var findings = await inner.ValidateAsync(relay, cancellationToken);
+            owner.Validated();
+            return findings;
+        }
     }
 
     private sealed class Claim(IRelayClaim inner, ObservedRelay owner) : IRelayClaim
