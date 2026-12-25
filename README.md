@@ -1,4 +1,4 @@
-# Cairn
+﻿# Cairn
 
 Cairn is an event journal for Orleans `JournaledGrain`s, used through the `CustomStorage` log-consistency provider, on
 PostgreSQL. A grain derives from `JournaledAggregate<TState, TEvent>`, decides on its state, and raises events; Cairn
@@ -267,10 +267,9 @@ Set with `runner.AddCairnJournal(options => ...)`.
 | --- | --- | --- |
 | `VersionTableSchemaName` | `public` | The schema of Cairn's version table. It must exist already, and can't be `journals`, `snapshots`, or `relays`. |
 | `VersionTableName` | `cairn_version_info` | The name of Cairn's version table, apart from the application's. At most 51 bytes. |
-| `LockTimeout` | 5 seconds | How long a Cairn migration that changes every journal table waits for a table's lock, as PostgreSQL's `lock_timeout`, before it fails and changes nothing. Whole milliseconds, more than zero. |
 
-Both names match `^[a-z][a-z0-9_]*$`. Cairn's runner can't use FluentMigrator's `TransactionPerSession`: the
-migration that builds the relay's index runs outside a transaction, so resolving the runner fails with it.
+Both names match `^[a-z][a-z0-9_]*$`. Cairn's runner can't use FluentMigrator's `TransactionPerSession`, which would
+run every one of Cairn's migrations in one transaction: resolving the runner fails with it.
 
 ### Request context
 
@@ -357,9 +356,11 @@ When a relay starts, its strategy checks what the relay needs, connected as the 
 checks:
 
 - the schema version, `USAGE` on the `journals` and `relays` schemas, and `SELECT` on `journals.aggregates`;
-- each journal table it relays (every catalogued one, or those in `TransactionHorizonOptions.AggregateTypes`): that it
-  exists, the `SELECT` right, and every column it reads. A table created after `Create.RelayAccess` ran isn't granted:
-  run `Create.RelayAccess` again, in the migration that creates it;
+- each journal table it relays (every catalogued one opted in with `Create.RelaySource`, or those in
+  `TransactionHorizonOptions.AggregateTypes`): that it exists, the `SELECT` right, and every column it reads. A table
+  created after `Create.RelayAccess` ran isn't granted: run `Create.RelayAccess` again, in the migration that creates
+  it. A listed aggregate type whose table isn't opted in is an error that names `Create.RelaySource`; with no type
+  listed, such a table isn't relayed, and isn't checked;
 - `relays.checkpoints`: that it exists, the `SELECT`, `INSERT`, and `UPDATE` rights, and its columns.
 
 **An error stops the relay from publishing**, not just one partition: it publishes nothing, logs each finding, and
@@ -367,7 +368,7 @@ checks again after `JournalRelayOptions.ValidationRetryInterval`, until none is 
 such as with the database down. Each finding names the aggregate type and what's missing.
 
 - **A missing or invalid `<table>_relay_idx`**, or one on other columns, is a warning: the relay reads the whole table
-  for every batch without it. Run Cairn's migrations again, which build it.
+  for every batch without it. Run `Create.RelaySource` again, in a migration, which builds it.
 - **Excess rights** follow `TransactionHorizonOptions.PrivilegeCheck`: `Warn` (the default) is a warning, `Fail` an
   error, `Off` ignores them. They're anything beyond `SELECT` on the journal tables and the catalog, `DELETE` or
   `TRUNCATE` on `relays.checkpoints`, owning one of them, or a superuser, which is reported once.
@@ -784,6 +785,15 @@ A database created with `10.4.2-rc.1` has its journal in the schema `journal`. L
 don't upgrade it: create that database again, or rename the schema by hand with
 `ALTER SCHEMA journal RENAME TO journals`, which keeps its grants (see
 [ADR 0005](docs/decisions/0005-name-the-journal-schema-journals.md)).
+
+Upgrading to version 2 changes no journal table: Cairn's migrations only add the `relays` schema with the relay's
+checkpoints. An aggregate type you relay is opted in with `Create.RelaySource` in a migration of your own, which adds
+the relay's column and index to its table, and is relayed from its first event (see
+[ADR 0009](docs/decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md)). For a table with many events,
+mark that migration `TransactionBehavior.None`, so the index is built concurrently while appends go on; the build
+waits for the transactions already running on the table. A database that ran a development build of version 2 has
+the relay's column and index on every journal table, and `20261224100100` in Cairn's version table, which no release
+has: create that database again.
 
 Use the Cairn version that matches the Orleans version of your silo. Upgrading Orleans means upgrading Cairn to the
 same version. Run Cairn's migrations before you deploy a silo of a new version: a silo stops when Cairn's schema is
