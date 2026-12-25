@@ -12,9 +12,9 @@ using Escendit.Orleans.EventSourcing.Cairn.Benchmarks.Infrastructure;
 /// confirmation. Each result is per command; divide by the batch size for the cost per event.
 /// </summary>
 /// <remarks>
-/// <see cref="PostWithoutRelaySchemaAsync"/>, the baseline, appends to a table without the relay's
-/// <c>transaction_id</c> column and <c>_relay_idx</c> index, as version 1 did; <see cref="PostAsync"/> appends to the
-/// table as migrated, with them.
+/// <see cref="PostWithoutRelaySchemaAsync"/>, the baseline, appends to a table that isn't opted in to the relay,
+/// without its <c>transaction_id</c> column and <c>_relay_idx</c> index, as version 1 did; <see cref="PostAsync"/>
+/// appends to the table opted in with <c>Create.RelaySource</c> (ADR 0009).
 /// </remarks>
 [MemoryDiagnoser]
 public class GrainAppendBenchmarks
@@ -34,7 +34,7 @@ public class GrainAppendBenchmarks
     private LedgerSilo Silo => _silo ?? throw new InvalidOperationException("Not set up.");
 
     /// <summary>
-    /// Starts PostgreSQL and a silo, and activates the grain, on the table as migrated.
+    /// Starts PostgreSQL and a silo, and activates the grain, on the table opted in to the relay.
     /// </summary>
     /// <returns>A task that completes when the grain is active.</returns>
     [GlobalSetup(Target = nameof(PostAsync))]
@@ -81,11 +81,7 @@ public class GrainAppendBenchmarks
 
     private async Task SetUpAsync(bool relaySchema)
     {
-        _journal = await BenchmarkJournal.StartAsync(CancellationToken.None);
-        if (!relaySchema)
-        {
-            await _journal.DropRelaySchemaAsync(CancellationToken.None);
-        }
+        _journal = await BenchmarkJournal.StartAsync(relaySchema, CancellationToken.None);
 
         _silo = await LedgerSilo.StartAsync(_journal, CancellationToken.None);
         await _silo.Ledger(AggregateId).GetConfirmedVersion(CancellationToken.None);

@@ -13,10 +13,10 @@ using Escendit.Orleans.EventSourcing.Cairn.Journal;
 /// as the silo's role. Each result is per write; divide by the batch size for the cost per event.
 /// </summary>
 /// <remarks>
-/// <see cref="AppendWithoutRelaySchemaAsync"/>, the baseline, appends to a table without the relay's
-/// <c>transaction_id</c> column and <c>_relay_idx</c> index: the append path of version 1, the baseline of the relay's
-/// budget (ADR 0007). <see cref="AppendAsync"/> appends to the table as migrated, with them, so the ratio is the
-/// budget's.
+/// <see cref="AppendWithoutRelaySchemaAsync"/>, the baseline, appends to a table that isn't opted in to the relay,
+/// without its <c>transaction_id</c> column and <c>_relay_idx</c> index: the append path of version 1, and of every
+/// aggregate type that isn't relayed, the baseline of the relay's budget (ADR 0007, ADR 0009). <see cref="AppendAsync"/>
+/// appends to the table opted in with <c>Create.RelaySource</c>, so the ratio is the budget's.
 /// </remarks>
 [MemoryDiagnoser]
 public class StoreAppendBenchmarks
@@ -37,7 +37,7 @@ public class StoreAppendBenchmarks
     private IJournalStore Store => _store ?? throw new InvalidOperationException("Not set up.");
 
     /// <summary>
-    /// Starts PostgreSQL, and builds a journal store as the silo's role, on the table as migrated.
+    /// Starts PostgreSQL, and builds a journal store as the silo's role, on the table opted in to the relay.
     /// </summary>
     /// <returns>A task that completes when the journal is ready.</returns>
     [GlobalSetup(Target = nameof(AppendAsync))]
@@ -79,11 +79,7 @@ public class StoreAppendBenchmarks
 
     private async Task SetUpAsync(bool relaySchema)
     {
-        _journal = await BenchmarkJournal.StartAsync(CancellationToken.None);
-        if (!relaySchema)
-        {
-            await _journal.DropRelaySchemaAsync(CancellationToken.None);
-        }
+        _journal = await BenchmarkJournal.StartAsync(relaySchema, CancellationToken.None);
 
         _store = _journal.CreateSiloStore();
     }
