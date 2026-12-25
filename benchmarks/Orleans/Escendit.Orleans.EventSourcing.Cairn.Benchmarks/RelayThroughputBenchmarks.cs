@@ -34,6 +34,7 @@ public class RelayThroughputBenchmarks
 
     private const int Streams = 100;
     private const string Relay = "ledger-to-nowhere";
+    private const string NotSetUp = "Not set up.";
 
     // Whether the relay's checkpoint is at the journal's last event, in the order the relay reads it.
     private const string AtTheEnd =
@@ -58,7 +59,7 @@ public class RelayThroughputBenchmarks
     [Params(100, 1_000)]
     public int BatchSize { get; set; }
 
-    private BenchmarkJournal Journal => _journal ?? throw new InvalidOperationException("Not set up.");
+    private BenchmarkJournal Journal => _journal ?? throw new InvalidOperationException(NotSetUp);
 
     /// <summary>
     /// Starts PostgreSQL, and seeds the journal.
@@ -91,7 +92,7 @@ public class RelayThroughputBenchmarks
         _publisher = new CountingPublisher(Events);
         var publisher = _publisher;
         _services = new ServiceCollection()
-            .AddKeyedSingleton("relay-db", _relayDataSource ?? throw new InvalidOperationException("Not set up."))
+            .AddKeyedSingleton("relay-db", _relayDataSource ?? throw new InvalidOperationException(NotSetUp))
             .AddCairnRelay(Relay, relay => relay
                 .WithPublisher(_ => publisher)
                 .UsePostgreSql("relay-db", postgres => postgres.UseTransactionHorizon(options =>
@@ -106,17 +107,20 @@ public class RelayThroughputBenchmarks
     [Benchmark]
     public async Task RelayAsync()
     {
-        var services = _services ?? throw new InvalidOperationException("Not set up.");
-        var publisher = _publisher ?? throw new InvalidOperationException("Not set up.");
+        var services = _services ?? throw new InvalidOperationException(NotSetUp);
+        var publisher = _publisher ?? throw new InvalidOperationException(NotSetUp);
         var relay = services.GetServices<IHostedService>().Single();
         await relay.StartAsync(CancellationToken.None);
         await publisher.Completed;
 
         // The relay saves the last batch's checkpoint after its publish: stopping now could cancel it. Asked without a
         // delay, so the wait ends at most one round trip after the save.
-        while (!await Journal.QueryAsync(AtTheEnd, CancellationToken.None))
+        bool atTheEnd;
+        do
         {
+            atTheEnd = await Journal.QueryAsync(AtTheEnd, CancellationToken.None);
         }
+        while (!atTheEnd);
 
         await relay.StopAsync(CancellationToken.None);
     }
