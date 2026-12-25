@@ -4,11 +4,14 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Relay;
 
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
+using FluentMigrator.Runner.Initialization;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 using Concurrently = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceConcurrently.M20261221130000CreateSalesOrderJournal;
 using InTransaction = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceInTransaction.M20261221130000CreateRelayedSalesOrderJournal;
 using Locked = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceLocked.M20261221130000CreateSalesOrderJournal;
+using LockedConcurrently = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceLockedConcurrently.M20261221130000CreateSalesOrderJournal;
 using Uncatalogued = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceUncatalogued.M20261221130000RelaySalesOrder;
 
 /// <summary>
@@ -61,11 +64,39 @@ public class RelaySourceTests(PostgreSqlContainerFixture postgres)
 
     private const string ValidColumn = "xid8:NO:pg_current_xact_id()";
 
+    // An event trigger that records each DDL statement with the lock timeout it ran under.
+    private const string RecordDdl =
+        """
+        CREATE TABLE public.ddl_log (n serial, statement text, lock_timeout text);
+        CREATE FUNCTION public.record_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            INSERT INTO public.ddl_log (statement, lock_timeout)
+            VALUES (current_query(), current_setting('lock_timeout'));
+        END $$;
+        CREATE EVENT TRIGGER record_ddl ON ddl_command_start EXECUTE FUNCTION public.record_ddl();
+        """;
+
+    // Each recorded statement up to the table's schema, with its lock timeout, one a line.
+    private const string DdlLog =
+        """
+        SELECT string_agg(split_part(statement, ' journals', 1) || ' | ' || lock_timeout, E'\n' ORDER BY n)
+        FROM public.ddl_log
+        """;
+
+    // Whether a backend of this database waits for a lock in a DROP INDEX CONCURRENTLY.
+    private const string DropIndexWaits =
+        """
+        SELECT 1 FROM pg_catalog.pg_stat_activity
+        WHERE datname = current_database() AND query LIKE 'DROP INDEX CONCURRENTLY%' AND wait_event_type = 'Lock'
+        """;
+
     private static readonly string InTransactionApplication = typeof(InTransaction).Namespace!;
 
     private static readonly string ConcurrentApplication = typeof(Concurrently).Namespace!;
 
     private static readonly string LockedApplication = typeof(Locked).Namespace!;
+
+    private static readonly string LockedConcurrentApplication = typeof(LockedConcurrently).Namespace!;
 
     /// <summary>
     /// Opting a journal table in, in the migration that creates it and in its transaction, gives it the column and a
@@ -141,25 +172,9 @@ public class RelaySourceTests(PostgreSqlContainerFixture postgres)
     [Fact]
     public async Task GivenMigrationOutsideATransactionWhenOptingInThenResetsTheLockTimeoutAndBuildsConcurrently()
     {
-        // An event trigger records each DDL statement with the lock timeout it ran under.
-        const string recordDdl =
-            """
-            CREATE TABLE public.ddl_log (n serial, statement text, lock_timeout text);
-            CREATE FUNCTION public.record_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                INSERT INTO public.ddl_log (statement, lock_timeout)
-                VALUES (current_query(), current_setting('lock_timeout'));
-            END $$;
-            CREATE EVENT TRIGGER record_ddl ON ddl_command_start EXECUTE FUNCTION public.record_ddl();
-            """;
-        const string ddlLog =
-            """
-            SELECT string_agg(split_part(statement, ' journals', 1) || ' | ' || lock_timeout, E'\n' ORDER BY n)
-            FROM public.ddl_log
-            """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await CreateJournalTableAsync("relay_source_lock_timeout", cancellationToken);
-        await database.ScalarAsync<object>(recordDdl, cancellationToken);
+        await database.ScalarAsync<object>(RecordDdl, cancellationToken);
 
         database.MigrateApplicationUp(ConcurrentApplication);
 
@@ -168,7 +183,33 @@ public class RelaySourceTests(PostgreSqlContainerFixture postgres)
             ALTER TABLE | 5s
             CREATE INDEX CONCURRENTLY IF NOT EXISTS "sales_order_relay_idx" ON | 0
             """.ReplaceLineEndings("\n"),
-            await database.ScalarAsync<string>(ddlLog, cancellationToken));
+            await database.ScalarAsync<string>(DdlLog, cancellationToken));
+    }
+
+    /// <summary>
+    /// A runner that holds one transaction for the whole session hands it to a migration marked
+    /// <see cref="FluentMigrator.TransactionBehavior.None"/> anyway, so opting in builds the index the plain way, in
+    /// that transaction, under the lock timeout, instead of failing on a concurrent build.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTransactionPerSessionWhenOptingInOutsideATransactionThenBuildsTheIndexThePlainWay()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await CreateJournalTableAsync("relay_source_per_session", cancellationToken);
+        await database.ScalarAsync<object>(RecordDdl, cancellationToken);
+
+        database.MigrateApplicationUp(
+            ConcurrentApplication,
+            services => services.Configure<RunnerOptions>(options => options.TransactionPerSession = true));
+
+        Assert.Equal(
+            """
+            ALTER TABLE | 5s
+            CREATE INDEX IF NOT EXISTS "sales_order_relay_idx" ON | 5s
+            """.ReplaceLineEndings("\n"),
+            await database.ScalarAsync<string>(DdlLog, cancellationToken));
+        Assert.Equal(ValidRelayIndex, await database.ScalarAsync<string>(RelayIndex, cancellationToken));
     }
 
     /// <summary>
@@ -340,6 +381,86 @@ public class RelaySourceTests(PostgreSqlContainerFixture postgres)
         Assert.Null(await database.ScalarAsync<string>(RelayIndex, cancellationToken));
         Assert.Equal("sales.invoice", await database.ScalarAsync<string>(checkpoints, cancellationToken));
         Assert.Equal(1L, await database.ScalarAsync<long>("SELECT count(*) FROM journals.sales_order", cancellationToken));
+    }
+
+    /// <summary>
+    /// Opting out outside a transaction drops the index concurrently, which waits for the transactions already
+    /// running on the table past the lock timeout, as a concurrent build does, and finishes once they're done.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenRunningTransactionWhenOptingOutConcurrentlyThenWaitsForItPastTheLockTimeout()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await CreateJournalTableAsync(
+            "relay_source_down_waits",
+            cancellationToken,
+            LockedConcurrentApplication);
+        database.MigrateApplicationUp(LockedConcurrentApplication);
+        await using var connection = await database.DataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var command = new NpgsqlCommand("LOCK TABLE journals.sales_order IN ACCESS SHARE MODE", connection, transaction))
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var optOut = Task.Run(
+            () => database.MigrateApplicationDown(LockedConcurrentApplication, TableVersion),
+            cancellationToken);
+        while (!await database.ExistsAsync(DropIndexWaits, cancellationToken))
+        {
+            Assert.False(optOut.IsCompleted, "The opt-out finished without waiting for the running transaction.");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+        }
+
+        // Five times the lock timeout.
+        await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+        Assert.False(optOut.IsCompleted, "The index drop gave up on the lock timeout.");
+        Assert.True(await database.ExistsAsync(DropIndexWaits, cancellationToken));
+        await transaction.CommitAsync(cancellationToken);
+        await optOut.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+
+        Assert.Null(await database.ScalarAsync<string>(TransactionIdColumn, cancellationToken));
+        Assert.Null(await database.ScalarAsync<string>(RelayIndex, cancellationToken));
+    }
+
+    /// <summary>
+    /// Opting out outside a transaction drops the column under the lock timeout: on a table another transaction holds
+    /// a lock on, it fails after the timeout, and keeps the column and the aggregate type's checkpoints.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenLockedJournalTableWhenOptingOutConcurrentlyThenFailsAfterTheLockTimeoutAndKeepsTheColumn()
+    {
+        const string checkpoints = "SELECT count(*) FROM relays.checkpoints WHERE aggregate_type = 'sales.order'";
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await CreateJournalTableAsync(
+            "relay_source_down_locked_column",
+            cancellationToken,
+            LockedConcurrentApplication);
+        database.MigrateApplicationUp(LockedConcurrentApplication);
+        await database.ScalarAsync<object>(InsertCheckpoint, cancellationToken, "sales.order");
+
+        // Without the index, the concurrent drop has nothing to wait for, so the column is what meets the lock.
+        await database.ScalarAsync<object>("DROP INDEX journals.sales_order_relay_idx", cancellationToken);
+        await using var connection = await database.DataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var command = new NpgsqlCommand("LOCK TABLE journals.sales_order IN ACCESS SHARE MODE", connection, transaction))
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        // Bounded, so a column drop that waited for the lock would fail the test rather than hang it.
+        var optOut = Task.Run(
+            () => database.MigrateApplicationDown(LockedConcurrentApplication, TableVersion),
+            cancellationToken);
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() =>
+            optOut.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, FindError<PostgresException>(exception).SqlState);
+        await transaction.RollbackAsync(cancellationToken);
+        Assert.Equal(ValidColumn, await database.ScalarAsync<string>(TransactionIdColumn, cancellationToken));
+        Assert.Equal(1L, await database.ScalarAsync<long>(checkpoints, cancellationToken));
     }
 
     /// <summary>
