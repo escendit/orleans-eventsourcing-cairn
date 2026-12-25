@@ -500,5 +500,8 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
   methods start with `With`.
 - [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) (#50): how the relay reads the
   journal, through a strategy per database, starting with PostgreSQL's transaction horizon.
+- [ADR 0008](decisions/0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md)
+  (#53): a health check per relay, and the open transactions read only when the relay's role is granted
+  `pg_read_all_stats`.
 - [ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md) (#53): the relay's
   column and index are opt-in, per aggregate type, with `Create.RelaySource`.
