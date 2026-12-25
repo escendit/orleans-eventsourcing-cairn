@@ -334,7 +334,6 @@ public class RelaySourceTests(PostgreSqlContainerFixture postgres)
         await using var database = await JournalDatabase.CreateAsync(postgres, "relay_source_no_schema", cancellationToken);
         database.MigrateCairnUp(20261223131742);
         database.MigrateApplicationUp(ConcurrentApplication, TableVersion);
-        await JournalVersionOne.StripRelayColumnAsync(database, cancellationToken);
         database.MigrateApplicationUp(ConcurrentApplication);
 
         database.MigrateApplicationDown(ConcurrentApplication, TableVersion);
@@ -397,7 +396,6 @@ public class RelaySourceTests(PostgreSqlContainerFixture postgres)
         var database = await JournalDatabase.CreateAsync(postgres, name, cancellationToken);
         database.MigrateCairnUp();
         database.MigrateApplicationUp(application ?? ConcurrentApplication, TableVersion);
-        await JournalVersionOne.StripRelayColumnAsync(database, cancellationToken);
         return database;
     }
 }

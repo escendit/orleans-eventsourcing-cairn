@@ -5,7 +5,6 @@ namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay;
 
 using System.Data;
 using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
-using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Versions;
 using FluentMigrator;
 using FluentMigrator.Builders.Create;
 using FluentMigrator.Builders.Delete;

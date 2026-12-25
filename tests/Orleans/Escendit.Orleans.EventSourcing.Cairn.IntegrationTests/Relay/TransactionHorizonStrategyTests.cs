@@ -4,7 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Relay;
 
 using System.Diagnostics;
-using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.Sales;
+using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelayAddedLater;
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Relay.Contract;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
@@ -125,7 +125,8 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     }
 
     /// <summary>
-    /// An aggregate type catalogued after the relay started is a partition the next time the relay lists them.
+    /// An aggregate type catalogued and opted in after the relay started is a partition the next time the relay lists
+    /// them.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
@@ -133,9 +134,8 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await JournalDatabase.CreateAsync(postgres, "horizon_new_type", cancellationToken);
-        await database.EnsureRoleAsync(M20261221130000CreateSalesOrderJournal.Role, cancellationToken);
         database.MigrateCairnUp();
-        var sales = typeof(M20261221130000CreateSalesOrderJournal).Namespace!;
+        var sales = typeof(M20261221130000CreateRelayedSalesOrderJournal).Namespace!;
         database.MigrateApplicationUp(sales, 20261221130000);
         await using var services = CreateServices(database.DataSource);
         var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
@@ -215,7 +215,8 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     }
 
     /// <summary>
-    /// A schema older than the relay needs, such as without the relay's indexes, is an error that names the version.
+    /// A schema older than the relay needs, such as without the <c>relays</c> schema, is an error that names the
+    /// version.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
@@ -223,13 +224,13 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_old_schema", cancellationToken);
-        journal.Database.MigrateCairnDown(20261224100000);
+        journal.Database.MigrateCairnDown(20261223131742);
 
         var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
 
         Assert.Equal(RelayFindingSeverity.Error, finding.Severity);
         Assert.Null(finding.AggregateType);
-        Assert.Contains("20261224100100", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("20261224100000", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

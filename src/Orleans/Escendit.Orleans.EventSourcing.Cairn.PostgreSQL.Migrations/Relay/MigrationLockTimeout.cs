@@ -1,15 +1,15 @@
 ﻿// Licensed to the Escendit GmbH under one or more agreements.
 // The Escendit GmbH licenses this file to you under the Apache License 2.0.
 
-namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Versions;
+namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay;
 
 using System.Data;
 using System.Globalization;
 
 /// <summary>
-/// Sets PostgreSQL's <c>lock_timeout</c> for a Cairn migration that locks journal tables, from
-/// <see cref="JournalMigrationOptions.LockTimeout"/>, so that it fails rather than queue behind a long transaction
-/// while every append waits behind it.
+/// Sets PostgreSQL's <c>lock_timeout</c> for a helper that locks a journal table, such as
+/// <c>Create.RelaySource</c>, so that it fails rather than queue behind a long transaction while every append waits
+/// behind it.
 /// </summary>
 internal static class MigrationLockTimeout
 {
@@ -22,7 +22,7 @@ internal static class MigrationLockTimeout
     /// </summary>
     /// <param name="connection">The migration's connection.</param>
     /// <param name="transaction">The migration's transaction, or <see langword="null"/> outside one.</param>
-    /// <param name="lockTimeout">The lock timeout, in whole milliseconds, as the options validated it.</param>
+    /// <param name="lockTimeout">The lock timeout, in whole milliseconds, as the helper validated it.</param>
     public static void Set(IDbConnection connection, IDbTransaction? transaction, TimeSpan lockTimeout)
     {
         using var command = connection.CreateCommand();

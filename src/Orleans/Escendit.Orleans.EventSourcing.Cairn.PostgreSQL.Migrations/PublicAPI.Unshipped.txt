@@ -10,8 +10,6 @@ static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrati
 Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal.JournalTableExpressionRootExtensions
 static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal.JournalTableExpressionRootExtensions.JournalTable(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! aggregateType, string? role = null) -> void
 static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Journal.JournalTableExpressionRootExtensions.JournalTable(this FluentMigrator.Builders.Delete.IDeleteExpressionRoot! root, string! aggregateType) -> void
-Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.LockTimeout.get -> System.TimeSpan
-Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.JournalMigrationOptions.LockTimeout.set -> void
 Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelayAccessExpressionRootExtensions
 static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelayAccessExpressionRootExtensions.RelayAccess(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! role) -> void
 static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelayAccessExpressionRootExtensions.RelayAccess(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! role, params string![]! aggregateTypes) -> void

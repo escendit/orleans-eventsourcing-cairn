@@ -26,9 +26,12 @@ internal static class JournalTableName
     /// </summary>
     public const string VersionCheckSuffix = "_version_check";
 
-    private const string IdUniqueKeySuffix = "_id_key";
+    /// <summary>
+    /// The suffix of the relay's index on a journal table, <c>&lt;table&gt;_relay_idx</c>.
+    /// </summary>
+    public const string RelayIndexSuffix = "_relay_idx";
 
-    private const string RelayIndexSuffix = "_relay_idx";
+    private const string IdUniqueKeySuffix = "_id_key";
 
     /// <summary>
     /// Returns the table name for an aggregate type: each <c>.</c> becomes <c>_</c>, and the result must match
@@ -87,7 +90,7 @@ internal static class JournalTableName
 
     /// <summary>
     /// Returns the name of the relay's index on a journal table, <c>&lt;table&gt;_relay_idx</c>, on
-    /// <c>(transaction_id, position)</c> (see ADR 0007).
+    /// <c>(transaction_id, position)</c>, which <c>Create.RelaySource</c> builds (see ADR 0007 and ADR 0009).
     /// </summary>
     /// <param name="tableName">The table name, from <see cref="FromAggregateType"/>.</param>
     /// <returns>The index name.</returns>
