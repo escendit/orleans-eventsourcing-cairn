@@ -16,6 +16,7 @@ using Npgsql;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 using Xunit;
+using M20261221130200RelaySalesInvoice = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceInvoice.M20261221130200RelaySalesInvoice;
 using RelayAll = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelayAll.M20261221130100GrantRelayAccess;
 
 /// <summary>
@@ -146,6 +147,58 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
         Assert.Equal(
             ["sales.invoice", "sales.order"],
             (await strategy.GetPartitionsAsync(Relay, cancellationToken)).Select(partition => partition.Name));
+    }
+
+    /// <summary>
+    /// A journal table without the relay's column isn't relayed, whether every aggregate type is relayed or it's
+    /// listed: the startup checks report a listed one.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTableWithoutTheRelayColumnWhenListingPartitionsThenItIsNotRelayed()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_not_opted_in", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            "ALTER TABLE journals.sales_invoice DROP COLUMN transaction_id",
+            cancellationToken);
+
+        var every = await journal.CreateStrategy(Relay).GetPartitionsAsync(Relay, cancellationToken);
+        var listed = await journal.CreateStrategy(Relay, options => options.AggregateTypes = ["sales.invoice", "sales.order"])
+            .GetPartitionsAsync(Relay, cancellationToken);
+
+        Assert.Equal(["sales.order"], every.Select(partition => partition.Name));
+        Assert.Equal(["sales.order"], listed.Select(partition => partition.Name));
+    }
+
+    /// <summary>
+    /// An aggregate type opted in with <c>Create.RelaySource</c> after the relay started is a partition the next time
+    /// the relay lists them, and its claim reads it from its first event, appended before it was opted in.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAggregateTypeOptedInLaterWhenListingPartitionsAgainThenItIsReadFromItsFirstEvent()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_opted_in_later", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            "ALTER TABLE journals.sales_invoice DROP COLUMN transaction_id",
+            cancellationToken);
+        await journal.AppendAsync("sales.invoice", "invoice-01", 1, 1, cancellationToken);
+        var strategy = journal.CreateStrategy(Relay);
+        var before = await strategy.GetPartitionsAsync(Relay, cancellationToken);
+
+        journal.Database.MigrateApplicationUp(typeof(M20261221130200RelaySalesInvoice).Namespace!);
+
+        Assert.Equal(["sales.order"], before.Select(partition => partition.Name));
+        Assert.Equal(
+            ["sales.invoice", "sales.order"],
+            (await strategy.GetPartitionsAsync(Relay, cancellationToken)).Select(partition => partition.Name));
+        await using var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.invoice"), cancellationToken);
+        Assert.NotNull(claim);
+        await using var reader = new ClaimReader(journal, claim, cancellationToken);
+        var relayed = (await reader.ReadEventsAsync(1)).SelectMany(batch => batch.Events);
+        Assert.Equal([1], relayed.Select(journal.NumberOf));
     }
 
     /// <summary>

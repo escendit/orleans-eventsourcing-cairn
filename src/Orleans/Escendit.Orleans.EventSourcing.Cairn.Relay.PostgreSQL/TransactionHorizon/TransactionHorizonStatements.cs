@@ -12,10 +12,22 @@ using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 internal sealed class TransactionHorizonStatements
 {
     /// <summary>
-    /// Reads the catalog: every aggregate type and its table.
+    /// Reads the catalog: every aggregate type, its table, whether the table exists, and whether it has the relay's
+    /// column, which <c>Create.RelaySource</c> adds (see ADR 0009).
     /// </summary>
     public const string Catalog =
-        $"SELECT aggregate_type, table_name FROM {JournalSchema.Name}.{JournalSchema.Catalog} ORDER BY aggregate_type";
+        $"""
+        SELECT catalog.aggregate_type, catalog.table_name,
+               to_regclass(quote_ident('{JournalSchema.Name}') || '.' || quote_ident(catalog.table_name)) IS NOT NULL,
+               EXISTS (
+                   SELECT 1 FROM pg_catalog.pg_attribute AS attribute
+                   WHERE attribute.attrelid =
+                         to_regclass(quote_ident('{JournalSchema.Name}') || '.' || quote_ident(catalog.table_name))
+                     AND attribute.attname = '{RelaySchema.TransactionIdColumn}'
+                     AND NOT attribute.attisdropped)
+        FROM {JournalSchema.Name}.{JournalSchema.Catalog} AS catalog
+        ORDER BY catalog.aggregate_type
+        """;
 
     /// <summary>
     /// Reads Cairn's schema version.
