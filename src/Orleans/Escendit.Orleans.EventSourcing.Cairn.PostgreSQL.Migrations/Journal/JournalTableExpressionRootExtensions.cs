@@ -79,11 +79,10 @@ public static class JournalTableExpressionRootExtensions
     /// already takes a name it would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>,
     /// <c>&lt;table&gt;_relay_idx</c>, which it keeps free for <c>Create.RelaySource</c>), that the catalog has no row
     /// for the aggregate type or the table name, and that the table name isn't a catalogued table's relay index name.
-    /// If something does, it throws an
-    /// <see cref="InvalidOperationException"/> that names it, and the migration's transaction rolls back with nothing
-    /// created. So <c>sales.order.pkey</c>, whose table would be <c>sales_order_pkey</c>, can't be created next to
-    /// <c>sales.order</c>, whose primary key has that name, nor <c>sales.order.relay.idx</c>, whose table would take
-    /// the name of <c>sales.order</c>'s relay index.
+    /// If something does, it throws an <see cref="InvalidOperationException"/> that names it, and the migration's
+    /// transaction rolls back with nothing created. So <c>sales.order.pkey</c>, whose table would be
+    /// <c>sales_order_pkey</c>, can't be created next to <c>sales.order</c>, whose primary key has that name, nor
+    /// <c>sales.order.relay.idx</c>, whose table would take the name of <c>sales.order</c>'s relay index.
     /// </para>
     /// <para>
     /// With a <paramref name="role"/>, that role gets <c>SELECT</c> and <c>INSERT</c> on the table, and what it needs

@@ -5,8 +5,8 @@ namespace Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
 
 /// <summary>
 /// The names of the objects the relay's transaction horizon needs (see ADR 0007 and ADR 0009): the column a relayed
-/// journal table gets, its index, and the <c>relays</c> schema with the checkpoints. All are simple identifiers, so they need no
-/// quoting.
+/// journal table gets, its index, and the <c>relays</c> schema with the checkpoints. All are simple identifiers, so
+/// they need no quoting.
 /// </summary>
 internal static class RelaySchema
 {

@@ -15,8 +15,9 @@ using Escendit.Orleans.EventSourcing.Cairn.Journal;
 /// <remarks>
 /// <see cref="AppendWithoutRelaySchemaAsync"/>, the baseline, appends to a table that isn't opted in to the relay,
 /// without its <c>transaction_id</c> column and <c>_relay_idx</c> index: the append path of version 1, and of every
-/// aggregate type that isn't relayed, the baseline of the relay's budget (ADR 0007, ADR 0009). <see cref="AppendAsync"/>
-/// appends to the table opted in with <c>Create.RelaySource</c>, so the ratio is the budget's.
+/// aggregate type that isn't relayed, the baseline of the relay's budget (ADR 0007, ADR 0009).
+/// <see cref="AppendAsync"/> appends to the table opted in with <c>Create.RelaySource</c>, so the ratio is the
+/// budget's.
 /// </remarks>
 [MemoryDiagnoser]
 public class StoreAppendBenchmarks

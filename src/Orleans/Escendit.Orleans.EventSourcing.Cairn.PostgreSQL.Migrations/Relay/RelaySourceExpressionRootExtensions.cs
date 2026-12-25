@@ -104,8 +104,9 @@ public static class RelaySourceExpressionRootExtensions
     /// <b>Outside a transaction</b>, in a migration marked <see cref="TransactionBehavior.None"/>, with
     /// <c>CREATE INDEX CONCURRENTLY</c>, so appends go on while it's built. The build waits for the transactions
     /// already running on the table, with no timeout. A build that fails leaves an invalid index, which running the
-    /// helper again, in either kind of migration, drops and builds again. A runner that holds one transaction for the whole session
-    /// (<c>TransactionPerSession</c>) hands the migration that transaction anyway, so the index is built the plain way.
+    /// helper again, in either kind of migration, drops and builds again. A runner that holds one transaction for the
+    /// whole session (<c>TransactionPerSession</c>) hands the migration that transaction anyway, so the index is built
+    /// the plain way.
     /// </description></item>
     /// </list>
     /// <para>
