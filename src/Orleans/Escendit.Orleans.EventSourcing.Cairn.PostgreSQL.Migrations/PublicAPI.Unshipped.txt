@@ -16,3 +16,8 @@ Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelayAccessExpr
 static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelayAccessExpressionRootExtensions.RelayAccess(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! role) -> void
 static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelayAccessExpressionRootExtensions.RelayAccess(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! role, params string![]! aggregateTypes) -> void
 static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelayAccessExpressionRootExtensions.RelayAccess(this FluentMigrator.Builders.Delete.IDeleteExpressionRoot! root, string! role) -> void
+Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelaySourceExpressionRootExtensions
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelaySourceExpressionRootExtensions.RelaySource(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! aggregateType) -> void
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelaySourceExpressionRootExtensions.RelaySource(this FluentMigrator.Builders.Create.ICreateExpressionRoot! root, string! aggregateType, System.TimeSpan lockTimeout) -> void
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelaySourceExpressionRootExtensions.RelaySource(this FluentMigrator.Builders.Delete.IDeleteExpressionRoot! root, string! aggregateType) -> void
+static Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.Relay.RelaySourceExpressionRootExtensions.RelaySource(this FluentMigrator.Builders.Delete.IDeleteExpressionRoot! root, string! aggregateType, System.TimeSpan lockTimeout) -> void
