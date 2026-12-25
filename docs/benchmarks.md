@@ -3,9 +3,11 @@
 BenchmarkDotNet benchmarks of Cairn's hot paths, in
 [`benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks`](../benchmarks/Orleans/Escendit.Orleans.EventSourcing.Cairn.Benchmarks).
 They answer how activation time grows with the length of a journal, what an append costs for one event and for a
-batch, and what upcasting costs per event; and, for [snapshots](decisions/0004-store-snapshots-as-a-cache-of-state.md),
+batch, and what upcasting costs per event; for [snapshots](decisions/0004-store-snapshots-as-a-cache-of-state.md),
 how much an activation saves with one, what a snapshot write adds to a command, what a snapshot read and write cost
-by the size of the state, and how the queue of background writes holds up under a replay wave.
+by the size of the state, and how the queue of background writes holds up under a replay wave; and, for the
+[relay](decisions/0007-relay-the-journal-through-a-strategy.md), what its schema adds to an append, and how fast it
+publishes.
 
 CI builds them and never runs them. They're a baseline to compare against, measured the same way, not a guarantee:
 the numbers depend on the machine, and on the container runtime's disk.
@@ -30,11 +32,12 @@ The benchmark aggregate, `bench.ledger` (`Ledger/`), is built for measuring:
 | `ActivationBenchmarks` | `ColdCall`: a call on a deactivated grain, which activates it: it reads, deserializes, and folds every event of its stream. `WarmCall`, the baseline: the same call on the active grain, timed over 1,000 calls in a row and reported per call. | `Events`: 10, 100, 1,000, 10,000 |
 | `UpcastingActivationBenchmarks` | `ColdCall` on a stream whose events are stored 0, 1, or 3 majors back, so every read upcasts them. | `Steps`: 0, 1, 3; `Events`: 1,000 |
 | `UpcastingBenchmarks` | Reading one stored event into its current shape with the aggregate's event registry, as an activation does for each event, with no database. Results are per event. | 0 (baseline), 1, and 3 steps |
-| `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. | `BatchSize`: 1, 10, 100 |
-| `GrainAppendBenchmarks` | One `Post(BatchSize)` command on an active grain: the Orleans call, the ids and times, serialization, the append, and confirmation. | `BatchSize`: 1, 10, 100 |
+| `StoreAppendBenchmarks` | One `IJournalStore.AppendAsync` of a batch at the end of a stream, as the silo's role. `AppendAsync` appends to the table as migrated; `AppendWithoutRelaySchemaAsync`, the baseline, to the table without the relay's `transaction_id` column and `_relay_idx` index, as in version 1, so the ratio is the relay's budget. | `BatchSize`: 1, 10, 100 |
+| `GrainAppendBenchmarks` | One `Post(BatchSize)` command on an active grain: the Orleans call, the ids and times, serialization, the append, and confirmation. `PostAsync` with the relay's schema; `PostWithoutRelaySchemaAsync`, the baseline, without. | `BatchSize`: 1, 10, 100 |
 | `SnapshotActivationBenchmarks` | `ColdCall`, as in `ActivationBenchmarks`, with the aggregate taking snapshots (`every` at its default, 1,000) or not. | `Events`: 1,000, 10,000; `Start`: `Journal` (no snapshots: every event), `Snapshot` (a snapshot at the last version: no event after it), `Behind` (a snapshot 999 events back, the most `every` leaves) |
 | `SnapshotAppendBenchmarks` | `Post(1)` on an active grain, as in `GrainAppendBenchmarks`, without snapshots, and with a snapshot written after every command (`every: 1`), which the command awaits. | `Snapshots`: `False`, `True` |
 | `SnapshotStoreBenchmarks` | `ReadAsync`: one `IJournalSnapshotStore.ReadSnapshotAsync` of a usable snapshot, as the silo's role, without deserializing it. `WriteAsync`: one `WriteSnapshotAsync` that replaces the stored row. | `StateBytes`: 25 (the ledger's state), 65,536, 1,048,576 |
+| `RelayThroughputBenchmarks` | A [relay](decisions/0007-relay-the-journal-through-a-strategy.md), added with `AddCairnRelay` and the transaction horizon, publishes a journal of 10,000 events in 100 streams from its first checkpoint, as the relay's role, to a publisher that takes every batch at once: its startup checks, its claim, every read, and every checkpoint. | `BatchSize`: 100 (the default), 1,000 |
 | `SnapshotQueueBenchmarks` | A replay wave: 200 streams of 1,000 events, none with a snapshot, activated at once, so each queues a background snapshot write. `Activate` times the activations; `ActivateAndDrain` waits until every write is written or dropped. | `SnapshotWriters`: 1, 2, 4; `SnapshotQueueCapacity`: 64, 1,024 |
 
 Some details matter when you read the results:
@@ -51,6 +54,13 @@ Some details matter when you read the results:
   read, and without snapshots, none is taken.
 - `SnapshotStoreBenchmarks`' large states are order lines with values of their own, so PostgreSQL compresses them
   (TOAST) about as it would a real state. Each write alternates the state hash, so the upsert always replaces the row.
+- Without the relay's schema, the setup drops the `transaction_id` column after migrating, which drops its index with
+  it: the append path of version 1, the baseline of the relay's budget in ADR 0007. The silo never reads or writes
+  the column, so nothing else changes.
+- `RelayThroughputBenchmarks` runs 1 warm-up and 10 iterations, one whole journal each. The iteration setup deletes the
+  checkpoint and builds a new relay, outside the measured time; the startup checks and the claim (a few milliseconds)
+  are in it. An operation ends once the relay's checkpoint is at the last event, asked of the database without a
+  delay after the last publish, so the last checkpoint is in it too.
 - `SnapshotQueueBenchmarks` runs 1 warm-up and 10 iterations, one wave each: a wave takes seconds. The iteration
   setup deactivates every grain and deletes every snapshot, outside the measured time. It counts the background writes
   from the silo's `cairn.snapshot.writes` metric, never on a delay, and writes the number dropped to the log as
@@ -226,3 +236,63 @@ The share dropped is over the 12 waves (warm-up included) of each of the two ben
 - The drain time of 5 seconds covers thousands of queued writes at 0.5 ms each with 2 writers; waiting for this
   wave's 200 added less than the spread of the measurements.
 
+
+## Results: relay
+
+The third set, measured on 2026-12-24 with the default BenchmarkDotNet job (`RelayThroughputBenchmarks`: 1 warm-up and
+10 iterations), from the branch that added the relay benchmarks, on the same machine, .NET, BenchmarkDotNet, and
+PostgreSQL as the first set. `--filter '*StoreAppendBenchmarks*' '*GrainAppendBenchmarks*' '*RelayThroughputBenchmarks*'`
+ran in 12 minutes.
+
+### The append path with and without the relay's schema
+
+"v1" is version 1's table, measured in the same run; "relay's schema" has the relay's `transaction_id` column and
+`_relay_idx` index. The budget is ADR 0007's. This run had them as a `RelaySchema` parameter, `False` and `True`,
+before they became the two methods of each class, with the same setup and the same measured code.
+
+| Events per write | Store: v1 | Store: relay's schema | Change | Budget | Grain: v1 | Grain: relay's schema | Change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 694 µs | 694 µs | +0.1 % | 783 µs | 826 µs | 852 µs | +3.1 % |
+| 10 | 1,987 µs | 2,010 µs | +1.1 % | 2,255 µs | 2,219 µs | 2,285 µs | +3.0 % |
+| 100 | 13,017 µs | 14,561 µs | +11.9 % | 15,819 µs | 14,273 µs | 14,845 µs | +4.0 % |
+
+- **Every case is within the ADR's figures**, which are 10 % over the first set's version-1 results. Against version 1
+  measured in this run, which was faster than in the first set at 100 events, the store's 100-event writes are 11.9 %
+  slower (medians 12,849 µs and 14,397 µs), above 10 %; 1 and 10 events are within the noise.
+- What the schema adds grows with the events a write holds, as an index entry per event would: about 15 µs per event
+  at 100 events, too little to show at 1 or 10 next to the round trip.
+- The grain adds 3 to 4 %, within its spread (StdDev 2 to 8 %). BenchmarkDotNet found the store's distributions
+  bimodal in one case (mValue 3.24), and the grain's possibly multimodal in two (2.83 and 3.04).
+
+A second run of the store, the same day on the same machine, with the two methods and BenchmarkDotNet's ratio,
+`--filter '*StoreAppendBenchmarks*'`, in 6 minutes:
+
+| Events per write | Store: v1 | Store: relay's schema | Change | Ratio | StdDev of each |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 720.5 µs | 720.6 µs | +0.0 % | 1.00 | 2 to 4 % |
+| 10 | 2,028.1 µs | 2,038.9 µs | +0.5 % | 1.01 | 6 to 7 % |
+| 100 | 14,393.2 µs | 14,864.1 µs | +3.3 % | 1.04 | 8 to 10 % |
+
+- **Every case is within 10 % of version 1 measured in the same run**, and within the ADR's figures. At 100 events
+  the medians are 14,359 µs and 14,706 µs (+2.4 %).
+- The first run's 11.9 % at 100 events doesn't repeat. Each method starts its own PostgreSQL container, and at 100
+  events the spread of one method, 8 to 10 %, is about the budget itself, so one run can't tell 4 % from 12 %.
+  BenchmarkDotNet again found two of the distributions bimodal (mValue 3.48 and 3.58).
+- So the first run's "about 15 µs per event" is noise, not the index. A check with `pgbench` against one PostgreSQL,
+  outside the suite, agrees: transactions of 100 guarded inserts, alternated six times for 20 seconds each, at
+  1.1 million rows, took 15.89 ms on average without the column and its index, and 15.95 ms with them (+0.4 %).
+
+### Relay throughput
+
+10,000 events in 100 streams, from the first checkpoint to the last, as the relay's role:
+
+| `BatchSize` | Mean | StdDev | Per event | Events per second |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 (the default) | 157.9 ms | 7.1 ms | 15.8 µs | about 63,000 |
+| 1,000 | 108.8 ms | 9.6 ms | 10.9 µs | about 92,000 |
+
+- With a publisher that costs nothing, the relay reads and checkpoints the journal at tens of thousands of events per
+  second: a broker, not the relay, sets the pace.
+- A larger batch saves a round trip and a checkpoint per batch: 1,000 events a read is about a third faster than 100.
+- Both include the startup checks and the claim, a few milliseconds. The shortest iteration was 99 ms, just under
+  BenchmarkDotNet's recommended 100 ms.

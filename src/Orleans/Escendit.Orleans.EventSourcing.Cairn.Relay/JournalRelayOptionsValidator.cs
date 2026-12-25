@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Validates <see cref="JournalRelayOptions"/>: every interval is more than zero and at most
-/// <see cref="MaxInterval"/>, the longest retry delay is at least the first, and the required ordering is one of <see cref="RelayOrdering"/>.
+/// <see cref="MaxInterval"/>, the longest retry delay is at least the first, and the required ordering is one of <see cref="RelayOrdering"/>, and the lag threshold, if any, is more than
+/// zero.
 /// </summary>
 internal sealed class JournalRelayOptionsValidator : IValidateOptions<JournalRelayOptions>
 {
@@ -33,6 +34,13 @@ internal sealed class JournalRelayOptionsValidator : IValidateOptions<JournalRel
             failures.Add(
                 $"{nameof(JournalRelayOptions.PublishRetryMaxDelay)} '{options.PublishRetryMaxDelay}' must be at least "
                 + $"{nameof(JournalRelayOptions.PublishRetryInitialDelay)} '{options.PublishRetryInitialDelay}'.");
+        }
+
+        if (options.LagThreshold is { } threshold && threshold <= TimeSpan.Zero)
+        {
+            failures.Add(
+                $"{nameof(JournalRelayOptions.LagThreshold)} '{threshold}' must be more than zero, or null not to "
+                + "report the lag.");
         }
 
         if (options.RequiredOrdering is { } ordering && !Enum.IsDefined(ordering))

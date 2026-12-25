@@ -67,6 +67,75 @@ internal sealed class TransactionHorizonStatements
         WHERE (excluded.transaction_id, excluded.position) > (checkpoint.transaction_id, checkpoint.position)
         """;
 
+    /// <summary>
+    /// Reads the role the relay connects as, and whether it's a superuser.
+    /// </summary>
+    public const string Role =
+        "SELECT current_user::text, rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user";
+
+    /// <summary>
+    /// Reads whether the role has <c>USAGE</c> on the <c>journals</c> and the <c>relays</c> schemas. A schema that
+    /// doesn't exist reads as no usage.
+    /// </summary>
+    public const string SchemaUsage =
+        $"""
+        SELECT coalesce(bool_or(nspname = '{JournalSchema.Name}' AND has_schema_privilege(oid, 'USAGE')), false),
+               coalesce(bool_or(nspname = '{RelaySchema.Name}' AND has_schema_privilege(oid, 'USAGE')), false)
+        FROM pg_catalog.pg_namespace WHERE nspname IN ('{JournalSchema.Name}', '{RelaySchema.Name}')
+        """;
+
+    /// <summary>
+    /// Reads the state of the relay's index on journal tables: <c>$1</c> the table names, <c>$2</c> the index names.
+    /// One row per table, in order: <c>missing</c>, <c>invalid</c>, <c>other</c> (not on
+    /// <c>(transaction_id, position)</c>), or <c>valid</c>.
+    /// </summary>
+    public const string RelayIndexes =
+        $"""
+        SELECT CASE
+                   WHEN relay_index.indexrelid IS NULL THEN 'missing'
+                   WHEN NOT relay_index.indisvalid THEN 'invalid'
+                   WHEN (SELECT array_agg(attribute.attname::text ORDER BY key.ordinal)
+                         FROM unnest(relay_index.indkey::int2[]) WITH ORDINALITY AS key(attnum, ordinal)
+                         JOIN pg_catalog.pg_attribute AS attribute
+                             ON attribute.attrelid = relay_index.indrelid AND attribute.attnum = key.attnum)
+                        IS DISTINCT FROM ARRAY['{RelaySchema.TransactionIdColumn}', 'position'] THEN 'other'
+                   ELSE 'valid'
+               END
+        FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS expected(table_name, index_name, ordinal)
+        LEFT JOIN pg_catalog.pg_class AS relation
+            ON relation.relname = expected.index_name
+           AND relation.relkind = 'i'
+           AND relation.relnamespace =
+               (SELECT namespace.oid FROM pg_catalog.pg_namespace AS namespace
+                WHERE namespace.nspname = '{JournalSchema.Name}')
+        LEFT JOIN pg_catalog.pg_index AS relay_index ON relay_index.indexrelid = relation.oid
+        ORDER BY expected.ordinal
+        """;
+
+    /// <summary>
+    /// Selects every column the relay uses from <c>relays.checkpoints</c>, and no row, so a missing column or right
+    /// fails.
+    /// </summary>
+    public const string CheckpointsProbe =
+        $"""
+        SELECT relay, aggregate_type, transaction_id, position, updated_at
+        FROM {RelaySchema.Name}.{RelaySchema.Checkpoints} WHERE false
+        """;
+
+    /// <summary>
+    /// Reads how old, in seconds, the oldest transaction that holds an id is, in the whole server, and so the oldest
+    /// that can hold the horizon back: a running one in <c>pg_stat_activity</c>, or a prepared one. Only the sessions
+    /// the role may see count: its own, or every one with <c>pg_read_all_stats</c>. <see langword="null"/> when none
+    /// is seen. It reads, and takes no id itself.
+    /// </summary>
+    public const string TransactionAge =
+        """
+        SELECT extract(epoch FROM now() - least(
+            (SELECT min(xact_start) FROM pg_catalog.pg_stat_activity
+             WHERE backend_xid IS NOT NULL AND pid <> pg_backend_pid()),
+            (SELECT min(prepared) FROM pg_catalog.pg_prepared_xacts)))::float8
+        """;
+
     // The columns of a read, in ordinal order.
     private static readonly string[] ReadColumns =
     [
@@ -107,6 +176,14 @@ internal sealed class TransactionHorizonStatements
             + $"WHERE ({RelaySchema.TransactionIdColumn}, position) > ($1, $2) "
             + $"AND {RelaySchema.TransactionIdColumn} < pg_snapshot_xmin(pg_current_snapshot()) "
             + $"ORDER BY {RelaySchema.TransactionIdColumn}, position LIMIT $3";
+        Probe = $"SELECT {string.Join(", ", ReadColumns)} FROM {table} WHERE false";
+
+        // Committed, so visible, and at or above the horizon, so not read yet: held back by an older transaction.
+        HeldEventAge =
+            $"SELECT coalesce(extract(epoch FROM now() - min(recorded_at)), 0)::float8 FROM {table} "
+            + $"WHERE {RelaySchema.TransactionIdColumn} >= pg_snapshot_xmin(pg_current_snapshot())";
+        TableName = tableName;
+        IndexName = JournalTableName.RelayIndex(tableName);
     }
 
     /// <summary>
@@ -115,6 +192,31 @@ internal sealed class TransactionHorizonStatements
     /// </summary>
     /// <value>The statement.</value>
     public string Read { get; }
+
+    /// <summary>
+    /// Gets the read of how long, in seconds, the oldest committed event that the horizon holds back has waited since
+    /// it was recorded; 0 when none is held back.
+    /// </summary>
+    /// <value>The statement.</value>
+    public string HeldEventAge { get; }
+
+    /// <summary>
+    /// Gets a statement that selects every column a read uses, and no row, so a missing column or right fails.
+    /// </summary>
+    /// <value>The statement.</value>
+    public string Probe { get; }
+
+    /// <summary>
+    /// Gets the journal table's name, in the <c>journals</c> schema.
+    /// </summary>
+    /// <value>The table name.</value>
+    public string TableName { get; }
+
+    /// <summary>
+    /// Gets the name of the relay's index on the table, <c>&lt;table&gt;_relay_idx</c>.
+    /// </summary>
+    /// <value>The index name.</value>
+    public string IndexName { get; }
 
     /// <summary>
     /// Builds the statements of an aggregate type's journal table.

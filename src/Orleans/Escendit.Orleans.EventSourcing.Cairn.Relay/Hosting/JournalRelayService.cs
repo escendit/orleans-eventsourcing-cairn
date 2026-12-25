@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting;
 
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,8 @@ internal sealed partial class JournalRelayService : BackgroundService
     private readonly IJournalRelayStrategy _strategy;
     private readonly IJournalEventPublisher _publisher;
     private readonly JournalRelayOptions _options;
+    private readonly JournalRelayState _state;
+    private readonly JournalRelayTelemetry _telemetry;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<JournalRelayService> _logger;
 
@@ -33,6 +36,8 @@ internal sealed partial class JournalRelayService : BackgroundService
     /// <param name="strategy">The relay's strategy.</param>
     /// <param name="publisher">The relay's publisher.</param>
     /// <param name="options">The relay's options, validated.</param>
+    /// <param name="state">The relay's state, which its health check reports.</param>
+    /// <param name="telemetry">The relay's spans and metrics.</param>
     /// <param name="timeProvider">The clock every wait goes through.</param>
     /// <param name="logger">The logger.</param>
     public JournalRelayService(
@@ -40,6 +45,8 @@ internal sealed partial class JournalRelayService : BackgroundService
         IJournalRelayStrategy strategy,
         IJournalEventPublisher publisher,
         JournalRelayOptions options,
+        JournalRelayState state,
+        JournalRelayTelemetry telemetry,
         TimeProvider timeProvider,
         ILogger<JournalRelayService> logger)
     {
@@ -47,6 +54,8 @@ internal sealed partial class JournalRelayService : BackgroundService
         _strategy = strategy;
         _publisher = publisher;
         _options = options;
+        _state = state;
+        _telemetry = telemetry;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -93,6 +102,7 @@ internal sealed partial class JournalRelayService : BackgroundService
         {
             // Each partition's task ends on the same token, and releases its claim.
             await Task.WhenAll(running.Values);
+            _state.Stopped();
         }
     }
 
@@ -117,6 +127,7 @@ internal sealed partial class JournalRelayService : BackgroundService
         while (true)
         {
             var errors = 0;
+            List<string> messages = [];
             try
             {
                 foreach (var finding in await _strategy.ValidateAsync(_name, cancellationToken))
@@ -130,14 +141,26 @@ internal sealed partial class JournalRelayService : BackgroundService
                     {
                         LogValidationWarning(_name, finding.AggregateType, finding.Message);
                     }
+
+                    messages.Add($"{finding.AggregateType ?? "the journal"}: {finding.Message}");
                 }
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 errors++;
                 LogValidationFailed(exception, _name);
+
+                // The exception's type only: its message may name a host or hold data.
+                messages =
+                [
+                    $"the journal: the startup checks couldn't run ({exception.GetType().FullName}); they run again "
+                    + $"in {_options.ValidationRetryInterval}.",
+                ];
             }
 
+            _state.Validated(
+                errors == 0 ? JournalRelayValidationStatus.Passed : JournalRelayValidationStatus.Failed,
+                messages);
             if (errors == 0)
             {
                 return;
@@ -192,12 +215,14 @@ internal sealed partial class JournalRelayService : BackgroundService
             {
                 await foreach (var batch in claim.ReadAsync(relaying.Token).WithCancellation(relaying.Token))
                 {
+                    _state.Read(partition.Name, batch.Events);
                     foreach (var (aggregateType, events) in ByAggregateType(batch.Events))
                     {
                         await PublishAsync(partition, aggregateType, events, relaying.Token);
                     }
 
                     await claim.AcknowledgeAsync(batch, relaying.Token);
+                    _state.Acknowledged(partition.Name);
                 }
             }
             catch (OperationCanceledException) when (relaying.IsCancellationRequested)
@@ -210,6 +235,10 @@ internal sealed partial class JournalRelayService : BackgroundService
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 LogPartitionFailed(exception, _name, partition.Name);
+            }
+            finally
+            {
+                _state.Released(partition.Name);
             }
         }
     }
@@ -226,14 +255,29 @@ internal sealed partial class JournalRelayService : BackgroundService
         while (true)
         {
             attempt++;
+            if (attempt > 1)
+            {
+                _telemetry.Retried(_name, aggregateType);
+            }
+
+            var operation = _telemetry.StartPublish(_name, aggregateType, events.Count);
             try
             {
                 await _publisher.PublishAsync(aggregateType, events, cancellationToken);
+                _telemetry.CompletePublish(operation, events);
                 return;
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
+                _telemetry.FailPublish(operation, exception);
                 LogPublishFailed(exception, _name, partition.Name, attempt, delay);
+            }
+            catch (Exception exception)
+            {
+                // Stopping, or the claim is lost: the attempt ends, and isn't a broker's failure to count.
+                operation.Activity?.SetTag(JournalRelayTelemetryTags.ErrorType, exception.GetType().FullName);
+                operation.Activity?.Dispose();
+                throw;
             }
 
             await Task.Delay(delay, _timeProvider, cancellationToken);

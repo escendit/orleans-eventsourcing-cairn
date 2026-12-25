@@ -62,7 +62,8 @@ public sealed class BenchmarkJournal : IAsyncDisposable
         {
             await using (var dataSource = NpgsqlDataSource.Create(server.ConnectionString))
             await using (var command = dataSource.CreateCommand(
-                $"CREATE ROLE {M20261222120000CreateLedgerJournal.Role} NOLOGIN"))
+                $"CREATE ROLE {M20261222120000CreateLedgerJournal.Role} NOLOGIN; "
+                + $"CREATE ROLE {M20261224120000GrantLedgerRelayAccess.Role} NOLOGIN"))
             {
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -83,6 +84,16 @@ public sealed class BenchmarkJournal : IAsyncDisposable
     }
 
     /// <summary>
+    /// Takes the relay's schema off the benchmark journal's table, as before version 2: drops its
+    /// <c>transaction_id</c> column, and the <c>_relay_idx</c> index on it with it. For a baseline of the append path
+    /// without what the relay adds to it (ADR 0007).
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the column is dropped.</returns>
+    public Task DropRelaySchemaAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync("ALTER TABLE journals.bench_ledger DROP COLUMN transaction_id", cancellationToken);
+
+    /// <summary>
     /// Runs a statement as the database owner, outside the measured code, such as to delete every snapshot.
     /// </summary>
     /// <param name="sql">The statement, with no parameters.</param>
@@ -92,6 +103,48 @@ public sealed class BenchmarkJournal : IAsyncDisposable
     {
         await using var command = _ownerDataSource.CreateCommand(sql);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs a query as the database owner that returns one boolean, such as whether a relay's checkpoint is at the end.
+    /// </summary>
+    /// <param name="sql">The query, with no parameters.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What the query returned.</returns>
+    public async Task<bool> QueryAsync(string sql, CancellationToken cancellationToken)
+    {
+        await using var command = _ownerDataSource.CreateCommand(sql);
+        return await command.ExecuteScalarAsync(cancellationToken) is true;
+    }
+
+    /// <summary>
+    /// Creates a data source whose connections act as the relay's role, which has only the rights
+    /// <c>Create.RelayAccess</c> grants, as in production.
+    /// </summary>
+    /// <returns>The data source. The caller disposes it.</returns>
+    public NpgsqlDataSource CreateRelayDataSource()
+    {
+        // SET ROLE, with the role as a parameter.
+        const string SetRole = "SELECT set_config('role', $1, false)";
+        var builder = new NpgsqlDataSourceBuilder(_server.ConnectionString);
+
+        // A pooled connection keeps its role: resetting the session when it goes back to the pool would reset it.
+        builder.ConnectionStringBuilder.NoResetOnClose = true;
+        return builder
+            .UsePhysicalConnectionInitializer(
+                connection =>
+                {
+                    using var command = new NpgsqlCommand(SetRole, connection);
+                    command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = M20261224120000GrantLedgerRelayAccess.Role });
+                    command.ExecuteNonQuery();
+                },
+                async connection =>
+                {
+                    await using var command = new NpgsqlCommand(SetRole, connection);
+                    command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = M20261224120000GrantLedgerRelayAccess.Role });
+                    await command.ExecuteNonQueryAsync();
+                })
+            .Build();
     }
 
     /// <summary>

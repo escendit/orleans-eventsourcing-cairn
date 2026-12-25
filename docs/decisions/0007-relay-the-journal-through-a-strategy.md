@@ -1,6 +1,6 @@
 # 0007. Relay the journal through a strategy, starting with the transaction horizon
 
-- Status: Accepted
+- Status: Accepted, partly superseded by [0009](0009-make-the-relays-schema-opt-in-per-aggregate-type.md)
 - Date: 2026-12-23
 - Issue: #50
 

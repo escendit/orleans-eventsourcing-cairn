@@ -49,4 +49,33 @@ public class TransactionHorizonStatementsTests
             TransactionHorizonStatements.SaveCheckpoint,
             StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The startup checks' probe selects every column a read uses from the aggregate type's table, and no row; the
+    /// index they check is the table's <c>_relay_idx</c>.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenBuildingTheProbeThenSelectsTheReadsColumnsAndNoRow()
+    {
+        var statements = TransactionHorizonStatements.For("sales.order");
+
+        var columns = statements.Read[..statements.Read.IndexOf(" FROM ", StringComparison.Ordinal)];
+        Assert.Equal($"{columns} FROM journals.\"sales_order\" WHERE false", statements.Probe);
+        Assert.Equal("sales_order", statements.TableName);
+        Assert.Equal("sales_order_relay_idx", statements.IndexName);
+    }
+
+    /// <summary>
+    /// The held event's age reads only the committed rows at or above the horizon, which the relay hasn't read yet,
+    /// from the aggregate type's table, and is 0 when there are none.
+    /// </summary>
+    [Fact]
+    public void GivenAggregateTypeWhenBuildingTheHeldEventAgeThenReadsAtOrAboveTheHorizon()
+    {
+        var statement = TransactionHorizonStatements.For("sales.order").HeldEventAge;
+
+        Assert.StartsWith("SELECT coalesce(extract(epoch FROM now() - min(recorded_at)), 0)::float8 ", statement, StringComparison.Ordinal);
+        Assert.Contains("FROM journals.\"sales_order\" ", statement, StringComparison.Ordinal);
+        Assert.EndsWith("WHERE transaction_id >= pg_snapshot_xmin(pg_current_snapshot())", statement, StringComparison.Ordinal);
+    }
 }

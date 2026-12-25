@@ -179,7 +179,9 @@ and an index to every journal table, and a schema of its own, in two Cairn migra
   `Create.RelayAccess(role)` or `Create.RelayAccess(role, aggregateTypes)`, and revokes it with
   `Delete.RelayAccess(role)`, in `Migrations/Relay/RelayAccessExpressionRootExtensions.cs`. They can run again, throw
   for an aggregate type that isn't catalogued, and reject `public`. Call `Create.RelayAccess` again in the migration
-  that adds an aggregate type.
+  that adds an aggregate type. `pg_read_all_stats`, which lets the relay see other roles' open transactions, is the
+  operator's choice: no migration grants it, and the relay's startup checks don't report it
+  ([ADR 0008](../decisions/0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md)).
 
 ## Changing every journal table
 

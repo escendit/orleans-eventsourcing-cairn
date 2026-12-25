@@ -3,6 +3,8 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL;
 
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
+
 /// <summary>
 /// Options for one relay's transaction horizon, named by the relay: set with
 /// <c>postgres.UseTransactionHorizon(options => ...)</c>.
@@ -42,4 +44,12 @@ public sealed class TransactionHorizonOptions
     /// </summary>
     /// <value>More than zero. The default is 10 seconds.</value>
     public TimeSpan LockCheckInterval { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Gets or sets what the startup checks do when the relay's role has more rights than the relay needs: anything
+    /// beyond <c>SELECT</c> on the journal tables and the catalog, <c>DELETE</c> or <c>TRUNCATE</c> on
+    /// <c>relays.checkpoints</c>, owning one of them, or superuser.
+    /// </summary>
+    /// <value>The check. The default is <see cref="RelayPrivilegeCheck.Warn"/>.</value>
+    public RelayPrivilegeCheck PrivilegeCheck { get; set; } = RelayPrivilegeCheck.Warn;
 }

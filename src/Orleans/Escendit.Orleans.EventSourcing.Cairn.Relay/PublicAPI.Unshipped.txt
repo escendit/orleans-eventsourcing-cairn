@@ -14,6 +14,8 @@ Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ClaimInterval.get -> System.TimeSpan
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.ClaimInterval.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.JournalRelayOptions() -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.LagThreshold.get -> System.TimeSpan?
+Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.LagThreshold.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryInitialDelay.get -> System.TimeSpan
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryInitialDelay.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayOptions.PublishRetryMaxDelay.get -> System.TimeSpan
@@ -150,3 +152,10 @@ static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFind
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? right) -> bool
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultItem(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> object!
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultStreamId(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> Orleans.Runtime.StreamId
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Fail = 2 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Off = 0 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Warn = 1 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
+Escendit.Orleans.EventSourcing.Cairn.Relay.CairnRelayTelemetry
+const Escendit.Orleans.EventSourcing.Cairn.Relay.CairnRelayTelemetry.ActivitySourceName = "Escendit.Orleans.EventSourcing.Cairn" -> string!
+const Escendit.Orleans.EventSourcing.Cairn.Relay.CairnRelayTelemetry.MeterName = "Escendit.Orleans.EventSourcing.Cairn" -> string!

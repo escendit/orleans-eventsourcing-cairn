@@ -21,6 +21,8 @@
       derives table names from aggregate types the same way the migrations and the journal store do.
     -->
     <Compile Include="../Shared/PostgreSQL/Journal/*.cs" Link="Journal/%(Filename)%(Extension)" />
+    <!-- How the validators read a role's rights on tables, shared by the two packages that use Npgsql. -->
+    <Compile Include="../Shared/PostgreSQL/Npgsql/*.cs" Link="Journal/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />

@@ -16,10 +16,12 @@ using NpgsqlTypes;
 /// <param name="dataSource">The relay's data source, never the silo's.</param>
 /// <param name="options">The relay's options, validated.</param>
 /// <param name="timeProvider">The clock every wait goes through.</param>
+/// <param name="telemetry">The horizon's measures.</param>
 internal sealed class TransactionHorizonStrategy(
     NpgsqlDataSource dataSource,
     TransactionHorizonOptions options,
-    TimeProvider timeProvider) : IJournalRelayStrategy
+    TimeProvider timeProvider,
+    TransactionHorizonTelemetry telemetry) : IJournalRelayStrategy
 {
     /// <inheritdoc />
     public RelayOrdering Ordering => RelayOrdering.PerPartition;
@@ -29,7 +31,7 @@ internal sealed class TransactionHorizonStrategy(
     public async Task<IReadOnlyList<RelayPartition>> GetPartitionsAsync(string relay, CancellationToken cancellationToken)
     {
         var catalog = await ReadCatalogAsync(cancellationToken);
-        var selected = Select(catalog).ToList();
+        var selected = Select(catalog, options).ToList();
         var collisions = RelayLockKey.FindCollisions(relay, selected);
         if (collisions.Count > 0)
         {
@@ -70,7 +72,8 @@ internal sealed class TransactionHorizonStrategy(
                     statements,
                     checkpoint,
                     options,
-                    timeProvider);
+                    timeProvider,
+                    telemetry);
             }
         }
         catch
@@ -91,49 +94,78 @@ internal sealed class TransactionHorizonStrategy(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Checks the schema version, that every aggregate type in <see cref="TransactionHorizonOptions.AggregateTypes"/>
-    /// is catalogued with the table derived from it, and that no two aggregate types' lock keys collide.
+    /// Checks the role, the schema version, the schemas, the catalog, the rights on and the columns of every journal
+    /// table the relay reads and of <c>relays.checkpoints</c>, and the relay's indexes (see
+    /// <see cref="TransactionHorizonValidator"/>).
     /// </remarks>
-    public async Task<IReadOnlyList<RelayValidationFinding>> ValidateAsync(
+    public Task<IReadOnlyList<RelayValidationFinding>> ValidateAsync(
         string relay,
+        CancellationToken cancellationToken) =>
+        new TransactionHorizonValidator(dataSource, options).ValidateAsync(relay, cancellationToken);
+
+    /// <summary>
+    /// Reads the catalog: every aggregate type, and its table.
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The table name of each aggregate type.</returns>
+    internal static async Task<Dictionary<string, string>> ReadCatalogAsync(
+        NpgsqlConnection connection,
         CancellationToken cancellationToken)
     {
-        List<RelayValidationFinding> findings = [];
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        if (await CheckSchemaVersionAsync(connection, cancellationToken) is { } versionFinding)
+        Dictionary<string, string> catalog = new(StringComparer.Ordinal);
+        await using var command = new NpgsqlCommand(TransactionHorizonStatements.Catalog, connection);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
         {
-            findings.Add(versionFinding);
-            return findings;
+            catalog[reader.GetString(0)] = reader.GetString(1);
         }
 
-        var catalog = await ReadCatalogAsync(connection, cancellationToken);
-        foreach (var (aggregateType, tableName) in catalog)
-        {
-            if (!string.Equals(Derive(aggregateType), tableName, StringComparison.Ordinal))
-            {
-                var message =
-                    $"The aggregate type '{aggregateType}' is catalogued with the table '{tableName}', which isn't "
-                    + "the name derived from it, so the relay doesn't read it.";
-                findings.Add(new RelayValidationFinding(aggregateType, RelayFindingSeverity.Error, message));
-            }
-        }
-
-        foreach (var aggregateType in options.AggregateTypes.Where(type => !catalog.ContainsKey(type)))
-        {
-            var message =
-                $"The aggregate type '{aggregateType}' is listed in {nameof(TransactionHorizonOptions.AggregateTypes)}, "
-                + $"but isn't in {JournalSchema.Name}.{JournalSchema.Catalog}.";
-            findings.Add(new RelayValidationFinding(aggregateType, RelayFindingSeverity.Error, message));
-        }
-
-        var collisions = RelayLockKey.FindCollisions(relay, Select(catalog));
-        if (collisions.Count > 0)
-        {
-            findings.Add(new RelayValidationFinding(null, RelayFindingSeverity.Error, DescribeCollisions(relay, collisions)));
-        }
-
-        return findings;
+        return catalog;
     }
+
+    /// <summary>
+    /// Returns the catalogued aggregate types a relay reads: the listed ones, or every one, with the table derived
+    /// from it, in ordinal order.
+    /// </summary>
+    /// <param name="catalog">The catalog.</param>
+    /// <param name="options">The relay's options.</param>
+    /// <returns>The aggregate types.</returns>
+    internal static IEnumerable<string> Select(Dictionary<string, string> catalog, TransactionHorizonOptions options) =>
+        catalog
+            .Where(entry => options.AggregateTypes.Count == 0 || options.AggregateTypes.Contains(entry.Key, StringComparer.Ordinal))
+            .Where(entry => string.Equals(Derive(entry.Key), entry.Value, StringComparison.Ordinal))
+            .Select(entry => entry.Key)
+            .Order(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Returns the table name derived from an aggregate type.
+    /// </summary>
+    /// <param name="aggregateType">The aggregate type.</param>
+    /// <returns>The table name, or <see langword="null"/> when the name it gives breaks the rules.</returns>
+    internal static string? Derive(string aggregateType)
+    {
+        try
+        {
+            return JournalTableName.FromAggregateType(aggregateType);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Describes the aggregate types whose lock keys collide for a relay.
+    /// </summary>
+    /// <param name="relay">The relay's name.</param>
+    /// <param name="collisions">The groups of aggregate types whose keys collide.</param>
+    /// <returns>The message.</returns>
+    internal static string DescribeCollisions(string relay, IReadOnlyList<IReadOnlyList<string>> collisions) =>
+        $"The relay '{relay}' can't claim these aggregate types apart, since their lock keys collide: "
+        + string.Join("; ", collisions.Select(group => string.Join(", ", group.Select(type => $"'{type}'"))))
+        + ". Relay them with another relay name, or list fewer in "
+        + $"{nameof(TransactionHorizonOptions.AggregateTypes)}.";
 
     // Releases a lock taken for a claim that failed, before its connection goes back to the pool, which keeps the lock
     // until it resets the connection, if ever. A connection that's gone took the lock with it.
@@ -155,74 +187,6 @@ internal sealed class TransactionHorizonStrategy(
         {
             // The connection broke meanwhile, and the lock went with it.
         }
-    }
-
-    private static string? Derive(string aggregateType)
-    {
-        try
-        {
-            return JournalTableName.FromAggregateType(aggregateType);
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
-    }
-
-    private static string DescribeCollisions(string relay, IReadOnlyList<IReadOnlyList<string>> collisions) =>
-        $"The relay '{relay}' can't claim these aggregate types apart, since their lock keys collide: "
-        + string.Join("; ", collisions.Select(group => string.Join(", ", group.Select(type => $"'{type}'"))))
-        + ". Relay them with another relay name, or list fewer in "
-        + $"{nameof(TransactionHorizonOptions.AggregateTypes)}.";
-
-    private static async Task<RelayValidationFinding?> CheckSchemaVersionAsync(
-        NpgsqlConnection connection,
-        CancellationToken cancellationToken)
-    {
-        const string View = $"{JournalSchema.Name}.{JournalSchema.SchemaVersionView}";
-        try
-        {
-            await using var command = new NpgsqlCommand(TransactionHorizonStatements.SchemaVersion, connection);
-            var version = await command.ExecuteScalarAsync(cancellationToken) as long?;
-            if (version >= RelaySchema.RequiredVersion)
-            {
-                return null;
-            }
-
-            var found = version?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
-            var message =
-                $"Cairn's schema is at version {found}, older than {RelaySchema.RequiredVersion}, which the relay "
-                + "needs: run Cairn's migrations.";
-            return new RelayValidationFinding(null, RelayFindingSeverity.Error, message);
-        }
-        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UndefinedTable)
-        {
-            const string Message =
-                $"Cairn's schema has no {View}, so it's older than the version the relay needs: run Cairn's migrations.";
-            return new RelayValidationFinding(null, RelayFindingSeverity.Error, Message);
-        }
-        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
-        {
-            const string Message =
-                $"The relay's role has no SELECT on {View}, so the schema version can't be checked: grant it with "
-                + "Create.RelayAccess.";
-            return new RelayValidationFinding(null, RelayFindingSeverity.Error, Message);
-        }
-    }
-
-    private static async Task<Dictionary<string, string>> ReadCatalogAsync(
-        NpgsqlConnection connection,
-        CancellationToken cancellationToken)
-    {
-        Dictionary<string, string> catalog = new(StringComparer.Ordinal);
-        await using var command = new NpgsqlCommand(TransactionHorizonStatements.Catalog, connection);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            catalog[reader.GetString(0)] = reader.GetString(1);
-        }
-
-        return catalog;
     }
 
     private static async Task<TransactionHorizonPosition> ReadCheckpointAsync(
@@ -247,12 +211,4 @@ internal sealed class TransactionHorizonStrategy(
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         return await ReadCatalogAsync(connection, cancellationToken);
     }
-
-    // The catalogued aggregate types the relay reads: the listed ones, or every one, with the table derived from it.
-    private IEnumerable<string> Select(Dictionary<string, string> catalog) =>
-        catalog
-            .Where(entry => options.AggregateTypes.Count == 0 || options.AggregateTypes.Contains(entry.Key, StringComparer.Ordinal))
-            .Where(entry => string.Equals(Derive(entry.Key), entry.Value, StringComparison.Ordinal))
-            .Select(entry => entry.Key)
-            .Order(StringComparer.Ordinal);
 }

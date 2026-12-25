@@ -216,8 +216,11 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
                 aggregateType.Replace('.', '_'));
         }
 
+        // The two types are catalogued without journal tables, which the startup checks report too.
         var strategy = journal.CreateStrategy(Relay);
-        var finding = Assert.Single(await strategy.ValidateAsync(Relay, cancellationToken));
+        var finding = Assert.Single(
+            await strategy.ValidateAsync(Relay, cancellationToken),
+            finding => finding.AggregateType is null);
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => strategy.GetPartitionsAsync(Relay, cancellationToken));
 
         Assert.Equal(RelayFindingSeverity.Error, finding.Severity);

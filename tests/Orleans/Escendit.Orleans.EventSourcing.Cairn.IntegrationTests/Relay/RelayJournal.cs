@@ -114,10 +114,21 @@ public sealed class RelayJournal : IRelayContractJournal
     /// </summary>
     /// <param name="database">The database.</param>
     /// <returns>The data source.</returns>
-    public static NpgsqlDataSource CreateRelayRoleDataSource(JournalDatabase database)
+    public static NpgsqlDataSource CreateRelayRoleDataSource(JournalDatabase database) =>
+        CreateRoleDataSource(database, RelayAll.Role);
+
+    /// <summary>
+    /// Creates a data source that connects as a role, set once per physical connection.
+    /// </summary>
+    /// <param name="database">The database.</param>
+    /// <param name="role">The role.</param>
+    /// <returns>The data source.</returns>
+    public static NpgsqlDataSource CreateRoleDataSource(JournalDatabase database, string role)
     {
         ArgumentNullException.ThrowIfNull(database);
-        const string SetRole = $"SET ROLE {RelayAll.Role}";
+
+        // SET ROLE, with the role as a parameter.
+        const string SetRole = "SELECT set_config('role', $1, false)";
 
         // A pooled connection keeps its role: by default, Npgsql resets the session (DISCARD ALL) when a connection
         // goes back to the pool, which resets the role too.
@@ -128,11 +139,13 @@ public sealed class RelayJournal : IRelayContractJournal
                 connection =>
                 {
                     using var command = new NpgsqlCommand(SetRole, connection);
+                    command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = role });
                     command.ExecuteNonQuery();
                 },
                 async connection =>
                 {
                     await using var command = new NpgsqlCommand(SetRole, connection);
+                    command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = role });
                     await command.ExecuteNonQueryAsync();
                 })
             .Build();
@@ -182,11 +195,39 @@ public sealed class RelayJournal : IRelayContractJournal
     /// <param name="relay">The relay's name.</param>
     /// <param name="configure">Configures the transaction horizon, or <see langword="null"/> for this journal's.</param>
     /// <returns>The strategy.</returns>
-    public IJournalRelayStrategy CreateStrategy(string relay, Action<TransactionHorizonOptions>? configure)
+    public IJournalRelayStrategy CreateStrategy(string relay, Action<TransactionHorizonOptions>? configure) =>
+        CreateStrategy(relay, RelayDataSource, configure);
+
+    /// <summary>
+    /// Creates a strategy as <see cref="CreateStrategy(string, Action{TransactionHorizonOptions}?)"/> does, on a data
+    /// source of the test's, such as one that connects as another role.
+    /// </summary>
+    /// <param name="relay">The relay's name.</param>
+    /// <param name="dataSource">The relay's data source.</param>
+    /// <param name="configure">Configures the transaction horizon, or <see langword="null"/> for this journal's.</param>
+    /// <returns>The strategy.</returns>
+    public IJournalRelayStrategy CreateStrategy(
+        string relay,
+        NpgsqlDataSource dataSource,
+        Action<TransactionHorizonOptions>? configure) =>
+        CreateRelayServices(relay, dataSource, configure).GetRequiredKeyedService<IJournalRelayStrategy>(relay);
+
+    /// <summary>
+    /// Creates the services of one relay instance, as <see cref="CreateStrategy(string, NpgsqlDataSource, Action{TransactionHorizonOptions}?)"/>
+    /// does, for a test that needs more of them than the strategy, such as its meters.
+    /// </summary>
+    /// <param name="relay">The relay's name.</param>
+    /// <param name="dataSource">The relay's data source.</param>
+    /// <param name="configure">Configures the transaction horizon, or <see langword="null"/> for this journal's.</param>
+    /// <returns>The services. They live as long as the journal.</returns>
+    public IServiceProvider CreateRelayServices(
+        string relay,
+        NpgsqlDataSource dataSource,
+        Action<TransactionHorizonOptions>? configure)
     {
         var provider = new ServiceCollection()
             .AddSingleton<TimeProvider>(Time)
-            .AddKeyedSingleton("relay-db", RelayDataSource)
+            .AddKeyedSingleton("relay-db", dataSource)
             .AddCairnRelay(relay, builder => builder
                 .WithPublisher(_ => new RecordingPublisher())
                 .UsePostgreSql("relay-db", postgres => postgres.UseTransactionHorizon(options =>
@@ -199,7 +240,7 @@ public sealed class RelayJournal : IRelayContractJournal
                 })))
             .BuildServiceProvider();
         _providers.Add(provider);
-        return provider.GetRequiredKeyedService<IJournalRelayStrategy>(relay);
+        return provider;
     }
 
     /// <summary>

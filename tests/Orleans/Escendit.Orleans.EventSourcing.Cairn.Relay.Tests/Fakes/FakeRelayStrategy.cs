@@ -20,6 +20,7 @@ public sealed class FakeRelayStrategy(RelayLog log) : IJournalRelayStrategy
 
     private readonly ConcurrentQueue<IRelayClaim?> _claims = new();
     private readonly ConcurrentQueue<IReadOnlyList<RelayValidationFinding>> _findings = new();
+    private Exception? _validationFailure;
 
     /// <inheritdoc />
     public RelayOrdering Ordering { get; init; } = RelayOrdering.PerPartition;
@@ -53,6 +54,17 @@ public sealed class FakeRelayStrategy(RelayLog log) : IJournalRelayStrategy
         return this;
     }
 
+    /// <summary>
+    /// Makes every run of the startup checks throw, as when the database can't be reached.
+    /// </summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The same strategy.</returns>
+    public FakeRelayStrategy ThenThrowOnValidate(Exception exception)
+    {
+        _validationFailure = exception;
+        return this;
+    }
+
     /// <inheritdoc />
     public Task<IReadOnlyList<RelayPartition>> GetPartitionsAsync(string relay, CancellationToken cancellationToken)
     {
@@ -73,6 +85,11 @@ public sealed class FakeRelayStrategy(RelayLog log) : IJournalRelayStrategy
     public Task<IReadOnlyList<RelayValidationFinding>> ValidateAsync(string relay, CancellationToken cancellationToken)
     {
         log.Add("validate");
+        if (_validationFailure is not null)
+        {
+            return Task.FromException<IReadOnlyList<RelayValidationFinding>>(_validationFailure);
+        }
+
         return Task.FromResult(_findings.TryDequeue(out var findings) ? findings : []);
     }
 }

@@ -3,10 +3,13 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay;
 
+using System.Diagnostics.Metrics;
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Diagnostics;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,6 +30,12 @@ public static class JournalRelayServiceCollectionExtensions
     /// Each relay has its own progress, so two relays, such as to two brokers, run side by side. When it starts, the
     /// relay checks that its strategy declares at least <see cref="JournalRelayOptions.RequiredOrdering"/>, and fails
     /// the start if not. It runs its strategy's startup checks, and publishes nothing while one finds an error.
+    /// </para>
+    /// <para>
+    /// It registers a health check named <c>cairn-relay:&lt;name&gt;</c>, tagged <c>startup</c> and <c>ready</c>:
+    /// unhealthy until the startup checks pass and once the relay has stopped, degraded with their warnings or with a
+    /// lag above <see cref="JournalRelayOptions.LagThreshold"/>, and healthy otherwise. Add the health check service
+    /// with <c>services.AddHealthChecks()</c> to report it.
     /// </para>
     /// <para>
     /// It claims the partitions it can, publishes each batch it reads, and acknowledges a batch only after it's
@@ -73,12 +82,32 @@ public static class JournalRelayServiceCollectionExtensions
         }
 
         services.AddSingleton(new JournalRelayName(name));
+        services.AddKeyedSingleton(name, new JournalRelayState());
+        services.AddMetrics();
+        services.TryAddSingleton(provider => new JournalRelayTelemetry(
+            provider.GetRequiredService<IMeterFactory>(),
+            provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddOptions<JournalRelayOptions>(name);
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<JournalRelayOptions>, JournalRelayOptionsValidator>());
         services.AddSingleton<IHostedService>(provider => CreateService(provider, name));
+
+        // Only the registration: the host adds the health check service, and whatever reports it, with
+        // AddHealthChecks(), and no hosted service of its own runs beside the relay's.
+        services.Configure<HealthCheckServiceOptions>(options => options.Registrations.Add(new HealthCheckRegistration(
+            JournalRelayHealthCheck.Name(name),
+            provider => CreateHealthCheck(provider, name),
+            failureStatus: null,
+            JournalRelayHealthCheck.Tags)));
         return services;
     }
+
+    private static JournalRelayHealthCheck CreateHealthCheck(IServiceProvider provider, string name) =>
+        new(
+            name,
+            provider.GetRequiredKeyedService<JournalRelayState>(name),
+            provider.GetRequiredService<IOptionsMonitor<JournalRelayOptions>>().Get(name),
+            provider.GetService<TimeProvider>() ?? TimeProvider.System);
 
     private static JournalRelayService CreateService(IServiceProvider provider, string name)
     {
@@ -89,6 +118,8 @@ public static class JournalRelayServiceCollectionExtensions
             provider.GetRequiredKeyedService<IJournalRelayStrategy>(name),
             provider.GetRequiredKeyedService<IJournalEventPublisher>(name),
             provider.GetRequiredService<IOptionsMonitor<JournalRelayOptions>>().Get(name),
+            provider.GetRequiredKeyedService<JournalRelayState>(name),
+            provider.GetRequiredService<JournalRelayTelemetry>(),
             provider.GetService<TimeProvider>() ?? TimeProvider.System,
             logger);
     }

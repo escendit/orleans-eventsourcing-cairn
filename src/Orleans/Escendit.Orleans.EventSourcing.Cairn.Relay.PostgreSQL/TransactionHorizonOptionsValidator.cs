@@ -4,12 +4,13 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL;
 
 using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Validates <see cref="TransactionHorizonOptions"/>: each aggregate type gives a valid table name, the batch size is
 /// from 1 to 10,000, every interval is more than zero and at most <see cref="MaxInterval"/>, and the longest poll
-/// delay is at least the first.
+/// delay is at least the first, and the privilege check is one of its values.
 /// </summary>
 internal sealed class TransactionHorizonOptionsValidator : IValidateOptions<TransactionHorizonOptions>
 {
@@ -53,6 +54,13 @@ internal sealed class TransactionHorizonOptionsValidator : IValidateOptions<Tran
         {
             failures.Add(
                 $"{nameof(TransactionHorizonOptions.BatchSize)} '{options.BatchSize}' must be from 1 to {MaxBatchSize}.");
+        }
+
+        if (!Enum.IsDefined(options.PrivilegeCheck))
+        {
+            failures.Add(
+                $"{nameof(TransactionHorizonOptions.PrivilegeCheck)} '{options.PrivilegeCheck}' must be one of "
+                + $"{string.Join(", ", Enum.GetNames<RelayPrivilegeCheck>())}.");
         }
 
         Interval(failures, nameof(TransactionHorizonOptions.PollMinDelay), options.PollMinDelay);

@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL;
 
+using System.Diagnostics.Metrics;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.TransactionHorizon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -62,7 +63,11 @@ public sealed class PostgreSqlRelayBuilder
         _relay.UseStrategy(services => new TransactionHorizonStrategy(
             services.GetRequiredKeyedService<NpgsqlDataSource>(dataSourceKey),
             services.GetRequiredService<IOptionsMonitor<TransactionHorizonOptions>>().Get(name),
-            services.GetService<TimeProvider>() ?? TimeProvider.System));
+            services.GetService<TimeProvider>() ?? TimeProvider.System,
+            services.GetRequiredService<TransactionHorizonTelemetry>()));
+        _relay.Services.AddMetrics();
+        _relay.Services.TryAddSingleton(services =>
+            new TransactionHorizonTelemetry(services.GetRequiredService<IMeterFactory>()));
         var options = _relay.Services.AddOptions<TransactionHorizonOptions>(name);
         if (configure is not null)
         {

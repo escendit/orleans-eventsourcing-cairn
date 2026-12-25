@@ -291,17 +291,26 @@ command still runs.
 
 ## Database roles
 
-Use three roles, never one:
+Use a role for each, never one:
 
 | Role | Rights | Granted by |
 | --- | --- | --- |
 | The migration role | Creates the `journals` and `snapshots` schemas, their tables, and the grants. | You. |
 | The silo's role | `SELECT` and `INSERT` on its journal tables; `SELECT`, `INSERT`, and `UPDATE` on its snapshot tables; `USAGE` on the `journals` and `snapshots` schemas and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`, and Cairn's migration that creates `snapshots`, for the roles of journal tables created before it. |
 | The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table, `SELECT` on `journals.aggregates`, and `USAGE` on the `journals` and `snapshots` schemas. Only if you erase organizations. | You. |
+| The relay's role | `SELECT` on the journal tables it relays, `journals.aggregates`, and `journals.schema_version`; `SELECT`, `INSERT`, and `UPDATE` on `relays.checkpoints`; `USAGE` on the `journals` and `relays` schemas. Only if you run a relay. | `Create.RelayAccess(role)`, or `Create.RelayAccess(role, aggregateTypes)`, in your migrations. |
 
 The silo's role can't update or delete events, so the silo can't rewrite the journal. It may replace a snapshot, a
 cache of an aggregate's state, but never delete one. Don't run the silo as the
-migration role: the startup checks report the excess rights (see `PrivilegeCheck`).
+migration role: the startup checks report the excess rights (see `PrivilegeCheck`). The relay's role can't change or
+delete an event, or write anything but its checkpoints.
+
+The relay's role may also be a member of `pg_read_all_stats`, if you choose
+([ADR 0008](docs/decisions/0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md)). Then the relay
+reports how old the transaction holding it back is, whoever's it is (see
+[The relay's telemetry](#the-relays-telemetry)). Without it, PostgreSQL shows the relay only its own sessions. The right is read-only, but server-wide: it shows every
+session's query text, which may hold data. `Create.RelayAccess` never grants it, and the startup checks don't report
+it.
 
 ## Startup checks and health
 
@@ -341,6 +350,39 @@ started, and doesn't query the journal on each probe. Map it to your probes as y
 ```csharp
 app.MapHealthChecks("/healthz/ready", new() { Predicate = check => check.Tags.Contains("ready") });
 ```
+
+### The relay's startup checks and health
+
+When a relay starts, its strategy checks what the relay needs, connected as the relay is. The transaction horizon
+checks:
+
+- the schema version, `USAGE` on the `journals` and `relays` schemas, and `SELECT` on `journals.aggregates`;
+- each journal table it relays (every catalogued one, or those in `TransactionHorizonOptions.AggregateTypes`): that it
+  exists, the `SELECT` right, and every column it reads. A table created after `Create.RelayAccess` ran isn't granted:
+  run `Create.RelayAccess` again, in the migration that creates it;
+- `relays.checkpoints`: that it exists, the `SELECT`, `INSERT`, and `UPDATE` rights, and its columns.
+
+**An error stops the relay from publishing**, not just one partition: it publishes nothing, logs each finding, and
+checks again after `JournalRelayOptions.ValidationRetryInterval`, until none is found. So do checks that can't run,
+such as with the database down. Each finding names the aggregate type and what's missing.
+
+- **A missing or invalid `<table>_relay_idx`**, or one on other columns, is a warning: the relay reads the whole table
+  for every batch without it. Run Cairn's migrations again, which build it.
+- **Excess rights** follow `TransactionHorizonOptions.PrivilegeCheck`: `Warn` (the default) is a warning, `Fail` an
+  error, `Off` ignores them. They're anything beyond `SELECT` on the journal tables and the catalog, `DELETE` or
+  `TRUNCATE` on `relays.checkpoints`, owning one of them, or a superuser, which is reported once.
+
+Each relay has a health check of its own, `cairn-relay:<relay name>`, tagged `startup` and `ready`:
+
+- **unhealthy** until its startup checks pass, listing what they found, and once the relay has stopped;
+- **degraded** when they passed with warnings, or when a partition the instance holds is further behind than
+  `JournalRelayOptions.LagThreshold` (5 minutes by default; `null` turns it off): the time since the oldest event it
+  read and hasn't acknowledged was recorded. A publish that keeps failing shows as a lag that grows;
+- **healthy** otherwise.
+
+It doesn't query the journal on each probe. An event held behind the transaction horizon isn't read yet, so it isn't
+in this lag: `cairn.relay.horizon.held_event.age` reports it. `AddCairnRelay` only registers the check: add the health
+check service with `services.AddHealthChecks()`, as your host does to report any check.
 
 ## Telemetry
 
@@ -419,6 +461,38 @@ and the number of background writes dropped when the silo stopped (110), at `War
 
 Spans, metrics, and logs carry the aggregate type, and never the organization, the aggregate id, an event's data, or
 an exception's message. Under `LogStorage`, the journal isn't used, so nothing is reported.
+
+### The relay's telemetry
+
+The relay reports through the same `ActivitySource` and `Meter` names, which `CairnRelayTelemetry` holds too, since
+the relay doesn't reference the core package. A host that collects the journal's gets the relay's. The meter is
+created through the host's `IMeterFactory`. Everything carries `cairn.relay.name` and `cairn.aggregate.type`, and
+never the organization, the aggregate id, an event's data, or an exception's message.
+
+| Span | Attributes |
+| --- | --- |
+| `cairn.relay.publish`: one attempt to publish a batch, a producer span | `cairn.relay.name`, `cairn.aggregate.type`, `cairn.event.count`, `cairn.relay.publish.outcome`, and `error.type` on failure |
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `cairn.relay.publishes`: each attempt | counter | `{publish}` | `cairn.relay.name`, `cairn.aggregate.type`, `cairn.relay.publish.outcome`, and `error.type` on failure |
+| `cairn.relay.publish.duration` | histogram | `s` | as `cairn.relay.publishes` |
+| `cairn.relay.retries`: each try after a failed one | counter | `{retry}` | `cairn.relay.name`, `cairn.aggregate.type` |
+| `cairn.relay.batch.events`: the events in each published batch | histogram | `{event}` | `cairn.relay.name`, `cairn.aggregate.type` |
+| `cairn.relay.events`: the events published | counter | `{event}` | `cairn.relay.name`, `cairn.aggregate.type` |
+| `cairn.relay.lag`: from each event's `recorded_at` to its publish | histogram | `s` | `cairn.relay.name`, `cairn.aggregate.type` |
+| `cairn.relay.horizon.held_event.age`: how long the oldest committed event the horizon holds back has waited; 0 when none | gauge, observed | `s` | `cairn.relay.name`, `cairn.aggregate.type` |
+| `cairn.relay.horizon.transaction.age`: how old the oldest transaction that holds an id is, anywhere on the server | gauge, observed | `s` | `cairn.relay.name`, `cairn.aggregate.type` |
+
+- **`cairn.relay.publish.outcome`** is `published`, or `failed` when the publisher threw. A failed attempt's span has
+  the error status, with the exception's type as its description.
+- **The horizon's gauges** are measured by the instance that holds the partition, when a read comes back short of the
+  batch size, at most once per `TransactionHorizonOptions.PollMaxDelay`. A held event's age that grows means a
+  transaction is holding the horizon back. **`cairn.relay.horizon.transaction.age`** is reported only for the
+  transactions the relay's role can see: its own, or every one with
+  [`pg_read_all_stats`](#database-roles).
+
+The relay's logs are under the category `Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting.JournalRelayService`.
 
 ## For grain authors
 
