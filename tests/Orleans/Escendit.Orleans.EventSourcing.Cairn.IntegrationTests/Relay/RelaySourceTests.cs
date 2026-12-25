@@ -134,6 +134,44 @@ public class RelaySourceTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
+    /// Opting in outside a transaction adds the column under the lock timeout, then resets it and builds the index
+    /// concurrently, so the build waits for the transactions already running on the table instead of failing.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenMigrationOutsideATransactionWhenOptingInThenResetsTheLockTimeoutAndBuildsConcurrently()
+    {
+        // An event trigger records each DDL statement with the lock timeout it ran under.
+        const string recordDdl =
+            """
+            CREATE TABLE public.ddl_log (n serial, statement text, lock_timeout text);
+            CREATE FUNCTION public.record_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                INSERT INTO public.ddl_log (statement, lock_timeout)
+                VALUES (current_query(), current_setting('lock_timeout'));
+            END $$;
+            CREATE EVENT TRIGGER record_ddl ON ddl_command_start EXECUTE FUNCTION public.record_ddl();
+            """;
+        const string ddlLog =
+            """
+            SELECT string_agg(split_part(statement, ' journals', 1) || ' | ' || lock_timeout, E'\n' ORDER BY n)
+            FROM public.ddl_log
+            """;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await CreateJournalTableAsync("relay_source_lock_timeout", cancellationToken);
+        await database.ScalarAsync<object>(recordDdl, cancellationToken);
+
+        database.MigrateApplicationUp(ConcurrentApplication);
+
+        Assert.Equal(
+            """
+            ALTER TABLE | 5s
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS "sales_order_relay_idx" ON | 0
+            """.ReplaceLineEndings("\n"),
+            await database.ScalarAsync<string>(ddlLog, cancellationToken));
+    }
+
+    /// <summary>
     /// A concurrent build that failed leaves an invalid index behind. Opting in again drops it and builds the index
     /// again, instead of skipping it, in a transaction or outside one.
     /// </summary>
