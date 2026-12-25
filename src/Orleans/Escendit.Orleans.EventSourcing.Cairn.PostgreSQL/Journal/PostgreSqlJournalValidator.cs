@@ -27,28 +27,6 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
     private const string CatalogQuery =
         $"SELECT {JournalSchema.AggregateTypeColumn}, {JournalSchema.TableNameColumn} FROM {Catalog}";
 
-    // Constant: the table names and the schema are parameters. The tables are looked up in pg_class by name, not with to_regclass,
-    // which fails for a role without USAGE on the schema; the column probe then reports that. The role owns a table
-    // when it's a member of the owner at all: without inheriting its rights, it can still SET ROLE to it.
-    private const string TablesQuery =
-        $"""
-        SELECT expected.table_name,
-               relation.oid IS NOT NULL,
-               coalesce(has_table_privilege(relation.oid, 'SELECT'), false),
-               coalesce(has_table_privilege(relation.oid, 'INSERT'), false),
-               coalesce(has_table_privilege(relation.oid, 'UPDATE'), false),
-               coalesce(has_table_privilege(relation.oid, 'DELETE'), false),
-               coalesce(has_table_privilege(relation.oid, 'TRUNCATE'), false),
-               coalesce(pg_has_role(relation.relowner, 'MEMBER'), false)
-        FROM unnest($1::text[]) WITH ORDINALITY AS expected(table_name, ordinal)
-        LEFT JOIN pg_catalog.pg_class AS relation
-            ON relation.relname = expected.table_name
-           AND relation.relnamespace =
-               (SELECT namespace.oid FROM pg_catalog.pg_namespace AS namespace
-                WHERE namespace.nspname = $2)
-        ORDER BY expected.ordinal
-        """;
-
     /// <summary>
     /// Gets the data source the validator uses.
     /// </summary>
@@ -283,7 +261,7 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         }
 
         List<Expected> readable = [];
-        var rights = await ReadRightsAsync(connection, JournalSchema.Name, expected, cancellationToken);
+        var rights = await TableRights.ReadAsync(connection, JournalSchema.Name, TableNames(expected), cancellationToken);
         for (var i = 0; i < expected.Count; i++)
         {
             if (CheckRights(expected[i], role, superuser, rights[i], findings))
@@ -312,7 +290,7 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         }
 
         List<Expected> readable = [];
-        var rights = await ReadRightsAsync(connection, SnapshotSchema.Name, expected, cancellationToken);
+        var rights = await TableRights.ReadAsync(connection, SnapshotSchema.Name, TableNames(expected), cancellationToken);
         for (var i = 0; i < expected.Count; i++)
         {
             if (CheckSnapshotRights(expected[i], role, superuser, rights[i], findings))
@@ -325,34 +303,6 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         {
             await ProbeSnapshotColumnsAsync(connection, entry, findings, cancellationToken);
         }
-    }
-
-    // The rights on each expected table of a schema, in the order of the tables.
-    private static async Task<List<TableRights>> ReadRightsAsync(
-        NpgsqlConnection connection,
-        string schema,
-        List<Expected> expected,
-        CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand(TablesQuery, connection);
-        string[] tableNames = [.. expected.Select(entry => entry.Table.TableName)];
-        command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = tableNames });
-        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = schema });
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        List<TableRights> rights = [];
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            rights.Add(new TableRights(
-                Exists: reader.GetBoolean(1),
-                Select: reader.GetBoolean(2),
-                Insert: reader.GetBoolean(3),
-                Update: reader.GetBoolean(4),
-                Delete: reader.GetBoolean(5),
-                Truncate: reader.GetBoolean(6),
-                Owns: reader.GetBoolean(7)));
-        }
-
-        return rights;
     }
 
     // Adds what's wrong with one snapshot table's rights, and tells whether its columns can be probed.
@@ -519,14 +469,7 @@ internal sealed class PostgreSqlJournalValidator(NpgsqlDataSource dataSource) : 
         }
     }
 
-    private readonly record struct Expected(string AggregateType, JournalTableStatements Table);
+    private static string[] TableNames(List<Expected> expected) => [.. expected.Select(entry => entry.Table.TableName)];
 
-    private readonly record struct TableRights(
-        bool Exists,
-        bool Select,
-        bool Insert,
-        bool Update,
-        bool Delete,
-        bool Truncate,
-        bool Owns);
+    private readonly record struct Expected(string AggregateType, JournalTableStatements Table);
 }

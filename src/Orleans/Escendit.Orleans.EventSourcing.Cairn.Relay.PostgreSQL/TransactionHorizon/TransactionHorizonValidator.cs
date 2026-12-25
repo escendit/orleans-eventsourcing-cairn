@@ -98,6 +98,38 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
     private static string[] Named(params (bool Holds, string Right)[] rights) =>
         [.. rights.Where(right => right.Holds).Select(right => right.Right)];
 
+    // Describes the rights on a table beyond what the relay needs, SELECT, and on the checkpoints INSERT and UPDATE,
+    // or returns null if it has none.
+    private static string? DescribeExcess(
+        string role,
+        string table,
+        TableRights rights,
+        string consequence,
+        bool includeInsert,
+        bool includeUpdate = true)
+    {
+        List<string> parts = [];
+        if (rights.Owns)
+        {
+            parts.Add($"owns {table}");
+        }
+
+        var excess = Named(
+            (includeInsert && rights.Insert, "INSERT"),
+            (includeUpdate && rights.Update, "UPDATE"),
+            (rights.Delete, "DELETE"),
+            (rights.Truncate, "TRUNCATE"));
+        if (excess.Length > 0)
+        {
+            parts.Add($"has {string.Join(", ", excess)} on {(rights.Owns ? "it" : table)}");
+        }
+
+        return parts.Count == 0
+            ? null
+            : $"The role '{role}' {string.Join(" and ", parts)}, so it can {consequence}. The relay needs only the "
+                + "rights Create.RelayAccess grants.";
+    }
+
     private static async Task<(string Role, bool Superuser)> ReadRoleAsync(
         NpgsqlConnection connection,
         CancellationToken cancellationToken)
@@ -174,32 +206,6 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
             findings.Add(Error(null, message));
             return null;
         }
-    }
-
-    private static async Task<List<TableRights>> ReadRightsAsync(
-        NpgsqlConnection connection,
-        string schema,
-        string[] tableNames,
-        CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand(TransactionHorizonStatements.TableRights, connection);
-        command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = tableNames });
-        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = schema });
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        List<TableRights> rights = [];
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            rights.Add(new TableRights(
-                Exists: reader.GetBoolean(0),
-                Select: reader.GetBoolean(1),
-                Insert: reader.GetBoolean(2),
-                Update: reader.GetBoolean(3),
-                Delete: reader.GetBoolean(4),
-                Truncate: reader.GetBoolean(5),
-                Owns: reader.GetBoolean(6)));
-        }
-
-        return rights;
     }
 
     private static async Task<List<string>> ReadIndexesAsync(
@@ -294,10 +300,10 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
 
         // The catalog's own rights, beyond the SELECT that reading it showed.
         string[] names = [JournalSchema.Catalog, .. tables.Select(table => table.TableName)];
-        var rights = await ReadRightsAsync(connection, JournalSchema.Name, names, cancellationToken);
+        var rights = await TableRights.ReadAsync(connection, JournalSchema.Name, names, cancellationToken);
         if (!superuser)
         {
-            CheckExcess(findings, role, null, Catalog, rights[0], "change the catalog", includeInsert: true);
+            ReportExcess(findings, null, DescribeExcess(role, Catalog, rights[0], "change the catalog", includeInsert: true));
         }
 
         var indexes = await ReadIndexesAsync(connection, tables, cancellationToken);
@@ -316,7 +322,10 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
 
             if (!superuser)
             {
-                CheckExcess(findings, role, aggregateType, qualified, tableRights, "change or delete its events", includeInsert: true);
+                ReportExcess(
+                    findings,
+                    aggregateType,
+                    DescribeExcess(role, qualified, tableRights, "change or delete its events", includeInsert: true));
             }
 
             if (!tableRights.Select)
@@ -362,7 +371,7 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
         List<RelayValidationFinding> findings,
         CancellationToken cancellationToken)
     {
-        var rights = (await ReadRightsAsync(connection, RelaySchema.Name, [RelaySchema.Checkpoints], cancellationToken))[0];
+        var rights = (await TableRights.ReadAsync(connection, RelaySchema.Name, [RelaySchema.Checkpoints], cancellationToken))[0];
         if (!rights.Exists)
         {
             findings.Add(Error(null, $"The table {Checkpoints} doesn't exist: run Cairn's migrations."));
@@ -380,7 +389,10 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
 
         if (!superuser)
         {
-            CheckExcess(findings, role, null, Checkpoints, rights, "delete the relays' checkpoints", includeInsert: false, includeUpdate: false);
+            ReportExcess(
+                findings,
+                null,
+                DescribeExcess(role, Checkpoints, rights, "delete the relays' checkpoints", includeInsert: false, includeUpdate: false));
         }
 
         if (rights.Select && await ProbeAsync(connection, TransactionHorizonStatements.CheckpointsProbe, cancellationToken) is { } problem)
@@ -389,48 +401,11 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
         }
     }
 
-    // Reports the rights on a table beyond what the relay needs: SELECT, and on the checkpoints INSERT and UPDATE.
-    private void CheckExcess(
-        List<RelayValidationFinding> findings,
-        string role,
-        string? aggregateType,
-        string table,
-        TableRights rights,
-        string consequence,
-        bool includeInsert,
-        bool includeUpdate = true)
+    private void ReportExcess(List<RelayValidationFinding> findings, string? aggregateType, string? message)
     {
-        List<string> parts = [];
-        if (rights.Owns)
+        if (message is not null)
         {
-            parts.Add($"owns {table}");
-        }
-
-        var excess = Named(
-            (includeInsert && rights.Insert, "INSERT"),
-            (includeUpdate && rights.Update, "UPDATE"),
-            (rights.Delete, "DELETE"),
-            (rights.Truncate, "TRUNCATE"));
-        if (excess.Length > 0)
-        {
-            parts.Add($"has {string.Join(", ", excess)} on {(rights.Owns ? "it" : table)}");
-        }
-
-        if (parts.Count > 0)
-        {
-            var message =
-                $"The role '{role}' {string.Join(" and ", parts)}, so it can {consequence}. The relay needs only the "
-                + "rights Create.RelayAccess grants.";
             Excess(findings, aggregateType, message);
         }
     }
-
-    private readonly record struct TableRights(
-        bool Exists,
-        bool Select,
-        bool Insert,
-        bool Update,
-        bool Delete,
-        bool Truncate,
-        bool Owns);
 }

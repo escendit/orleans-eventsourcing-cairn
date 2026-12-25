@@ -85,30 +85,6 @@ internal sealed class TransactionHorizonStatements
         """;
 
     /// <summary>
-    /// Reads the role's rights on tables of a schema: <c>$1</c> the table names, <c>$2</c> the schema. One row per
-    /// table, in order: whether it exists, <c>SELECT</c>, <c>INSERT</c>, <c>UPDATE</c>, <c>DELETE</c>,
-    /// <c>TRUNCATE</c>, and whether the role owns it. The tables are looked up in <c>pg_class</c> by name, not with
-    /// <c>to_regclass</c>, which fails for a role without <c>USAGE</c> on the schema. The role owns a table when it's
-    /// a member of the owner at all: without inheriting its rights, it can still <c>SET ROLE</c> to it.
-    /// </summary>
-    public const string TableRights =
-        """
-        SELECT relation.oid IS NOT NULL,
-               coalesce(has_table_privilege(relation.oid, 'SELECT'), false),
-               coalesce(has_table_privilege(relation.oid, 'INSERT'), false),
-               coalesce(has_table_privilege(relation.oid, 'UPDATE'), false),
-               coalesce(has_table_privilege(relation.oid, 'DELETE'), false),
-               coalesce(has_table_privilege(relation.oid, 'TRUNCATE'), false),
-               coalesce(pg_has_role(relation.relowner, 'MEMBER'), false)
-        FROM unnest($1::text[]) WITH ORDINALITY AS expected(table_name, ordinal)
-        LEFT JOIN pg_catalog.pg_class AS relation
-            ON relation.relname = expected.table_name
-           AND relation.relnamespace =
-               (SELECT namespace.oid FROM pg_catalog.pg_namespace AS namespace WHERE namespace.nspname = $2)
-        ORDER BY expected.ordinal
-        """;
-
-    /// <summary>
     /// Reads the state of the relay's index on journal tables: <c>$1</c> the table names, <c>$2</c> the index names.
     /// One row per table, in order: <c>missing</c>, <c>invalid</c>, <c>other</c> (not on
     /// <c>(transaction_id, position)</c>), or <c>valid</c>.
