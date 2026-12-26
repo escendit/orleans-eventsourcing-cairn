@@ -234,6 +234,32 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     }
 
     /// <summary>
+    /// At the smallest batch size, each read fetches two rows and yields one: every batch but the last has more after
+    /// it, and every event is still read once, in order (ADR 0010).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBatchSizeOfOneWhenReadingThenEveryBatchButTheLastHasMore()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_has_more_one", cancellationToken);
+        for (var number = 1; number <= 3; number++)
+        {
+            await journal.AppendAsync("sales.order", "order-01", number, number, cancellationToken);
+        }
+
+        var strategy = journal.CreateStrategy(Relay, horizon => horizon.BatchSize = 1);
+        await using var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken);
+        Assert.NotNull(claim);
+        await using var reader = new ClaimReader(journal, claim, cancellationToken);
+        var batches = await reader.ReadEventsAsync(3);
+
+        Assert.Equal([true, true, false], batches.Select(batch => batch.HasMore));
+        Assert.Equal([1, 2, 3], batches.SelectMany(batch => batch.Events).Select(journal.NumberOf));
+        Assert.True(await reader.FindsNothingAsync());
+    }
+
+    /// <summary>
     /// With everything in place, the startup checks find nothing.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
