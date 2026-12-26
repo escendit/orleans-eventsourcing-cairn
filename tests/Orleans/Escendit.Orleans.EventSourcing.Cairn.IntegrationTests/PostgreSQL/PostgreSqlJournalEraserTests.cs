@@ -339,6 +339,31 @@ public class PostgreSqlJournalEraserTests(PostgreSqlContainerFixture postgres)
         Assert.Equal(1, await CountAsync(database, "org-01", cancellationToken));
     }
 
+    /// <summary>
+    /// Two erasures by type that list the same types in opposite orders, run at once, don't deadlock: both take their
+    /// locks in table name order, and together they delete each event once.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTypesListedInOppositeOrdersWhenErasingConcurrentlyThenBothSucceed()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await MigrateAsync(postgres, "eraser_by_type_concurrent", cancellationToken);
+        await using var services = CreateEraserServices(database.DataSource);
+        await AppendBothOrganizationsAsync(services.GetRequiredService<IJournalStore>(), cancellationToken);
+        await WriteSnapshotsAsync(services.GetRequiredService<IJournalSnapshotStore>(), cancellationToken);
+        var eraser = services.GetRequiredService<IJournalEraser>();
+
+        var erased = await Task.WhenAll(
+            eraser.EraseOrganizationAsync("org-01", ["sales.order", "sales.invoice"], cancellationToken),
+            eraser.EraseOrganizationAsync("org-01", ["sales.invoice", "sales.order"], cancellationToken));
+
+        Assert.Equal(3, erased.Sum());
+        Assert.Equal(0, await CountAsync(database, "org-01", cancellationToken));
+        Assert.Equal(0, await CountSnapshotsAsync(database, "org-01", cancellationToken));
+        Assert.Equal(2, await CountAsync(database, "org-02", cancellationToken));
+    }
+
     private static ServiceProvider CreateEraserServices(NpgsqlDataSource dataSource) =>
         new ServiceCollection()
             .AddSingleton(dataSource)

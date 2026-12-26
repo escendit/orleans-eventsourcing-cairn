@@ -30,6 +30,9 @@ public class PostgreSqlJournalEraserTests
         "sales.order\"; DROP TABLE journals.aggregates; --",
         "aggregates",
         new string('a', 50),
+        "sales.order\0",
+        "sales.\u00f6rder",
+        " sales.order",
     ];
 
     /// <summary>
@@ -107,6 +110,24 @@ public class PostgreSqlJournalEraserTests
 
         Assert.Equal("aggregateTypes", exception.ParamName);
         Assert.Contains(aggregateType, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An aggregate type whose table name is exactly as long as allowed passes the checks: the erasure gets as far as
+    /// connecting, which fails, as nothing listens there.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenLongestValidAggregateTypeWhenErasingThenPassesTheChecks()
+    {
+        await using var dataSource = NpgsqlDataSource.Create(ConnectionString);
+        var eraser = new PostgreSqlJournalEraser(dataSource);
+
+        await Assert.ThrowsAsync<NpgsqlException>(
+            () => eraser.EraseOrganizationAsync(
+                "org-01",
+                ["sales.order", new string('a', JournalTableName.MaxBytes)],
+                TestContext.Current.CancellationToken));
     }
 
     /// <summary>
