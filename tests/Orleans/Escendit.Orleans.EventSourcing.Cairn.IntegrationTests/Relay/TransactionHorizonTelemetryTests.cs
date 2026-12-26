@@ -307,6 +307,55 @@ public class TransactionHorizonTelemetryTests(PostgreSqlContainerFixture postgre
     }
 
     /// <summary>
+    /// A claim lost while the relay holds a batch, here because its connection ends, stops measuring, even when the
+    /// token it reads with doesn't follow <see cref="IRelayClaim.Lost"/>: the held batch's next wait doesn't measure on
+    /// the broken connection, and the claim still disposes cleanly, removing the gauges (#77).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBatchHeldWhenClaimIsLostThenStopsMeasuringAndDisposes()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_measure_held_lost", cancellationToken);
+        await journal.AppendAsync("sales.order", "order-03", 1, 3, cancellationToken);
+        var services = journal.CreateRelayServices(Relay, journal.RelayDataSource, configure: null);
+        using var gauges = new Gauges(services.GetRequiredService<IMeterFactory>());
+        await using var pending = await journal.BeginAppendAsync("order-01", 1, 1, cancellationToken);
+        await HoldEventBackAsync(journal, cancellationToken);
+        var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
+        var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken)
+            ?? throw new InvalidOperationException("The partition is held elsewhere.");
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = claim.Lost.Register(() => lost.TrySetResult());
+        var reading = claim.ReadAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        Exception? disposing;
+        try
+        {
+            Assert.True(await reading.MoveNextAsync());
+            await WaitForHeldBatchMeasureAsync(journal, cancellationToken);
+            await journal.LoseClaimsAsync(cancellationToken);
+
+            // The lock check's timer was armed with the claim, and skipped by the wait for the measure's.
+            journal.Time.Advance(RelayJournal.LockCheckInterval);
+            await lost.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            journal.Time.Advance(RelayJournal.PollDelay);
+            journal.Time.Advance(RelayJournal.PollDelay);
+            disposing = await Record.ExceptionAsync(async () =>
+            {
+                await reading.DisposeAsync();
+                await claim.DisposeAsync();
+            });
+        }
+        finally
+        {
+            await claim.DisposeAsync();
+        }
+
+        Assert.Null(disposing);
+        Assert.Empty(gauges.Observe(HeldEventAge));
+    }
+
+    /// <summary>
     /// End to end, through the relay's loop: while the publisher keeps failing, and a transaction holds the horizon
     /// back, the gauges follow the held event rather than keep the value from before the broker failed (#77).
     /// </summary>

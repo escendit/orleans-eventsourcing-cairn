@@ -105,7 +105,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
             _read = position;
 
             // The relay holds the batch until it's published, however long its retries take: measure meanwhile (#77).
-            using var held = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposing.Token);
+            using var held = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposing.Token, _lost.Token);
             _measuringWhileHeld = MeasureWhileHeldAsync(held.Token, cancellationToken);
             try
             {
@@ -249,9 +249,11 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         }
     }
 
-    // Measures once per longest poll while the relay holds a batch, until it asks for the next one or the claim ends.
-    // The wait ends when the batch is no longer held; a statement under way doesn't, so it never leaves the connection
-    // cancelled mid-statement. A connection that breaks loses the claim, as a read would: the relay sees Lost cancelled.
+    // Measures once per longest poll while the relay holds a batch, until it asks for the next one, or the claim ends
+    // or is lost. The wait ends when the batch is no longer held; a statement under way doesn't, so it never leaves the
+    // connection cancelled mid-statement. A connection that breaks loses the claim, as a read would: the relay sees
+    // Lost cancelled. Whatever loses the claim does so before it lets the connection go, so a measure that waited for
+    // the connection meanwhile finds the claim lost, and ends, rather than fail on a connection that's closed.
     private async Task MeasureWhileHeldAsync(CancellationToken held, CancellationToken cancellationToken)
     {
         try
@@ -264,11 +266,15 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         }
         catch (OperationCanceledException) when (held.IsCancellationRequested || cancellationToken.IsCancellationRequested)
         {
-            // No longer held, or the relay stops, or the claim ends.
+            // No longer held, or the relay stops, or the claim ends or is lost.
         }
         catch (NpgsqlException)
         {
             // Lost with the connection.
+        }
+        catch (InvalidOperationException) when (_lost.IsCancellationRequested)
+        {
+            // Lost before the measure had the connection, which is closed.
         }
     }
 
@@ -371,6 +377,12 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
                         return;
                     }
                 }
+                catch (NpgsqlException)
+                {
+                    // Lost before the connection is let go, as a statement that breaks it in UseConnectionAsync is.
+                    await _lost.CancelAsync();
+                    return;
+                }
                 finally
                 {
                     _gate.Release();
@@ -380,10 +392,6 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Disposing.
-        }
-        catch (NpgsqlException)
-        {
-            await _lost.CancelAsync();
         }
     }
 }
