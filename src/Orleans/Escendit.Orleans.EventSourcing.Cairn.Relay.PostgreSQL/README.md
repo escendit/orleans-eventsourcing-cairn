@@ -10,7 +10,7 @@ services.AddNpgsqlDataSource(relayConnectionString, serviceKey: "relay-db");   /
 services.AddCairnRelay("orders-to-streams", relay => relay
     .WithPublisher<OrleansStreamJournalEventPublisher>()
     .UsePostgreSql("relay-db", postgres => postgres.UseTransactionHorizon(options =>
-        options.AggregateTypes = ["sales.order"])));                          // or leave empty for every type
+        options.AggregateTypes = ["sales.order"])));                          // or leave empty for every opted-in type
 ```
 
 - Each aggregate type is read from its table, below `pg_snapshot_xmin(pg_current_snapshot())`, in
@@ -23,16 +23,21 @@ services.AddCairnRelay("orders-to-streams", relay => relay
   the relay's name and the aggregate type; two types of one relay whose keys collide are refused, and a collision
   across two relays only makes one wait while the other holds its claim.
 - It polls with backoff (`PollMinDelay` to `PollMaxDelay`), with no `LISTEN`/`NOTIFY`.
-- Grant the relay's role with `Create.RelayAccess` in your migrations, and run Cairn's migrations first.
+- It reads only the aggregate types opted in with `Create.RelaySource` in your migrations, which adds the relay's
+  column and index to the journal table: with `AggregateTypes` empty, every one of them, and one opted in later from
+  its next read of the catalog, from its first event. Grant the relay's role with `Create.RelayAccess`, and run
+  Cairn's migrations first.
 - Its startup checks find, as errors, a table, a column, `relays.checkpoints`, a right, or a schema version the relay
   needs and doesn't have, naming the aggregate type: run `Create.RelayAccess` again for a table created after it ran.
-  A missing or invalid `<table>_relay_idx` is a warning. Rights beyond what it needs follow `PrivilegeCheck`: `Warn`
+  A type listed in `AggregateTypes` that isn't opted in is an error that names `Create.RelaySource`. A missing or
+  invalid `<table>_relay_idx` is a warning. Rights beyond what it needs follow `PrivilegeCheck`: `Warn`
   (the default), `Fail`, or `Off`.
 - It measures what holds the horizon back, for each aggregate type it holds: `cairn.relay.horizon.held_event.age`, and
   `cairn.relay.horizon.transaction.age`, which needs `pg_read_all_stats` to see other roles' transactions. That right
   is optional, and never granted by `Create.RelayAccess`.
 
 **In development for version 2.** The design is in
-[ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md).
+[ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md)
+and [ADR 0009](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md).
 
 The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md).

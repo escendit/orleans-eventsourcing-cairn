@@ -136,6 +136,15 @@ public sealed partial class JournalDatabase : IAsyncDisposable
         RunApplication(migrationsNamespace, runner => runner.MigrateUp(version));
 
     /// <summary>
+    /// Runs an application's migrations, in one namespace of this assembly, up to the latest version, in a runner
+    /// whose services are changed after the application's are added, such as its <see cref="RunnerOptions"/>.
+    /// </summary>
+    /// <param name="migrationsNamespace">The namespace of the application's migrations.</param>
+    /// <param name="configureServices">Changes the runner's services.</param>
+    public void MigrateApplicationUp(string migrationsNamespace, Action<IServiceCollection> configureServices) =>
+        RunApplication(migrationsNamespace, runner => runner.MigrateUp(), configureServices);
+
+    /// <summary>
     /// Rolls an application's migrations, in one namespace of this assembly, back to a version.
     /// </summary>
     /// <param name="migrationsNamespace">The namespace of the application's migrations.</param>
@@ -222,7 +231,10 @@ public sealed partial class JournalDatabase : IAsyncDisposable
         Run(services, run);
     }
 
-    private void RunApplication(string migrationsNamespace, Action<IMigrationRunner> run)
+    private void RunApplication(
+        string migrationsNamespace,
+        Action<IMigrationRunner> run,
+        Action<IServiceCollection>? configureServices = null)
     {
         var services = new ServiceCollection()
             .AddFluentMigratorCore()
@@ -231,6 +243,7 @@ public sealed partial class JournalDatabase : IAsyncDisposable
                 .WithGlobalConnectionString(ConnectionString)
                 .WithMigrationsIn(Assembly.GetExecutingAssembly()))
             .Configure<TypeFilterOptions>(options => options.Namespace = migrationsNamespace);
+        configureServices?.Invoke(services);
         Run(services, run);
     }
 }

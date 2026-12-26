@@ -1,4 +1,4 @@
-# Design
+﻿# Design
 
 How Cairn is built, and why. This is the design of epic #2, with the reasons behind each decision. The rules that
 follow from it are in the guides in [`docs/agents/`](agents/), and the decisions taken since are in the
@@ -27,9 +27,12 @@ Version 2 adds:
   packages: `Escendit.Orleans.EventSourcing.Cairn.Relay`, which knows no database, and
   `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`. It reads the journal below the oldest running transaction,
   so it never skips an event that commits late, as
-  [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) decides. A relay reads every catalogued aggregate
-  type, or only those listed in `TransactionHorizonOptions.AggregateTypes`, for a role granted only some of them with
-  `Create.RelayAccess(role, aggregateTypes)`.
+  [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) decides. The relay's column and index are opt-in,
+  per aggregate type: the application's migrations add them with `Create.RelaySource("sales.order")`, and Cairn's
+  migrations change no journal table, so an aggregate type that isn't relayed appends as in version 1
+  ([ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md)). A relay reads every catalogued
+  aggregate type opted in, or only those listed in `TransactionHorizonOptions.AggregateTypes`, for a role granted only
+  some of them with `Create.RelayAccess(role, aggregateTypes)`.
 
 Not in version 1:
 
@@ -112,6 +115,10 @@ Each aggregate type also has a snapshot table, with the same name in the `snapsh
 (`snapshots.sales_order`), which `Create.JournalTable` creates with the journal table, and Cairn's migration that
 creates the schema creates for every aggregate type already in the catalog
 ([ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md)).
+
+A journal table has the relay's column and index only once `Create.RelaySource` opts its aggregate type in, in the
+application's migrations; `Create.JournalTable` creates it without them
+([ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md)).
 
 Table names match `^[a-z][a-z0-9_]*$`, are at most 49 bytes long so their constraint names fit PostgreSQL's 63-byte
 limit, and aren't `aggregates`, `position`, or `schema_version`, which the schema already uses.
@@ -493,3 +500,8 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
   methods start with `With`.
 - [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) (#50): how the relay reads the
   journal, through a strategy per database, starting with PostgreSQL's transaction horizon.
+- [ADR 0008](decisions/0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md)
+  (#53): a health check per relay, and the open transactions read only when the relay's role is granted
+  `pg_read_all_stats`.
+- [ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md) (#53): the relay's
+  column and index are opt-in, per aggregate type, with `Create.RelaySource`.

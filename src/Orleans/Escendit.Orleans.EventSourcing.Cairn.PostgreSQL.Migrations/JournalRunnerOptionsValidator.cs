@@ -10,10 +10,11 @@ using Microsoft.Extensions.Options;
 /// Validates the <see cref="RunnerOptions"/> of Cairn's runner: it can't use one transaction for the whole session.
 /// </summary>
 /// <remarks>
-/// Cairn's migration that builds the relay's index on every journal table runs outside a transaction, since
-/// PostgreSQL doesn't allow <c>CREATE INDEX CONCURRENTLY</c> in one. Under <see cref="RunnerOptions.TransactionPerSession"/>,
-/// FluentMigrator runs such a migration inside the session's transaction, where it would fail. Cairn's runner is its own
-/// (see <see cref="JournalMigrationRunnerBuilderExtensions.AddCairnJournal"/>), so this doesn't touch the application's.
+/// Cairn's migrations are written to run each in a transaction of its own, FluentMigrator's default, or outside a
+/// transaction where PostgreSQL requires it, as to build an index concurrently. Under
+/// <see cref="RunnerOptions.TransactionPerSession"/>, FluentMigrator runs every migration inside the session's
+/// transaction, so it keeps that choice from them. Cairn's runner is its own (see
+/// <see cref="JournalMigrationRunnerBuilderExtensions.AddCairnJournal"/>), so this doesn't touch the application's.
 /// </remarks>
 internal sealed class JournalRunnerOptionsValidator : IValidateOptions<RunnerOptions>
 {
@@ -23,10 +24,10 @@ internal sealed class JournalRunnerOptionsValidator : IValidateOptions<RunnerOpt
         ArgumentNullException.ThrowIfNull(options);
         return options.TransactionPerSession
             ? ValidateOptionsResult.Fail(
-                $"Cairn's runner can't use {nameof(RunnerOptions.TransactionPerSession)}: one of Cairn's migrations "
-                + "builds an index on every journal table concurrently, which PostgreSQL only allows outside a "
-                + "transaction. Run Cairn's migrations in a runner of their own, with one transaction per migration, "
-                + "FluentMigrator's default. Nothing was migrated.")
+                $"Cairn's runner can't use {nameof(RunnerOptions.TransactionPerSession)}: Cairn's migrations each run "
+                + "in a transaction of their own, or outside a transaction where PostgreSQL requires it. Run Cairn's "
+                + "migrations in a runner of their own, with one transaction per migration, FluentMigrator's default. "
+                + "Nothing was migrated.")
             : ValidateOptionsResult.Success;
     }
 }

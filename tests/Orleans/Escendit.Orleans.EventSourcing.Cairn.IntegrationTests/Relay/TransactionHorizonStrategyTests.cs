@@ -4,7 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Relay;
 
 using System.Diagnostics;
-using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.Sales;
+using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelayAddedLater;
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Relay.Contract;
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
@@ -16,6 +16,7 @@ using Npgsql;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 using Xunit;
+using M20261221130200RelaySalesInvoice = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceInvoice.M20261221130200RelaySalesInvoice;
 using RelayAll = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelayAll.M20261221130100GrantRelayAccess;
 
 /// <summary>
@@ -124,7 +125,8 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     }
 
     /// <summary>
-    /// An aggregate type catalogued after the relay started is a partition the next time the relay lists them.
+    /// An aggregate type catalogued and opted in after the relay started is a partition the next time the relay lists
+    /// them.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
@@ -132,9 +134,8 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await JournalDatabase.CreateAsync(postgres, "horizon_new_type", cancellationToken);
-        await database.EnsureRoleAsync(M20261221130000CreateSalesOrderJournal.Role, cancellationToken);
         database.MigrateCairnUp();
-        var sales = typeof(M20261221130000CreateSalesOrderJournal).Namespace!;
+        var sales = typeof(M20261221130000CreateRelayedSalesOrderJournal).Namespace!;
         database.MigrateApplicationUp(sales, 20261221130000);
         await using var services = CreateServices(database.DataSource);
         var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
@@ -146,6 +147,58 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
         Assert.Equal(
             ["sales.invoice", "sales.order"],
             (await strategy.GetPartitionsAsync(Relay, cancellationToken)).Select(partition => partition.Name));
+    }
+
+    /// <summary>
+    /// A journal table without the relay's column isn't relayed, whether every aggregate type is relayed or it's
+    /// listed: the startup checks report a listed one.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTableWithoutTheRelayColumnWhenListingPartitionsThenItIsNotRelayed()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_not_opted_in", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            "ALTER TABLE journals.sales_invoice DROP COLUMN transaction_id",
+            cancellationToken);
+
+        var every = await journal.CreateStrategy(Relay).GetPartitionsAsync(Relay, cancellationToken);
+        var listed = await journal.CreateStrategy(Relay, options => options.AggregateTypes = ["sales.invoice", "sales.order"])
+            .GetPartitionsAsync(Relay, cancellationToken);
+
+        Assert.Equal(["sales.order"], every.Select(partition => partition.Name));
+        Assert.Equal(["sales.order"], listed.Select(partition => partition.Name));
+    }
+
+    /// <summary>
+    /// An aggregate type opted in with <c>Create.RelaySource</c> after the relay started is a partition the next time
+    /// the relay lists them, and its claim reads it from its first event, appended before it was opted in.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAggregateTypeOptedInLaterWhenListingPartitionsAgainThenItIsReadFromItsFirstEvent()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_opted_in_later", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            "ALTER TABLE journals.sales_invoice DROP COLUMN transaction_id",
+            cancellationToken);
+        await journal.AppendAsync("sales.invoice", "invoice-01", 1, 1, cancellationToken);
+        var strategy = journal.CreateStrategy(Relay);
+        var before = await strategy.GetPartitionsAsync(Relay, cancellationToken);
+
+        journal.Database.MigrateApplicationUp(typeof(M20261221130200RelaySalesInvoice).Namespace!);
+
+        Assert.Equal(["sales.order"], before.Select(partition => partition.Name));
+        Assert.Equal(
+            ["sales.invoice", "sales.order"],
+            (await strategy.GetPartitionsAsync(Relay, cancellationToken)).Select(partition => partition.Name));
+        await using var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.invoice"), cancellationToken);
+        Assert.NotNull(claim);
+        await using var reader = new ClaimReader(journal, claim, cancellationToken);
+        var relayed = (await reader.ReadEventsAsync(1)).SelectMany(batch => batch.Events);
+        Assert.Equal([1], relayed.Select(journal.NumberOf));
     }
 
     /// <summary>
@@ -162,7 +215,8 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     }
 
     /// <summary>
-    /// A schema older than the relay needs, such as without the relay's indexes, is an error that names the version.
+    /// A schema older than the relay needs, such as without the <c>relays</c> schema, is an error that names the
+    /// version.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
@@ -170,13 +224,13 @@ public class TransactionHorizonStrategyTests(PostgreSqlContainerFixture postgres
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_old_schema", cancellationToken);
-        journal.Database.MigrateCairnDown(20261224100000);
+        journal.Database.MigrateCairnDown(20261223131742);
 
         var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
 
         Assert.Equal(RelayFindingSeverity.Error, finding.Severity);
         Assert.Null(finding.AggregateType);
-        Assert.Contains("20261224100100", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("20261224100000", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

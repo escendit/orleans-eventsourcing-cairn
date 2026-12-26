@@ -80,8 +80,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
                 "authid:text:NO",
                 "occurred_at:timestamp with time zone:NO",
                 "raised_at:timestamp with time zone:NO",
-                "recorded_at:timestamp with time zone:NO",
-                "transaction_id:xid8:NO"),
+                "recorded_at:timestamp with time zone:NO"),
             actual);
     }
 
@@ -112,24 +111,22 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
-    /// The journal table has the relay's index on <c>(transaction_id, position)</c>, valid, since it's built with the
-    /// table (ADR 0007).
+    /// The journal table has no index but its constraints': the relay's index comes with <c>Create.RelaySource</c>,
+    /// only for an aggregate type that's relayed (ADR 0009).
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task GivenJournalWhenCreatingAJournalTableThenHasTheRelayIndex()
+    public async Task GivenJournalWhenCreatingAJournalTableThenHasNoRelayIndex()
     {
-        const string relayIndex =
+        const string indexes =
             """
-            SELECT pg_get_indexdef(indexrelid) || ' ' || indisvalid::text FROM pg_catalog.pg_index
-            WHERE indexrelid = to_regclass('journals.sales_order_relay_idx')
+            SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_catalog.pg_indexes
+            WHERE schemaname = 'journals' AND tablename = 'sales_order'
             """;
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await MigrateAsync("journal_table_relay_index", cancellationToken);
 
-        Assert.Equal(
-            "CREATE INDEX sales_order_relay_idx ON journals.sales_order USING btree (transaction_id, \"position\") true",
-            await database.ScalarAsync<string>(relayIndex, cancellationToken));
+        Assert.Equal("sales_order_id_key,sales_order_pkey", await database.ScalarAsync<string>(indexes, cancellationToken));
     }
 
     /// <summary>
@@ -287,7 +284,7 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         await using var readTable = new NpgsqlCommand("SELECT version FROM public.cairn_version_info", connection);
         var exception = await Assert.ThrowsAsync<PostgresException>(() => readTable.ExecuteScalarAsync(cancellationToken));
 
-        Assert.Equal(20261224100100L, version);
+        Assert.Equal(20261224100000L, version);
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, exception.SqlState);
     }
 
@@ -515,6 +512,29 @@ public class JournalTableTests(PostgreSqlContainerFixture postgres)
         Assert.Contains("'sales.order'", message, StringComparison.Ordinal);
         Assert.Contains("sales_order_relay_idx", message, StringComparison.Ordinal);
         Assert.Equal("sales.order.relay.idx", await database.ScalarAsync<string>(catalog, cancellationToken));
+    }
+
+    /// <summary>
+    /// Creating a journal table whose name is another aggregate type's relay index name fails too, although that
+    /// index doesn't exist yet: the name stays free for <c>Create.RelaySource</c>.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenCataloguedTableWhenCreatingAJournalTableWithItsRelayIndexNameThenFailsAndChangesNothing()
+    {
+        const string catalog = "SELECT string_agg(aggregate_type, ',' ORDER BY aggregate_type) FROM journals.aggregates";
+        var colliding = typeof(Applications.Colliding.RelayIndexSecond.M20261221130000CreateSalesOrderJournal).Namespace!;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await JournalDatabase.CreateAsync(postgres, "journal_table_collide_relay_second", cancellationToken);
+        database.MigrateCairnUp();
+        database.MigrateApplicationUp(colliding, FirstApplicationVersion);
+
+        var exception = Assert.ThrowsAny<Exception>(() => database.MigrateApplicationUp(colliding));
+
+        var message = FindCatalogError(exception).Message;
+        Assert.Contains("'sales.order.relay.idx'", message, StringComparison.Ordinal);
+        Assert.Contains("the relay index name of the catalogued table sales_order", message, StringComparison.Ordinal);
+        Assert.Equal("sales.order", await database.ScalarAsync<string>(catalog, cancellationToken));
     }
 
     /// <summary>

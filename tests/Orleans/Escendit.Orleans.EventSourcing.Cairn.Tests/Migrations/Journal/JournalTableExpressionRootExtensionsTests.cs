@@ -168,7 +168,6 @@ public class JournalTableExpressionRootExtensionsTests
             expression => Assert.NotNull(Assert.IsType<PerformDBOperationExpression>(expression).Operation),
             expression => Assert.IsType<CreateTableExpression>(expression),
             expression => Assert.IsType<CreateConstraintExpression>(expression),
-            expression => Assert.IsType<CreateIndexExpression>(expression),
             expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
             expression => Assert.IsType<InsertDataExpression>(expression),
             expression => Assert.IsType<ExecuteSqlStatementExpression>(expression),
@@ -192,7 +191,7 @@ public class JournalTableExpressionRootExtensionsTests
             [
                 "organization", "aggregate_id", "version", "position", "id", "source", "type", "datacontenttype",
                 "dataschema", "partitionkey", "data", "dataref", "correlationid", "causationid", "traceparent",
-                "tracestate", "authtype", "authid", "occurred_at", "raised_at", "recorded_at", "transaction_id",
+                "tracestate", "authtype", "authid", "occurred_at", "raised_at", "recorded_at",
             ],
             table.Columns.Select(column => column.Name));
         Assert.Equal(
@@ -205,26 +204,19 @@ public class JournalTableExpressionRootExtensionsTests
     }
 
     /// <summary>
-    /// The table has the relay's column, <c>transaction_id xid8 NOT NULL</c>, whose default is the inserting
-    /// transaction's id, and the relay's index on <c>(transaction_id, position)</c> (ADR 0007).
+    /// The table has neither the relay's column nor its index: <c>Create.RelaySource</c> adds them, for an aggregate
+    /// type that's relayed (ADR 0009).
     /// </summary>
     [Fact]
-    public void GivenAggregateTypeWhenCreatingAJournalTableThenAddsTheRelayColumnAndIndex()
+    public void GivenAggregateTypeWhenCreatingAJournalTableThenAddsNoRelayColumnOrIndex()
     {
         var context = CreateContext();
 
         new CreateExpressionRoot(context).JournalTable("sales.order");
 
         var table = Assert.Single(context.Expressions.OfType<CreateTableExpression>());
-        var column = Assert.Single(table.Columns, column => column.Name == "transaction_id");
-        Assert.Equal("xid8", column.CustomType);
-        Assert.False(column.IsNullable);
-        Assert.Equal("pg_current_xact_id()", Assert.IsType<RawSql>(column.DefaultValue).Value);
-        var index = Assert.Single(context.Expressions.OfType<CreateIndexExpression>()).Index;
-        Assert.Equal("sales_order_relay_idx", index.Name);
-        Assert.Equal("journals", index.SchemaName);
-        Assert.Equal("sales_order", index.TableName);
-        Assert.Equal(["transaction_id", "position"], index.Columns.Select(indexColumn => indexColumn.Name));
+        Assert.DoesNotContain(table.Columns, column => column.Name == "transaction_id");
+        Assert.Empty(context.Expressions.OfType<CreateIndexExpression>());
     }
 
     /// <summary>

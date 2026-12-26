@@ -16,14 +16,14 @@ using Microsoft.Extensions.Options;
 public static class JournalMigrationRunnerBuilderExtensions
 {
     /// <summary>
-    /// Adds Cairn's migrations, which create the <c>journals</c> schema, the catalog, and the shared sequence, and
-    /// later change the shape of every journal table, with Cairn's own version table.
+    /// Adds Cairn's migrations, which create the <c>journals</c> schema, the catalog, the shared sequence, and the
+    /// <c>relays</c> schema, and later change the shape of every journal table, with Cairn's own version table.
     /// </summary>
     /// <remarks>
     /// Use a runner of its own for Cairn's migrations, and run it before the application's runner, whose
     /// migrations call <c>Create.JournalTable</c>. A FluentMigrator runner keeps one version table, so the two
-    /// histories stay apart. The runner can't use <see cref="RunnerOptions.TransactionPerSession"/>: one of Cairn's
-    /// migrations builds indexes concurrently, outside a transaction, and resolving the runner fails with it.
+    /// histories stay apart. The runner can't use <see cref="RunnerOptions.TransactionPerSession"/>, which would run
+    /// every one of Cairn's migrations in the session's transaction: resolving the runner fails with it.
     /// </remarks>
     /// <param name="builder">The runner builder.</param>
     /// <param name="configure">Configures the options, such as the version table's name, or <see langword="null"/>

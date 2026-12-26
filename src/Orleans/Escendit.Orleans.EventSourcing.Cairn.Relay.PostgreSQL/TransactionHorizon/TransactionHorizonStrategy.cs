@@ -104,21 +104,21 @@ internal sealed class TransactionHorizonStrategy(
         new TransactionHorizonValidator(dataSource, options).ValidateAsync(relay, cancellationToken);
 
     /// <summary>
-    /// Reads the catalog: every aggregate type, and its table.
+    /// Reads the catalog: every aggregate type, its table, and whether the table has the relay's column.
     /// </summary>
     /// <param name="connection">The connection.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The table name of each aggregate type.</returns>
-    internal static async Task<Dictionary<string, string>> ReadCatalogAsync(
+    /// <returns>The catalogued table of each aggregate type.</returns>
+    internal static async Task<Dictionary<string, CataloguedTable>> ReadCatalogAsync(
         NpgsqlConnection connection,
         CancellationToken cancellationToken)
     {
-        Dictionary<string, string> catalog = new(StringComparer.Ordinal);
+        Dictionary<string, CataloguedTable> catalog = new(StringComparer.Ordinal);
         await using var command = new NpgsqlCommand(TransactionHorizonStatements.Catalog, connection);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            catalog[reader.GetString(0)] = reader.GetString(1);
+            catalog[reader.GetString(0)] = new CataloguedTable(reader.GetString(1), reader.GetBoolean(2), reader.GetBoolean(3));
         }
 
         return catalog;
@@ -126,15 +126,17 @@ internal sealed class TransactionHorizonStrategy(
 
     /// <summary>
     /// Returns the catalogued aggregate types a relay reads: the listed ones, or every one, with the table derived
-    /// from it, in ordinal order.
+    /// from it, in ordinal order. One whose table exists without the relay's column isn't read, even listed, which the
+    /// startup checks report.
     /// </summary>
     /// <param name="catalog">The catalog.</param>
     /// <param name="options">The relay's options.</param>
     /// <returns>The aggregate types.</returns>
-    internal static IEnumerable<string> Select(Dictionary<string, string> catalog, TransactionHorizonOptions options) =>
+    internal static IEnumerable<string> Select(Dictionary<string, CataloguedTable> catalog, TransactionHorizonOptions options) =>
         catalog
             .Where(entry => options.AggregateTypes.Count == 0 || options.AggregateTypes.Contains(entry.Key, StringComparer.Ordinal))
-            .Where(entry => string.Equals(Derive(entry.Key), entry.Value, StringComparison.Ordinal))
+            .Where(entry => string.Equals(Derive(entry.Key), entry.Value.TableName, StringComparison.Ordinal))
+            .Where(entry => !entry.Value.IsNotOptedIn)
             .Select(entry => entry.Key)
             .Order(StringComparer.Ordinal);
 
@@ -206,7 +208,7 @@ internal sealed class TransactionHorizonStrategy(
             : TransactionHorizonPosition.Start;
     }
 
-    private async Task<Dictionary<string, string>> ReadCatalogAsync(CancellationToken cancellationToken)
+    private async Task<Dictionary<string, CataloguedTable>> ReadCatalogAsync(CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         return await ReadCatalogAsync(connection, cancellationToken);

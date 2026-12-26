@@ -188,7 +188,7 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
     }
 
     // The catalog's rows, or null when the role can't read it, which is then a finding.
-    private static async Task<Dictionary<string, string>?> ReadCatalogAsync(
+    private static async Task<Dictionary<string, CataloguedTable>?> ReadCatalogAsync(
         NpgsqlConnection connection,
         string role,
         List<RelayValidationFinding> findings,
@@ -246,9 +246,15 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
         }
     }
 
-    private void CheckCatalog(string relay, Dictionary<string, string> catalog, List<RelayValidationFinding> findings)
+    // Catalogued with the derived table, which exists, but without the relay's column.
+    private static bool IsNotOptedIn(Dictionary<string, CataloguedTable> catalog, string aggregateType) =>
+        catalog.TryGetValue(aggregateType, out var table)
+        && table.IsNotOptedIn
+        && string.Equals(TransactionHorizonStrategy.Derive(aggregateType), table.TableName, StringComparison.Ordinal);
+
+    private void CheckCatalog(string relay, Dictionary<string, CataloguedTable> catalog, List<RelayValidationFinding> findings)
     {
-        foreach (var (aggregateType, tableName) in catalog)
+        foreach (var (aggregateType, (tableName, _, _)) in catalog)
         {
             if (!string.Equals(TransactionHorizonStrategy.Derive(aggregateType), tableName, StringComparison.Ordinal))
             {
@@ -264,6 +270,16 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
             var message =
                 $"The aggregate type '{aggregateType}' is listed in {nameof(TransactionHorizonOptions.AggregateTypes)}, "
                 + $"but isn't in {Catalog}.";
+            findings.Add(Error(aggregateType, message));
+        }
+
+        foreach (var aggregateType in options.AggregateTypes.Where(type => IsNotOptedIn(catalog, type)))
+        {
+            var message =
+                $"The journal table {JournalSchema.Name}.{catalog[aggregateType].TableName} of the aggregate type "
+                + $"'{aggregateType}', listed in {nameof(TransactionHorizonOptions.AggregateTypes)}, has no "
+                + $"{RelaySchema.TransactionIdColumn} column, so the relay can't read it. Opt it in with "
+                + $"Create.RelaySource(\"{aggregateType}\") in a migration.";
             findings.Add(Error(aggregateType, message));
         }
 
@@ -358,7 +374,8 @@ internal sealed class TransactionHorizonValidator(NpgsqlDataSource dataSource, T
             {
                 var message =
                     $"The journal table {qualified} of the aggregate type '{aggregateType}' {indexProblem}, so the "
-                    + "relay reads the whole table for every batch. Run Cairn's migrations again, which build it.";
+                    + "relay reads the whole table for every batch. Run "
+                    + $"Create.RelaySource(\"{aggregateType}\") again, in a migration, which builds it.";
                 findings.Add(new RelayValidationFinding(aggregateType, RelayFindingSeverity.Warning, message));
             }
         }

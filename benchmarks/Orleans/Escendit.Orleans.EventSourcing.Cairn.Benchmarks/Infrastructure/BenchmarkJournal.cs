@@ -51,11 +51,23 @@ public sealed class BenchmarkJournal : IAsyncDisposable
     public IJournalSnapshotStore SnapshotStore => _services.GetRequiredService<IJournalSnapshotStore>();
 
     /// <summary>
-    /// Starts a PostgreSQL server, and migrates Cairn's journal and the <c>bench.ledger</c> table on it.
+    /// Starts a PostgreSQL server, and migrates Cairn's journal and the <c>bench.ledger</c> table on it, opted in to
+    /// the relay.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The journal.</returns>
-    public static async Task<BenchmarkJournal> StartAsync(CancellationToken cancellationToken)
+    public static Task<BenchmarkJournal> StartAsync(CancellationToken cancellationToken) =>
+        StartAsync(relaySchema: true, cancellationToken);
+
+    /// <summary>
+    /// Starts a PostgreSQL server, and migrates Cairn's journal and the <c>bench.ledger</c> table on it, with or
+    /// without the relay's schema: the baseline of the append path stops the application's migrations before
+    /// <see cref="M20261225120000RelayLedger"/>, so its table is version 1's (ADR 0009).
+    /// </summary>
+    /// <param name="relaySchema">Whether the table is opted in to the relay, with <c>Create.RelaySource</c>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The journal.</returns>
+    public static async Task<BenchmarkJournal> StartAsync(bool relaySchema, CancellationToken cancellationToken)
     {
         var server = await PostgreSqlServer.StartAsync(cancellationToken);
         try
@@ -68,7 +80,7 @@ public sealed class BenchmarkJournal : IAsyncDisposable
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            Migrate(server.ConnectionString);
+            Migrate(server.ConnectionString, relaySchema);
             var owner = NpgsqlDataSource.Create(server.ConnectionString);
             var services = new ServiceCollection()
                 .AddSingleton(owner)
@@ -82,16 +94,6 @@ public sealed class BenchmarkJournal : IAsyncDisposable
             throw;
         }
     }
-
-    /// <summary>
-    /// Takes the relay's schema off the benchmark journal's table, as before version 2: drops its
-    /// <c>transaction_id</c> column, and the <c>_relay_idx</c> index on it with it. For a baseline of the append path
-    /// without what the relay adds to it (ADR 0007).
-    /// </summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A task that completes when the column is dropped.</returns>
-    public Task DropRelaySchemaAsync(CancellationToken cancellationToken) =>
-        ExecuteAsync("ALTER TABLE journals.bench_ledger DROP COLUMN transaction_id", cancellationToken);
 
     /// <summary>
     /// Runs a statement as the database owner, outside the measured code, such as to delete every snapshot.
@@ -181,29 +183,43 @@ public sealed class BenchmarkJournal : IAsyncDisposable
         await _server.DisposeAsync();
     }
 
-    private static void Migrate(string connectionString)
+    private static void Migrate(string connectionString, bool relaySchema)
     {
-        Run(new ServiceCollection()
+        Run(
+            new ServiceCollection()
             .AddFluentMigratorCore()
             .ConfigureRunner(runner => runner
                 .AddPostgres()
                 .WithGlobalConnectionString(connectionString)
-                .AddCairnJournal()));
-        Run(new ServiceCollection()
+                .AddCairnJournal()),
+            runner => runner.MigrateUp());
+        Run(
+            new ServiceCollection()
             .AddFluentMigratorCore()
             .ConfigureRunner(runner => runner
                 .AddPostgres()
                 .WithGlobalConnectionString(connectionString)
                 .WithMigrationsIn(typeof(M20261222120000CreateLedgerJournal).Assembly))
             .Configure<TypeFilterOptions>(options =>
-                options.Namespace = typeof(M20261222120000CreateLedgerJournal).Namespace));
+                options.Namespace = typeof(M20261222120000CreateLedgerJournal).Namespace),
+            runner =>
+            {
+                if (relaySchema)
+                {
+                    runner.MigrateUp();
+                }
+                else
+                {
+                    runner.MigrateUp(20261224120000);
+                }
+            });
     }
 
-    private static void Run(IServiceCollection services)
+    private static void Run(IServiceCollection services, Action<IMigrationRunner> migrate)
     {
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<IMigrationRunner>().MigrateUp();
+        migrate(scope.ServiceProvider.GetRequiredService<IMigrationRunner>());
     }
 
     private static NpgsqlDataSource CreateSiloRoleDataSource(string connectionString)

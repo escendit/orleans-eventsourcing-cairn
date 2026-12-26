@@ -80,7 +80,7 @@ consequence, "Every journal table changes shape". The rest of ADR 0007 stands.
 - The relay's catalog query and startup checks read which tables have the column. The README, the packages' READMEs,
   [`docs/design.md`](../design.md), [Schema migrations](../agents/schema-migrations.md), and the benchmarks' setup
   change with it.
-- #53 decides it; #71 implements it. Until then, the code is ADR 0007's, and #53's benchmarks
-  measure the schema on every table.
+- #53 decides it; #71 implements it. #53's benchmarks measured the schema on every table, as ADR 0007's code had it;
+  since #71, the benchmarks opt their table in with `Create.RelaySource`.
 - A database that ran the unreleased migrations, such as a developer's, keeps the column and the index, and
   `M20261224100100` stays in its version table. Recreate it.

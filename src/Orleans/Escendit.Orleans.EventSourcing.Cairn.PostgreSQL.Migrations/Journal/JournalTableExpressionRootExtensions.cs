@@ -22,9 +22,10 @@ using FluentMigrator.Model;
 /// </remarks>
 public static class JournalTableExpressionRootExtensions
 {
-    // Lists what already takes a name Create.JournalTable would use: a table, index, or sequence in the journal or
-    // the snapshot schema (they share one namespace in each), or a catalog row for the aggregate type or the table
-    // name. Constant, with the names as parameters.
+    // Lists what already takes a name Create.JournalTable would use, or Create.RelaySource would later: a table,
+    // index, or sequence in the journal or the snapshot schema (they share one namespace in each), a catalog row for
+    // the aggregate type or the table name, or a catalogued table whose relay index would have the table's name.
+    // Constant, with the names as parameters.
     private const string TakenNamesQuery =
         $"""
         SELECT 'the relation ' || namespace.nspname || '.' || relation.relname
@@ -36,6 +37,10 @@ public static class JournalTableExpressionRootExtensions
         SELECT 'the catalog row ' || catalog.aggregate_type || ' -> ' || catalog.table_name
         FROM {JournalSchema.Name}.{JournalSchema.Catalog} AS catalog
         WHERE catalog.aggregate_type = @aggregate_type OR catalog.table_name = @table_name
+        UNION ALL
+        SELECT 'the relay index name of the catalogued table ' || catalog.table_name
+        FROM {JournalSchema.Name}.{JournalSchema.Catalog} AS catalog
+        WHERE catalog.table_name || '{JournalTableName.RelayIndexSuffix}' = @table_name
         """;
 
     // Reads the aggregate type's catalog row, and whether its table exists, and locks the row until the migration's
@@ -64,19 +69,20 @@ public static class JournalTableExpressionRootExtensions
     /// PostgreSQL's 63-byte limit, and not be <c>aggregates</c>, <c>position</c>, or <c>schema_version</c>.
     /// </para>
     /// <para>
-    /// The table has the relay's column, <c>transaction_id xid8 NOT NULL DEFAULT pg_current_xact_id()</c>, and its
-    /// index <c>&lt;table&gt;_relay_idx (transaction_id, position)</c>, built the ordinary way, since the table is
-    /// empty (see ADR 0007). The silo never writes or reads the column. <c>Create.JournalTable</c> grants nothing to
-    /// the relay's role: call <c>Create.RelayAccess</c> again in the same migration.
+    /// The table hasn't the relay's column and index, so its appends cost what they did in version 1 (see ADR 0009).
+    /// To relay the aggregate type from its first event, call <c>Create.RelaySource</c> after it, in the same
+    /// migration. <c>Create.JournalTable</c> grants nothing to the relay's role: call <c>Create.RelayAccess</c> again
+    /// too.
     /// </para>
     /// <para>
     /// When the migration runs, it first checks that nothing in the <c>journals</c> or <c>snapshots</c> schema
     /// already takes a name it would use (the table, <c>&lt;table&gt;_pkey</c>, <c>&lt;table&gt;_id_key</c>,
-    /// <c>&lt;table&gt;_relay_idx</c>), and
-    /// that the catalog has no row for the aggregate type or the table name. If something does, it throws an
-    /// <see cref="InvalidOperationException"/> that names it, and the migration's transaction rolls back with nothing
-    /// created. So <c>sales.order.pkey</c>, whose table would be <c>sales_order_pkey</c>, can't be created next to
-    /// <c>sales.order</c>, whose primary key has that name.
+    /// <c>&lt;table&gt;_relay_idx</c>, which it keeps free for <c>Create.RelaySource</c>), that the catalog has no row
+    /// for the aggregate type or the table name, and that the table name isn't a catalogued table's relay index name.
+    /// If something does, it throws an <see cref="InvalidOperationException"/> that names it, and the migration's
+    /// transaction rolls back with nothing created. So <c>sales.order.pkey</c>, whose table would be
+    /// <c>sales_order_pkey</c>, can't be created next to <c>sales.order</c>, whose primary key has that name, nor
+    /// <c>sales.order.relay.idx</c>, whose table would take the name of <c>sales.order</c>'s relay index.
     /// </para>
     /// <para>
     /// With a <paramref name="role"/>, that role gets <c>SELECT</c> and <c>INSERT</c> on the table, and what it needs
@@ -118,11 +124,6 @@ public static class JournalTableExpressionRootExtensions
             .OnTable(tableName)
             .WithSchema(JournalSchema.Name)
             .Column("id");
-        root.Index(JournalTableName.RelayIndex(tableName))
-            .OnTable(tableName)
-            .InSchema(JournalSchema.Name)
-            .OnColumn(RelaySchema.TransactionIdColumn).Ascending()
-            .OnColumn("position").Ascending();
 
         // FluentMigrator has no check constraints.
         context.Expressions.Add(Sql(VersionCheck(tableName)));
@@ -253,11 +254,7 @@ public static class JournalTableExpressionRootExtensions
             .WithColumn("occurred_at").AsDateTimeOffset().NotNullable()
             .WithColumn("raised_at").AsDateTimeOffset().NotNullable()
             .WithColumn("recorded_at").AsDateTimeOffset().NotNullable()
-                .WithDefault(SystemMethods.CurrentDateTimeOffset)
-
-            // The relay's column, as Cairn's migration adds it to the tables catalogued before it (ADR 0007).
-            .WithColumn(RelaySchema.TransactionIdColumn).AsCustom("xid8").NotNullable()
-                .WithDefaultValue(RawSql.Insert("pg_current_xact_id()"));
+                .WithDefault(SystemMethods.CurrentDateTimeOffset);
     }
 
     private static string VersionCheck(string tableName) =>

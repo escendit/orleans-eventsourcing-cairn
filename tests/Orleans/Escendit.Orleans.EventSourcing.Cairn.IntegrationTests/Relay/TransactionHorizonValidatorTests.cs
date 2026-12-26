@@ -59,8 +59,8 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
     }
 
     /// <summary>
-    /// A journal table without a column the relay reads, here <c>transaction_id</c>, is an error that names the
-    /// column; the index went with it, which is a warning of its own.
+    /// A journal table without a column the relay reads, other than the relay's own, is an error that names the
+    /// column.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
@@ -69,16 +69,53 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_no_column", cancellationToken);
         await journal.Database.ScalarAsync<object>(
+            "ALTER TABLE journals.sales_order DROP COLUMN tracestate",
+            cancellationToken);
+
+        var finding = Assert.Single(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
+
+        Assert.Equal(RelayFindingSeverity.Error, finding.Severity);
+        Assert.Equal("sales.order", finding.AggregateType);
+        Assert.Contains("tracestate", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// When the relay reads every aggregate type, a journal table without the relay's column isn't one of them, so
+    /// it isn't checked.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenTableWithoutTheRelayColumnWhenValidatingEveryTypeThenFindsNothing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_not_opted_in", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
             "ALTER TABLE journals.sales_order DROP COLUMN transaction_id",
             cancellationToken);
 
-        var findings = await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken);
+        Assert.Empty(await journal.CreateStrategy(Relay).ValidateAsync(Relay, cancellationToken));
+    }
 
-        var error = Assert.Single(findings, finding => finding.Severity == RelayFindingSeverity.Error);
-        Assert.Equal("sales.order", error.AggregateType);
-        Assert.Contains("transaction_id", error.Message, StringComparison.Ordinal);
-        var warning = Assert.Single(findings, finding => finding.Severity == RelayFindingSeverity.Warning);
-        Assert.Equal("sales.order", warning.AggregateType);
+    /// <summary>
+    /// A listed aggregate type whose journal table hasn't the relay's column is an error that names the helper that
+    /// adds it, and nothing else is reported for the table.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenListedTypeWithoutTheRelayColumnWhenValidatingThenFindsAnErrorNamingCreateRelaySource()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_validator_listed_not_opted_in", cancellationToken);
+        await journal.Database.ScalarAsync<object>(
+            "ALTER TABLE journals.sales_order DROP COLUMN transaction_id",
+            cancellationToken);
+        var strategy = journal.CreateStrategy(Relay, options => options.AggregateTypes = ["sales.invoice", "sales.order"]);
+
+        var finding = Assert.Single(await strategy.ValidateAsync(Relay, cancellationToken));
+
+        Assert.Equal(RelayFindingSeverity.Error, finding.Severity);
+        Assert.Equal("sales.order", finding.AggregateType);
+        Assert.Contains("Create.RelaySource(\"sales.order\")", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -200,6 +237,7 @@ public class TransactionHorizonValidatorTests(PostgreSqlContainerFixture postgre
         Assert.Equal(RelayFindingSeverity.Warning, finding.Severity);
         Assert.Equal("sales.order", finding.AggregateType);
         Assert.Contains("sales_order_relay_idx", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Create.RelaySource(\"sales.order\")", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
