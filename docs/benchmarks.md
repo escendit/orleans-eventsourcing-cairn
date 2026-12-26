@@ -339,3 +339,24 @@ not only after a read that reaches the horizon. "main" is the commit before it, 
   the sets, so read it as noise.
 - So this benchmark shows the throughput path didn't regress. It can't show what measuring costs during a backlog
   longer than `PollMaxDelay`: one round trip of two short statements per `PollMaxDelay`, about 1 ms in 5 s.
+
+### Relay throughput with the horizon measured while a batch is held
+
+The sixth set, measured on 2026-12-26 with the same job, machine, .NET, BenchmarkDotNet, and PostgreSQL as the fifth,
+before and after #77: while the relay holds a batch it read, such as while it retries the batch's publish, the
+transaction horizon waits `PollMaxDelay` and measures its gauges, until the relay asks for the next batch. "main" is
+the commit before it, in a worktree of its own. `--filter '*RelayThroughputBenchmarks*'` ran three times on each side,
+alternating, about 15 seconds a run:
+
+| `BatchSize` | main: three runs | measured while held: three runs | Mean of the means | StdDev of each |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 (the default) | 170.0, 181.1, 170.1 ms | 194.9, 168.1, 178.4 ms | 173.7 → 180.5 ms (+3.9 %) | 6 to 12 % |
+| 1,000 | 142.0, 124.2, 133.5 ms | 127.7, 135.3, 121.5 ms | 133.2 → 128.2 ms (−3.8 %) | 7 to 16 % |
+
+- Both are within the noise: the pairs differ by +14.6 %, −7.2 %, and +4.9 % at 100 events a batch, and by −10.1 %,
+  +8.9 %, and −9.0 % at 1,000, and each difference is within the runs' error margins (±15 to 33 ms).
+- The benchmark's publisher takes every batch at once, and an iteration is far shorter than `PollMaxDelay` (5 s), so
+  the held batch's wait never ends in a measure: what the change adds to each batch is one timer and one linked
+  cancellation token, started and cancelled.
+- So this benchmark shows the throughput path didn't regress. It can't show what measuring costs while a publish is
+  retried: one round trip of two short statements per `PollMaxDelay`, as during a backlog.
