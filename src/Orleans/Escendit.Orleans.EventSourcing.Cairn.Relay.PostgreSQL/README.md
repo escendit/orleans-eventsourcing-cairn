@@ -34,7 +34,8 @@ services.AddCairnRelay("orders-to-streams", relay => relay
   (the default), `Fail`, or `Off`.
 - It measures what holds the horizon back, for each aggregate type it holds: `cairn.relay.horizon.held_event.age`, and
   `cairn.relay.horizon.transaction.age`, which needs `pg_read_all_stats` to see other roles' transactions. That right
-  is optional, and never granted by `Create.RelayAccess`.
+  is optional, and never granted by `Create.RelayAccess`. It measures at most once per `PollMaxDelay`, on the claim's
+  connection: after a read, and while a publish is retried, so the gauges stay current while the broker is down.
 
 **In development for version 2.** The design is in
 [ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md)

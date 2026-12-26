@@ -34,6 +34,14 @@ dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Integra
 dotnet test --solution Solution.slnx -c Release --list-tests --no-build                     # discovery check
 ```
 
+The default run skips the on-demand tests, `[Fact(Explicit = true)]` (see [Testing](testing.md#kinds-of-tests)).
+Run them locally when the code they cover changes, with xUnit's `--explicit` option: `on` runs them with the others,
+`only` runs them alone.
+
+```sh
+dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests --explicit only
+```
+
 The discovery check doesn't build, so run it after `dotnet build -c Release`.
 
 ## Integration tests

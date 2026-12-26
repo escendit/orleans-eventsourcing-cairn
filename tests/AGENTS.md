@@ -21,7 +21,8 @@ Rules for everything under `tests/`, on top of the root [`AGENTS.md`](../AGENTS.
 - **Deterministic:** no wall clock, `Task.Delay`, `Thread.Sleep`, `Guid.NewGuid`, or `Random`. Pass
   `TestContext.Current.CancellationToken` to async calls.
 - **Never** skip, delete, or weaken a test to get green, or retry a failing test until it passes. A run without a
-  container runtime is **blocked**, not failed.
+  container runtime is **blocked**, not failed. An on-demand test (`Explicit = true`) is only for an end-to-end check
+  next to a deterministic test that runs in CI (see [Testing](../docs/agents/testing.md#kinds-of-tests)).
 - **Commands** are in [Commands](../docs/agents/commands.md). Agents use the scoped run in
   [Agent runs](../docs/agents/commands.md#agent-runs).
 - Values are neutral: organizations like `org-01`, event types like `com.example.sales.order.placed.v1`.
