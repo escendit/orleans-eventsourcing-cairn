@@ -192,9 +192,10 @@ public class JournalRelayServiceTests(PostgreSqlContainerFixture postgres)
             await observed.WaitForAcknowledgedAsync(EventsPerStream, cancellationToken);
             while (true)
             {
-                var publishedBefore = observed.Published.Sum(published => published.Numbers.Length);
+                // Counted after the probe: the relay publishes the last batch before it acknowledges it, so while
+                // it's still unpublished, the probe saw the partition behind.
                 var status = await CheckHealthAsync(relay, cancellationToken);
-                if (publishedBefore == Events)
+                if (observed.Published.Sum(published => published.Numbers.Length) == Events)
                 {
                     break;
                 }
