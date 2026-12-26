@@ -307,6 +307,97 @@ public class TransactionHorizonTelemetryTests(PostgreSqlContainerFixture postgre
     }
 
     /// <summary>
+    /// A measure the database refuses while the relay holds a batch, here because the relay's role can't read
+    /// <c>pg_prepared_xacts</c>, doesn't stop the claim: it goes on waiting to measure, nothing is reported, the claim
+    /// isn't lost, and the batch is acknowledged and the next one read (#77).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenMeasureRefusedWhileBatchHeldWhenAcknowledgingThenReadsOnWithoutReporting()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_measure_held_refused", cancellationToken);
+        for (var version = 1; version <= 4; version++)
+        {
+            await journal.AppendAsync("sales.order", "order-03", version, version + 2, cancellationToken);
+        }
+
+        await journal.Database.ScalarAsync<object>(
+            "REVOKE SELECT ON pg_catalog.pg_prepared_xacts FROM PUBLIC",
+            cancellationToken);
+        var services = journal.CreateRelayServices(Relay, journal.RelayDataSource, horizon => horizon.BatchSize = 2);
+        using var gauges = new Gauges(services.GetRequiredService<IMeterFactory>());
+        var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
+        await using var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken)
+            ?? throw new InvalidOperationException("The partition is held elsewhere.");
+        await using var reading = claim.ReadAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+        Assert.True(await reading.MoveNextAsync());
+        var first = reading.Current;
+        await WaitForHeldBatchMeasureAsync(journal, cancellationToken);
+        journal.Time.Advance(RelayJournal.PollDelay);
+        await WaitForHeldBatchMeasureAsync(journal, cancellationToken);
+
+        // Acknowledged as the measure falls due: the two share the connection, one statement at a time.
+        journal.Time.Advance(RelayJournal.PollDelay);
+        await claim.AcknowledgeAsync(first, cancellationToken);
+        Assert.True(await reading.MoveNextAsync());
+        var second = reading.Current;
+
+        Assert.Equal([3, 4], first.Events.Select(journal.NumberOf));
+        Assert.Equal([5, 6], second.Events.Select(journal.NumberOf));
+        Assert.False(claim.Lost.IsCancellationRequested);
+        Assert.Empty(gauges.Observe(HeldEventAge));
+        Assert.Empty(gauges.Observe(TransactionAge));
+    }
+
+    /// <summary>
+    /// A relay that stops while it holds a batch, its read token cancelled, ends the held batch's measures: the claim
+    /// reads no further, ends as a cancelled wait does, and disposes cleanly, removing the gauges (#77).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBatchHeldWhenRelayStopsThenEndsCancelledAndDisposes()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_measure_held_stopped", cancellationToken);
+        await journal.AppendAsync("sales.order", "order-03", 1, 3, cancellationToken);
+        var services = journal.CreateRelayServices(Relay, journal.RelayDataSource, configure: null);
+        using var gauges = new Gauges(services.GetRequiredService<IMeterFactory>());
+        await using var pending = await journal.BeginAppendAsync("order-01", 1, 1, cancellationToken);
+        await HoldEventBackAsync(journal, cancellationToken);
+        var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
+        var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken)
+            ?? throw new InvalidOperationException("The partition is held elsewhere.");
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var reading = claim.ReadAsync(stopping.Token).GetAsyncEnumerator(stopping.Token);
+        try
+        {
+            Assert.True(await reading.MoveNextAsync());
+            await WaitForHeldBatchMeasureAsync(journal, cancellationToken);
+            var measured = gauges.Observe(HeldEventAge);
+            await stopping.CancelAsync();
+            journal.Time.Advance(RelayJournal.PollDelay);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await reading.MoveNextAsync());
+            var lost = claim.Lost.IsCancellationRequested;
+            var disposing = await Record.ExceptionAsync(async () =>
+            {
+                await reading.DisposeAsync();
+                await claim.DisposeAsync();
+            });
+
+            Assert.Single(measured);
+            Assert.False(lost);
+            Assert.Null(disposing);
+            Assert.Empty(gauges.Observe(HeldEventAge));
+        }
+        finally
+        {
+            await claim.DisposeAsync();
+        }
+    }
+
+    /// <summary>
     /// A claim lost while the relay holds a batch, here because its connection ends, stops measuring, even when the
     /// token it reads with doesn't follow <see cref="IRelayClaim.Lost"/>: the held batch's next wait doesn't measure on
     /// the broken connection, and the claim still disposes cleanly, removing the gauges (#77).
