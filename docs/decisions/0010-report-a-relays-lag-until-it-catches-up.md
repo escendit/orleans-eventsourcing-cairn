@@ -1,6 +1,6 @@
 # 0010. Report a relay's lag until it catches up
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Issue: #72
 
