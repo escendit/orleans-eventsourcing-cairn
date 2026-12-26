@@ -1,6 +1,7 @@
 #nullable enable
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalEraser
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalEraser.EraseOrganizationAsync(string! organization, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<long>!
+Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalEraser.EraseOrganizationAsync(string! organization, System.Collections.Generic.IReadOnlyCollection<string!>! aggregateTypes, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<long>!
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalStore
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalStore.AppendAsync(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId stream, int expectedVersion, System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Journal.JournalEvent!>! events, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalStore.ReadAsync(Escendit.Orleans.EventSourcing.Cairn.Journal.JournalStreamId stream, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<Escendit.Orleans.EventSourcing.Cairn.Journal.RecordedJournalEvent!>!

@@ -23,7 +23,8 @@ the role that runs the migrations.
 
 To erase an organization's events from every journal table, register the eraser with a data source of its own, for a
 role that may `DELETE`, and call `IJournalEraser.EraseOrganizationAsync("org-01", cancellationToken)` when the
-application decides to. Stop writing for the organization first:
+application decides to. To erase it from some aggregate types only, as whole streams, list them:
+`EraseOrganizationAsync("org-01", ["sales.order"], cancellationToken)`. Stop writing for the organization first:
 
 ```csharp
 services.AddKeyedSingleton("journal_eraser", NpgsqlDataSource.Create(eraserConnectionString));
