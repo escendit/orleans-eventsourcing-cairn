@@ -3,8 +3,11 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Relay;
 
+using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.Relay;
+using Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Xunit;
 using OptOut = Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.RelaySourceOptOut.M20261221130200OptSalesInvoiceOut;
@@ -150,21 +153,107 @@ public class JournalRelayServiceTests(PostgreSqlContainerFixture postgres)
             observed.Published.Where(published => published.AggregateType == "sales.invoice").SelectMany(published => published.Numbers));
     }
 
+    /// <summary>
+    /// #72, as #53's QA found it: behind a backlog of 10,000 events, all older than the lag threshold, relayed 100 at
+    /// a time, every probe reports the relay as degraded until the last event is published, and healthy once it's
+    /// caught up.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBacklogWhenProbingWhileRelayingThenEveryProbeIsDegradedUntilCaughtUp()
+    {
+        const int Streams = 100;
+        const int EventsPerStream = 100;
+        const int Events = Streams * EventsPerStream;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "relay_service_backlog", cancellationToken);
+        for (var stream = 0; stream < Streams; stream++)
+        {
+            var first = (stream * EventsPerStream) + 1;
+            await journal.Store.AppendAsync(
+                new JournalStreamId("sales.order", "org-01", $"order-{stream:000}"),
+                0,
+                [.. Enumerable.Range(first, EventsPerStream).Select(RelayJournal.CreateEvent)],
+                cancellationToken);
+        }
+
+        await MoveClockPastAsync(journal, "SELECT max(recorded_at) FROM journals.sales_order", cancellationToken);
+        var observed = new ObservedRelay(journal);
+        List<HealthStatus> behind = [];
+        HealthStatus caughtUp;
+        await using (var relay = await StartAsync(
+            journal,
+            observed,
+            cancellationToken,
+            horizon => horizon.BatchSize = 100,
+            lagThreshold: TimeSpan.FromMilliseconds(1)))
+        {
+            // From the first batch read, the partition is behind; before it, nothing is.
+            await observed.WaitForAcknowledgedAsync(EventsPerStream, cancellationToken);
+            while (true)
+            {
+                var publishedBefore = observed.Published.Sum(published => published.Numbers.Length);
+                var status = await CheckHealthAsync(relay, cancellationToken);
+                if (publishedBefore == Events)
+                {
+                    break;
+                }
+
+                behind.Add(status);
+            }
+
+            await observed.WaitForReadPastAsync(Events, cancellationToken);
+            caughtUp = await CheckHealthAsync(relay, cancellationToken);
+        }
+
+        Assert.NotEmpty(behind);
+        Assert.All(behind, status => Assert.Equal(HealthStatus.Degraded, status));
+        Assert.Equal(HealthStatus.Healthy, caughtUp);
+        Assert.Equal(
+            Enumerable.Range(1, Events),
+            observed.Published.SelectMany(published => published.Numbers));
+    }
+
+    // The relay's own check, as a probe would see it.
+    private static async Task<HealthStatus> CheckHealthAsync(RunningRelay relay, CancellationToken cancellationToken)
+    {
+        var name = $"cairn-relay:{Relay}";
+        var report = await relay.HealthChecks.CheckHealthAsync(registration => registration.Name == name, cancellationToken);
+        return report.Entries[name].Status;
+    }
+
+    // Moves the journal's clock on past a time the database recorded, so the events' lag is measured forward.
+    private static async Task MoveClockPastAsync(RelayJournal journal, string recordedAt, CancellationToken cancellationToken)
+    {
+        // Npgsql reads a timestamptz as a UTC DateTime.
+        var latest = new DateTimeOffset(await journal.Database.ScalarAsync<DateTime>(recordedAt, cancellationToken));
+        var ahead = latest - journal.Time.GetUtcNow() + TimeSpan.FromSeconds(1);
+        if (ahead > TimeSpan.Zero)
+        {
+            journal.Time.Advance(ahead);
+        }
+    }
+
     private static async Task<RunningRelay> StartAsync(
         RelayJournal journal,
         ObservedRelay observed,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<TransactionHorizonOptions>? horizon = null,
+        TimeSpan? lagThreshold = null)
     {
         var services = new ServiceCollection()
             .AddSingleton<TimeProvider>(journal.Time)
+            .AddLogging()
             .AddCairnRelay(Relay, relay => relay
                 .WithPublisher(_ => observed)
-                .UseStrategy(_ => observed.Observe(journal.CreateStrategy(Relay)))
+                .UseStrategy(_ => observed.Observe(journal.CreateStrategy(Relay, horizon)))
                 .Configure(options =>
                 {
                     options.PublishRetryInitialDelay = TimeSpan.FromSeconds(1);
                     options.PublishRetryMaxDelay = TimeSpan.FromSeconds(4);
+                    options.LagThreshold = lagThreshold ?? options.LagThreshold;
                 }))
+            .AddHealthChecks().Services
             .BuildServiceProvider();
         var running = new RunningRelay(services, new ClockPump(journal.Time, cancellationToken));
         await running.Service.StartAsync(cancellationToken);
@@ -174,7 +263,11 @@ public class JournalRelayServiceTests(PostgreSqlContainerFixture postgres)
     // A relay's hosted service, with its services and the pump that moves the clock on, stopped together.
     private sealed class RunningRelay(ServiceProvider services, ClockPump pump) : IAsyncDisposable
     {
-        public IHostedService Service { get; } = services.GetServices<IHostedService>().Single();
+        // The relay's own, not the health check publisher AddHealthChecks() adds.
+        public IHostedService Service { get; } = services.GetServices<IHostedService>()
+            .Single(service => service.GetType().Assembly == typeof(JournalRelayOptions).Assembly);
+
+        public HealthCheckService HealthChecks { get; } = services.GetRequiredService<HealthCheckService>();
 
         public async ValueTask DisposeAsync()
         {

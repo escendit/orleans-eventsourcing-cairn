@@ -19,6 +19,7 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
 {
     private readonly ConcurrentQueue<(string AggregateType, int[] Numbers)> _published = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource> _acknowledged = new();
+    private readonly ConcurrentDictionary<int, TaskCompletionSource> _readPast = new();
     private readonly ConcurrentQueue<TaskCompletionSource<int>> _validationWaiters = new();
     private int _failures = failures;
     private int _failed;
@@ -77,6 +78,16 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
     public Task WaitForAcknowledgedAsync(int number, CancellationToken cancellationToken) =>
         Acknowledgement(number).Task.WaitAsync(cancellationToken);
 
+    /// <summary>
+    /// Waits until the relay asks for the batch after the one that ends with an event, which it does only once it has
+    /// acknowledged that batch and recorded it in its state.
+    /// </summary>
+    /// <param name="number">The number of the last event in the batch.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes once it asks.</returns>
+    public Task WaitForReadPastAsync(int number, CancellationToken cancellationToken) =>
+        ReadPast(number).Task.WaitAsync(cancellationToken);
+
     /// <inheritdoc />
     public Task PublishAsync(string aggregateType, IReadOnlyList<RelayedEvent> events, CancellationToken cancellationToken)
     {
@@ -103,6 +114,9 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
 
     private TaskCompletionSource Acknowledgement(int number) =>
         _acknowledged.GetOrAdd(number, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+    private TaskCompletionSource ReadPast(int number) =>
+        _readPast.GetOrAdd(number, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 
     private sealed class Strategy(IJournalRelayStrategy inner, ObservedRelay owner) : IJournalRelayStrategy
     {
@@ -131,6 +145,9 @@ public sealed class ObservedRelay(IRelayContractJournal journal, int failures = 
             await foreach (var batch in inner.ReadAsync(cancellationToken))
             {
                 yield return batch;
+
+                // The relay asks for the next batch: it's done with this one.
+                owner.ReadPast(owner.NumberOf(batch.Events[^1])).TrySetResult();
             }
         }
 

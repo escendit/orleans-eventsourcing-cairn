@@ -377,9 +377,19 @@ Each relay has a health check of its own, `cairn-relay:<relay name>`, tagged `st
 
 - **unhealthy** until its startup checks pass, listing what they found, and once the relay has stopped;
 - **degraded** when they passed with warnings, or when a partition the instance holds is further behind than
-  `JournalRelayOptions.LagThreshold` (5 minutes by default; `null` turns it off): the time since the oldest event it
-  read and hasn't acknowledged was recorded. A publish that keeps failing shows as a lag that grows;
+  `JournalRelayOptions.LagThreshold` (5 minutes by default; `null` turns it off). A publish that keeps failing shows
+  as a lag that grows;
 - **healthy** otherwise.
+
+The lag is how long a partition has been behind, and it's reported on every probe until the partition catches up
+([ADR 0010](docs/decisions/0010-report-a-relays-lag-until-it-catches-up.md)):
+
+- while a batch is read and not yet acknowledged, it's the time since the batch's oldest event was recorded;
+- between two batches, while the strategy said more follows (`RelayBatch.HasMore`), it's the time since the newest
+  event acknowledged was recorded;
+- once a batch that reaches the end is acknowledged, the partition is caught up. The transaction horizon knows when
+  that is: it reads one row more than `TransactionHorizonOptions.BatchSize`. A strategy of your own that can't tell
+  reports the lag only while a batch is in flight.
 
 It doesn't query the journal on each probe. An event held behind the transaction horizon isn't read yet, so it isn't
 in this lag: `cairn.relay.horizon.held_event.age` reports it. `AddCairnRelay` only registers the check: add the health

@@ -82,8 +82,14 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         var delay = _options.PollMinDelay;
         while (!cancellationToken.IsCancellationRequested)
         {
+            // One row more than a batch says whether more follows it (ADR 0010); it isn't yielded, so it's read again.
             var events = await UseConnectionAsync(ReadBatchAsync, cancellationToken);
-            if (events.Count < _options.BatchSize)
+            var hasMore = events.Count > _options.BatchSize;
+            if (hasMore)
+            {
+                events.RemoveAt(events.Count - 1);
+            }
+            else
             {
                 await MeasureAsync(cancellationToken);
             }
@@ -98,7 +104,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
             delay = _options.PollMinDelay;
             var position = events[^1].Position;
             _read = position;
-            yield return new RelayBatch([.. events.Select(read => read.Event)], position);
+            yield return new RelayBatch([.. events.Select(read => read.Event)], position) { HasMore = hasMore };
         }
 
         // Cancelled between two reads: end as a wait that's cancelled does.
@@ -257,7 +263,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         var read = new NpgsqlBatchCommand(_statements.Read);
         read.Parameters.Add(TransactionId(_read.TransactionId));
         read.Parameters.Add(new NpgsqlParameter<long> { NpgsqlDbType = NpgsqlDbType.Bigint, TypedValue = _read.Position });
-        read.Parameters.Add(new NpgsqlParameter<int> { NpgsqlDbType = NpgsqlDbType.Integer, TypedValue = _options.BatchSize });
+        read.Parameters.Add(new NpgsqlParameter<int> { NpgsqlDbType = NpgsqlDbType.Integer, TypedValue = _options.BatchSize + 1 });
         batch.BatchCommands.Add(read);
         await using var reader = await batch.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, cancellationToken);
 
