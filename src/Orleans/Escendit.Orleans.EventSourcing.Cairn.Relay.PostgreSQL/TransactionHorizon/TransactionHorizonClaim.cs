@@ -12,7 +12,8 @@ using NpgsqlTypes;
 /// <summary>
 /// One relay instance's claim on an aggregate type: a session advisory lock held on a connection of its own, which
 /// also reads the events and saves the checkpoint, one short statement at a time, so it never holds a transaction id
-/// while it waits (see ADR 0007).
+/// while it waits (see ADR 0007). It measures what holds the horizon back on the same connection, after a read and while
+/// the relay holds a batch it read, at most once per <see cref="TransactionHorizonOptions.PollMaxDelay"/>.
 /// </summary>
 internal sealed class TransactionHorizonClaim : IRelayClaim
 {
@@ -30,6 +31,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
     // One statement at a time on the connection: the reads, the checkpoints, and the lock checks.
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Task _lockCheck;
+    private Task _measuringWhileHeld = Task.CompletedTask;
     private TransactionHorizonPosition _read;
     private long? _measuredAt;
     private int _disposed;
@@ -101,7 +103,20 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
             delay = _options.PollMinDelay;
             var position = events[^1].Position;
             _read = position;
-            yield return new RelayBatch([.. events.Select(read => read.Event)], position) { HasMore = hasMore };
+
+            // The relay holds the batch until it's published, however long its retries take: measure meanwhile (#77).
+            using var held = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposing.Token, _lost.Token);
+            _measuringWhileHeld = MeasureWhileHeldAsync(held.Token, cancellationToken);
+            try
+            {
+                yield return new RelayBatch([.. events.Select(read => read.Event)], position) { HasMore = hasMore };
+            }
+            finally
+            {
+                // Asked for the next batch, or disposed: a measure under way ends before the next read.
+                await held.CancelAsync();
+                await _measuringWhileHeld;
+            }
         }
 
         // Cancelled between two reads: end as a wait that's cancelled does.
@@ -141,6 +156,7 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
 
         await _disposing.CancelAsync();
         await _lockCheck;
+        await _measuringWhileHeld;
         try
         {
             // Whenever the connection is open, lost or not: a claim lost to a failed check may still hold its lock,
@@ -194,10 +210,11 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         return await reader.GetFieldValueAsync<byte[]>(ordinal, cancellationToken);
     }
 
-    // Measures what holds the horizon back, after a read, at most once per longest poll, whether or not the claim has
-    // caught up with it: the held event's age, and the oldest transaction's the role can see. Neither depends on what
-    // the claim has read, so a backlog doesn't leave them stale (#73). A statement that fails without breaking the
-    // connection only leaves the measures as they were.
+    // Measures what holds the horizon back, after a read and while the relay holds a batch, at most once per longest
+    // poll, whether or not the claim has caught up with it: the held event's age, and the oldest transaction's the role
+    // can see. Neither depends on what the claim has read, so neither a backlog (#73) nor a publish retried (#77) leaves
+    // them stale. Only one of the two calls it at a time: the read loop waits for the other before it reads again. A
+    // statement that fails without breaking the connection only leaves the measures as they were.
     private async Task MeasureAsync(CancellationToken cancellationToken)
     {
         if (_measuredAt is { } measuredAt && _timeProvider.GetElapsedTime(measuredAt) < _options.PollMaxDelay)
@@ -229,6 +246,35 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         catch (PostgresException) when (_connection.State == System.Data.ConnectionState.Open)
         {
             // Such as no right on a view: the measures stay as they were, and the relay goes on.
+        }
+    }
+
+    // Measures once per longest poll while the relay holds a batch, until it asks for the next one, or the claim ends
+    // or is lost. The wait ends when the batch is no longer held; a statement under way doesn't, so it never leaves the
+    // connection cancelled mid-statement. A connection that breaks loses the claim, as a read would: the relay sees
+    // Lost cancelled. Whatever loses the claim does so before it lets the connection go, so a measure that waited for
+    // the connection meanwhile finds the claim lost, and ends, rather than fail on a connection that's closed.
+    private async Task MeasureWhileHeldAsync(CancellationToken held, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(_options.PollMaxDelay, _timeProvider, held);
+                await MeasureAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (held.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+        {
+            // No longer held, or the relay stops, or the claim ends or is lost.
+        }
+        catch (NpgsqlException)
+        {
+            // Lost with the connection.
+        }
+        catch (InvalidOperationException) when (_lost.IsCancellationRequested)
+        {
+            // Lost before the measure had the connection, which is closed.
         }
     }
 
@@ -331,6 +377,12 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
                         return;
                     }
                 }
+                catch (NpgsqlException)
+                {
+                    // Lost before the connection is let go, as a statement that breaks it in UseConnectionAsync is.
+                    await _lost.CancelAsync();
+                    return;
+                }
                 finally
                 {
                     _gate.Release();
@@ -340,10 +392,6 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Disposing.
-        }
-        catch (NpgsqlException)
-        {
-            await _lost.CancelAsync();
         }
     }
 }

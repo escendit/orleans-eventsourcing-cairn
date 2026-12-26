@@ -10,7 +10,9 @@ using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 /// and can tell that the claim found nothing.
 /// </summary>
 /// <remarks>
-/// It keeps one pending read of the clock's timers, so no timer it waited for is missed by the next wait.
+/// It keeps one pending read of the clock's timers, so no timer it waited for is missed by the next wait. Before it
+/// asks for the next batch, it drops the timers armed while the test held the last one: the claim may wait on its
+/// own then, such as to measure, and those waits aren't a wait for events.
 /// </remarks>
 public sealed class ClaimReader : IAsyncDisposable
 {
@@ -41,7 +43,7 @@ public sealed class ClaimReader : IAsyncDisposable
     /// <returns>The batch.</returns>
     public async Task<RelayBatch> NextAsync()
     {
-        _next ??= _batches.MoveNextAsync().AsTask();
+        _next ??= AskForNext();
         while (true)
         {
             if (_waiting)
@@ -86,7 +88,7 @@ public sealed class ClaimReader : IAsyncDisposable
     /// <returns><see langword="true"/> when the claim found nothing to read.</returns>
     public async Task<bool> FindsNothingAsync()
     {
-        _next ??= _batches.MoveNextAsync().AsTask();
+        _next ??= AskForNext();
         while (!_waiting)
         {
             _timer ??= _journal.Time.NextTimerAsync(_reading.Token).AsTask();
@@ -120,5 +122,22 @@ public sealed class ClaimReader : IAsyncDisposable
 
         await _batches.DisposeAsync();
         _reading.Dispose();
+    }
+
+    // Asks the claim for its next batch, once the timers armed while the last was held are dropped: the claim isn't
+    // reading then, so none of them is a wait for events. A timer read still pending has taken none.
+    private Task<bool> AskForNext()
+    {
+        if (_timer is { IsCompleted: true })
+        {
+            _timer = null;
+        }
+
+        while (_journal.Time.TryTakeArmed(out _))
+        {
+        }
+
+        _waiting = false;
+        return _batches.MoveNextAsync().AsTask();
     }
 }

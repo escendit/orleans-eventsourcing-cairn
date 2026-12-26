@@ -67,6 +67,10 @@ the PR.
     [Orleans → Testing with TestingHost](orleans.md#testing-with-testinghost)), under both `CustomStorage` and
     `LogStorage` where the behaviour must match.
   - Migration tests run up, down, and up again (see [Schema migrations](schema-migrations.md#tests)).
+  - A test may be on demand, `[Fact(Explicit = true)]`, only when it's an end-to-end check that can't be made
+    deterministic, such as the relay's loop on a `ClockPump` with a bounded wait, and a deterministic test of the same
+    behaviour runs in CI. Its `<remarks>` name that test, and say when to run this one: locally, when the code it
+    covers changes (see [Commands](commands.md#build-and-test)). It's never a way to keep a failing test.
 - **Benchmarks** aren't tests (see [Performance](performance.md)).
 
 ## Event fixtures

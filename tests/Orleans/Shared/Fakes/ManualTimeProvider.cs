@@ -65,6 +65,13 @@ public sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
         _armed.Reader.ReadAsync(cancellationToken);
 
     /// <summary>
+    /// Takes a timer armed already and not yet waited for, without waiting.
+    /// </summary>
+    /// <param name="dueTime">The due time the timer was armed with.</param>
+    /// <returns><see langword="true"/> when one was armed; otherwise <see langword="false"/>.</returns>
+    public bool TryTakeArmed(out TimeSpan dueTime) => _armed.Reader.TryRead(out dueTime);
+
+    /// <summary>
     /// Moves the clock on, and fires every timer that falls due.
     /// </summary>
     /// <param name="by">How far to move the clock.</param>
