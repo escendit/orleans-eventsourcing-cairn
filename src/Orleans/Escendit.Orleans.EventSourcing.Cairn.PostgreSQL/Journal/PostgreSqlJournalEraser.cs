@@ -204,17 +204,12 @@ internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJo
             }
         }
 
-        foreach (var aggregateType in listed)
-        {
-            if (!found.Contains(aggregateType))
-            {
-                throw new InvalidOperationException(
-                    $"The aggregate type '{aggregateType}' isn't in the catalog "
-                    + $"{JournalSchema.Name}.{JournalSchema.Catalog}. Nothing was deleted.");
-            }
-        }
-
-        return tables;
+        var missing = listed.FirstOrDefault(aggregateType => !found.Contains(aggregateType));
+        return missing is null
+            ? tables
+            : throw new InvalidOperationException(
+                $"The aggregate type '{missing}' isn't in the catalog "
+                + $"{JournalSchema.Name}.{JournalSchema.Catalog}. Nothing was deleted.");
     }
 
     private JournalTableStatements GetStatements(string aggregateType, string tableName)
