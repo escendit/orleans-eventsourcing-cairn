@@ -497,10 +497,11 @@ never the organization, the aggregate id, an event's data, or an exception's mes
 
 - **`cairn.relay.publish.outcome`** is `published`, or `failed` when the publisher threw. A failed attempt's span has
   the error status, with the exception's type as its description.
-- **The horizon's gauges** are measured by the instance that holds the partition, when a read comes back short of the
-  batch size, at most once per `TransactionHorizonOptions.PollMaxDelay`. A held event's age that grows means a
-  transaction is holding the horizon back. **`cairn.relay.horizon.transaction.age`** is reported only for the
-  transactions the relay's role can see: its own, or every one with
+- **The horizon's gauges** are measured by the instance that holds the partition, after a read, at most once per
+  `TransactionHorizonOptions.PollMaxDelay`, whether or not it has caught up, so they stay current while it works
+  through a backlog. They aren't measured while no read runs, such as while a publish is retried. A held event's age
+  that grows means a transaction is holding the horizon back. **`cairn.relay.horizon.transaction.age`** is reported
+  only for the transactions the relay's role can see: its own, or every one with
   [`pg_read_all_stats`](#database-roles).
 
 The relay's logs are under the category `Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting.JournalRelayService`.

@@ -14,8 +14,9 @@ using System.Reflection;
 /// </summary>
 /// <remarks>
 /// Both are observable gauges on the meter named <see cref="CairnRelayTelemetry.MeterName"/>, tagged with the relay's
-/// name and the aggregate type only. A claim sets them when it has caught up with the horizon, and removes them when
-/// it ends, so only the instance that holds a partition reports it. The transaction's age is reported only when the
+/// name and the aggregate type only. A claim sets them after a read, at most once per
+/// <c>TransactionHorizonOptions.PollMaxDelay</c>, whether or not it has caught up with the horizon, and removes them
+/// when it ends, so only the instance that holds a partition reports it. The transaction's age is reported only when the
 /// relay's role can see a transaction that holds an id: other roles' sessions need <c>pg_read_all_stats</c>.
 /// </remarks>
 internal sealed class TransactionHorizonTelemetry

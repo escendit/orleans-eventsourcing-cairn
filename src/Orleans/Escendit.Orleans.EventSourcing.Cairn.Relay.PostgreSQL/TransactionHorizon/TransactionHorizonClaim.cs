@@ -84,14 +84,11 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         {
             // One row more than a batch says whether more follows it (ADR 0010); it isn't yielded, so it's read again.
             var events = await UseConnectionAsync(ReadBatchAsync, cancellationToken);
+            await MeasureAsync(cancellationToken);
             var hasMore = events.Count > _options.BatchSize;
             if (hasMore)
             {
                 events.RemoveAt(events.Count - 1);
-            }
-            else
-            {
-                await MeasureAsync(cancellationToken);
             }
 
             if (events.Count == 0)
@@ -197,8 +194,9 @@ internal sealed class TransactionHorizonClaim : IRelayClaim
         return await reader.GetFieldValueAsync<byte[]>(ordinal, cancellationToken);
     }
 
-    // Measures what holds the horizon back, once the claim has caught up with it, at most once per longest poll: the
-    // held event's age, and the oldest transaction's the role can see. A statement that fails without breaking the
+    // Measures what holds the horizon back, after a read, at most once per longest poll, whether or not the claim has
+    // caught up with it: the held event's age, and the oldest transaction's the role can see. Neither depends on what
+    // the claim has read, so a backlog doesn't leave them stale (#73). A statement that fails without breaking the
     // connection only leaves the measures as they were.
     private async Task MeasureAsync(CancellationToken cancellationToken)
     {
