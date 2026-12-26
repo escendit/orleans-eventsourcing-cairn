@@ -398,6 +398,43 @@ public class TransactionHorizonTelemetryTests(PostgreSqlContainerFixture postgre
     }
 
     /// <summary>
+    /// A measure taken while the relay holds a batch that finds the claim's connection ended loses the claim, as a read
+    /// would, before any lock check falls due: the relay sees <see cref="IRelayClaim.Lost"/>, the measures stop, and the
+    /// claim disposes cleanly, removing the gauges (#77).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBatchHeldWhenMeasureFindsConnectionEndedThenLosesClaimAndDisposes()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_measure_held_broken", cancellationToken);
+        await journal.AppendAsync("sales.order", "order-03", 1, 3, cancellationToken);
+        var services = journal.CreateRelayServices(Relay, journal.RelayDataSource, configure: null);
+        using var gauges = new Gauges(services.GetRequiredService<IMeterFactory>());
+        await using var pending = await journal.BeginAppendAsync("order-01", 1, 1, cancellationToken);
+        await HoldEventBackAsync(journal, cancellationToken);
+        var (claim, reading) = await HoldFirstBatchAsync(journal, services, cancellationToken);
+        try
+        {
+            var measured = gauges.Observe(HeldEventAge);
+            await journal.LoseClaimsAsync(cancellationToken);
+
+            // Only the measure's wait falls due: the lock check's is LockCheckInterval away.
+            journal.Time.Advance(RelayJournal.PollDelay);
+            await WaitUntilLostAsync(claim, cancellationToken);
+            var disposing = await DisposeHeldAsync(claim, reading);
+
+            Assert.Single(measured);
+            Assert.Null(disposing);
+            Assert.Empty(gauges.Observe(HeldEventAge));
+        }
+        finally
+        {
+            await claim.DisposeAsync();
+        }
+    }
+
+    /// <summary>
     /// A claim lost while the relay holds a batch, here because its connection ends, stops measuring, even when the
     /// token it reads with doesn't follow <see cref="IRelayClaim.Lost"/>: the held batch's next wait doesn't measure on
     /// the broken connection, and the claim still disposes cleanly, removing the gauges (#77).
@@ -413,29 +450,18 @@ public class TransactionHorizonTelemetryTests(PostgreSqlContainerFixture postgre
         using var gauges = new Gauges(services.GetRequiredService<IMeterFactory>());
         await using var pending = await journal.BeginAppendAsync("order-01", 1, 1, cancellationToken);
         await HoldEventBackAsync(journal, cancellationToken);
-        var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
-        var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken)
-            ?? throw new InvalidOperationException("The partition is held elsewhere.");
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = claim.Lost.Register(() => lost.TrySetResult());
-        var reading = claim.ReadAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        var (claim, reading) = await HoldFirstBatchAsync(journal, services, cancellationToken);
         Exception? disposing;
         try
         {
-            Assert.True(await reading.MoveNextAsync());
-            await WaitForHeldBatchMeasureAsync(journal, cancellationToken);
             await journal.LoseClaimsAsync(cancellationToken);
 
             // The lock check's timer was armed with the claim, and skipped by the wait for the measure's.
             journal.Time.Advance(RelayJournal.LockCheckInterval);
-            await lost.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            await WaitUntilLostAsync(claim, cancellationToken);
             journal.Time.Advance(RelayJournal.PollDelay);
             journal.Time.Advance(RelayJournal.PollDelay);
-            disposing = await Record.ExceptionAsync(async () =>
-            {
-                await reading.DisposeAsync();
-                await claim.DisposeAsync();
-            });
+            disposing = await DisposeHeldAsync(claim, reading);
         }
         finally
         {
@@ -514,9 +540,41 @@ public class TransactionHorizonTelemetryTests(PostgreSqlContainerFixture postgre
         journal.WaitForTimerAsync(RelayJournal.PollDelay, cancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
+    // Claims sales.order and reads its first batch, then holds it, as a publish retried does, until the claim waits to
+    // measure. The test disposes both.
+    private static async Task<(IRelayClaim Claim, IAsyncEnumerator<RelayBatch> Reading)> HoldFirstBatchAsync(
+        RelayJournal journal,
+        IServiceProvider services,
+        CancellationToken cancellationToken)
+    {
+        var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
+        var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken)
+            ?? throw new InvalidOperationException("The partition is held elsewhere.");
+        var reading = claim.ReadAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        Assert.True(await reading.MoveNextAsync());
+        await WaitForHeldBatchMeasureAsync(journal, cancellationToken);
+        return (claim, reading);
+    }
+
+    // Waits, a bounded real time, until the claim is lost; at once if it is already. Without that, it fails, not hangs.
+    private static async Task WaitUntilLostAsync(IRelayClaim claim, CancellationToken cancellationToken)
+    {
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = claim.Lost.Register(() => lost.TrySetResult());
+        await lost.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+    }
+
+    // Disposes the reading of a held batch, then its claim, as the relay does, and returns what either threw.
+    private static ValueTask<Exception?> DisposeHeldAsync(IRelayClaim claim, IAsyncEnumerator<RelayBatch> reading) =>
+        Record.ExceptionAsync(async () =>
+        {
+            await reading.DisposeAsync();
+            await claim.DisposeAsync();
+        });
+
     // Dates the held event, order-02, further back, so a measure taken after it is told apart from one before.
-    private static Task RedateHeldEventAsync(RelayJournal journal, int hours, CancellationToken cancellationToken) =>
-        journal.Database.ScalarAsync<object>(
+    private static async Task RedateHeldEventAsync(RelayJournal journal, int hours, CancellationToken cancellationToken) =>
+        await journal.Database.ScalarAsync<object>(
             $"UPDATE journals.sales_order SET recorded_at = now() - interval '{hours} hours' WHERE aggregate_id = 'order-02'",
             cancellationToken);
 
