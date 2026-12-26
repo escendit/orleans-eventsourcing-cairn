@@ -11,10 +11,12 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 /// <see cref="JournalRelayOptions.LagThreshold"/>; and healthy otherwise.
 /// </summary>
 /// <remarks>
-/// It reports what the relay found, and doesn't query the journal on each probe. The lag is the time since the oldest
-/// event the relay read and hasn't acknowledged was recorded, so a publish that keeps failing shows as a lag that
-/// grows. An event held behind the transaction horizon isn't read yet, so it doesn't show here: the horizon's own
-/// measures report it.
+/// It reports what the relay found, and doesn't query the journal on each probe. The lag (ADR 0010) is the time since
+/// the oldest event the relay read and hasn't acknowledged was recorded, so a publish that keeps failing shows as a
+/// lag that grows. Between two batches, while the strategy said more follows (<see cref="Strategies.RelayBatch.HasMore"/>),
+/// it's the time since the newest event acknowledged was recorded, so a relay behind a backlog is reported on every
+/// probe until it catches up. An event held behind the transaction horizon isn't read yet, so it doesn't show here:
+/// the horizon's own measures report it.
 /// </remarks>
 /// <param name="relay">The relay's name.</param>
 /// <param name="state">The relay's state.</param>
@@ -74,7 +76,7 @@ internal sealed class JournalRelayHealthCheck(
         if (options.LagThreshold is { } threshold)
         {
             var now = timeProvider.GetUtcNow();
-            foreach (var (partition, recordedAt) in state.Unacknowledged.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            foreach (var (partition, recordedAt) in state.Behind.OrderBy(entry => entry.Key, StringComparer.Ordinal))
             {
                 var lag = now - recordedAt;
                 if (lag > threshold)

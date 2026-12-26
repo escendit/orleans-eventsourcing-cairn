@@ -16,6 +16,7 @@ public sealed class PushedRelayClaim(string name, RelayLog log) : IRelayClaim
 {
     private readonly CancellationTokenSource _lost = new();
     private readonly Channel<RelayBatch> _batches = Channel.CreateUnbounded<RelayBatch>();
+    private readonly SemaphoreSlim _reading = new(0);
     private int _disposed;
 
     /// <inheritdoc />
@@ -25,11 +26,26 @@ public sealed class PushedRelayClaim(string name, RelayLog log) : IRelayClaim
     /// Pushes a batch of events.
     /// </summary>
     /// <param name="events">The events.</param>
-    public void Push(params RelayedEvent[] events)
+    public void Push(params RelayedEvent[] events) => Push(hasMore: false, events);
+
+    /// <summary>
+    /// Pushes a batch of events, saying whether more follow it.
+    /// </summary>
+    /// <param name="hasMore">Whether more events follow the batch.</param>
+    /// <param name="events">The events.</param>
+    public void Push(bool hasMore, params RelayedEvent[] events)
     {
         ArgumentNullException.ThrowIfNull(events);
-        _batches.Writer.TryWrite(new RelayBatch(events, new NumberedPosition(events[^1].AggregateVersion)));
+        _batches.Writer.TryWrite(
+            new RelayBatch(events, new NumberedPosition(events[^1].AggregateVersion)) { HasMore = hasMore });
     }
+
+    /// <summary>
+    /// Waits until the relay asks for its next batch: the first, or the one after it acknowledged the last.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the relay asks.</returns>
+    public Task WaitForReadAsync(CancellationToken cancellationToken) => _reading.WaitAsync(cancellationToken);
 
     /// <summary>
     /// Loses the claim, as when its connection is lost.
@@ -41,6 +57,7 @@ public sealed class PushedRelayClaim(string name, RelayLog log) : IRelayClaim
     {
         while (true)
         {
+            _reading.Release();
             yield return await _batches.Reader.ReadAsync(cancellationToken);
         }
     }
@@ -61,6 +78,7 @@ public sealed class PushedRelayClaim(string name, RelayLog log) : IRelayClaim
         {
             log.Add($"dispose:{name}");
             _lost.Dispose();
+            _reading.Dispose();
         }
 
         return ValueTask.CompletedTask;

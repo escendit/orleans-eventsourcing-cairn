@@ -16,6 +16,7 @@ One record per decision that shaped Cairn. When and how to write one is in
 | [0007](0007-relay-the-journal-through-a-strategy.md) | Relay the journal through a strategy, starting with the transaction horizon | Accepted, partly superseded by 0009 |
 | [0008](0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md) | Name a health check per relay, and read open transactions only when granted | Accepted |
 | [0009](0009-make-the-relays-schema-opt-in-per-aggregate-type.md) | Make the relay's schema opt-in, per aggregate type | Accepted |
+| [0010](0010-report-a-relays-lag-until-it-catches-up.md) | Report a relay's lag until it catches up | Accepted |
 
 ## Template
 

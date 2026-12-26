@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Tests.Hosting;
 
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting;
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Tests.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -115,20 +116,137 @@ public class JournalRelayHealthCheckTests
     }
 
     /// <summary>
-    /// Once the batch is acknowledged, its lag is gone.
+    /// Once a batch that reaches the end of the partition is acknowledged, the relay has caught up, and its lag is
+    /// gone.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task GivenAcknowledgedBatchWhenCheckingThenHealthy()
+    public async Task GivenAcknowledgedBatchThatCaughtUpWhenCheckingThenHealthy()
     {
         _state.Validated(JournalRelayValidationStatus.Passed, []);
-        _state.Read("sales.order", [TestEvents.Create(1)]);
+        var batch = Batch(hasMore: false, TestEvents.Create(1));
+        _state.Read("sales.order", batch.Events);
         _time.Advance(TimeSpan.FromMinutes(6));
-        _state.Acknowledged("sales.order");
+        _state.Acknowledged("sales.order", batch);
 
         var result = await CheckAsync(new JournalRelayOptions { LagThreshold = TimeSpan.FromMinutes(5) });
 
         Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    /// <summary>
+    /// A batch acknowledged with more to read leaves the partition behind until the next batch is read, so a probe
+    /// between two batches still sees the lag, and names the partition (ADR 0010).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAcknowledgedBatchWithMoreToReadWhenCheckingThenDegradedNamingThePartition()
+    {
+        _state.Validated(JournalRelayValidationStatus.Passed, []);
+        var batch = Batch(hasMore: true, TestEvents.Create(1), TestEvents.Create(2));
+        _state.Read("sales.order", batch.Events);
+        _time.Advance(TimeSpan.FromMinutes(6));
+        _state.Acknowledged("sales.order", batch);
+
+        var result = await CheckAsync(new JournalRelayOptions { LagThreshold = TimeSpan.FromMinutes(5) });
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("sales.order", result.Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Between two batches, the lag is from the newest event acknowledged, the closest to those still unread.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAcknowledgedBatchWithMoreToReadWhenCheckingThenTheLagIsFromItsNewestEvent()
+    {
+        _state.Validated(JournalRelayValidationStatus.Passed, []);
+        var batch = Batch(
+            hasMore: true,
+            TestEvents.Create(1),
+            TestEvents.Create(2) with { RecordedAt = Recorded + TimeSpan.FromMinutes(3) });
+        _state.Read("sales.order", batch.Events);
+        _state.Acknowledged("sales.order", batch);
+        var options = new JournalRelayOptions { LagThreshold = TimeSpan.FromMinutes(5) };
+
+        _time.Advance(TimeSpan.FromMinutes(6));
+        var withinTheThreshold = await CheckAsync(options);
+        _time.Advance(TimeSpan.FromMinutes(3));
+        var beyondTheThreshold = await CheckAsync(options);
+
+        Assert.Equal(HealthStatus.Healthy, withinTheThreshold.Status);
+        Assert.Equal(HealthStatus.Degraded, beyondTheThreshold.Status);
+    }
+
+    /// <summary>
+    /// Once the next batch is read, the lag is from its oldest event again, not from the batch acknowledged before.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBehindPartitionWhenTheNextBatchIsReadThenTheLagIsFromItsOldestEvent()
+    {
+        _state.Validated(JournalRelayValidationStatus.Passed, []);
+        var first = Batch(hasMore: true, TestEvents.Create(1));
+        _state.Read("sales.order", first.Events);
+        _state.Acknowledged("sales.order", first);
+        _state.Read("sales.order", [TestEvents.Create(2) with { RecordedAt = Recorded + TimeSpan.FromMinutes(4) }]);
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        var result = await CheckAsync(new JournalRelayOptions { LagThreshold = TimeSpan.FromMinutes(5) });
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    /// <summary>
+    /// A partition the instance released isn't its to report, behind or not.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBehindPartitionReleasedWhenCheckingThenHealthy()
+    {
+        _state.Validated(JournalRelayValidationStatus.Passed, []);
+        var batch = Batch(hasMore: true, TestEvents.Create(1));
+        _state.Read("sales.order", batch.Events);
+        _state.Acknowledged("sales.order", batch);
+        _state.Released("sales.order");
+        _time.Advance(TimeSpan.FromMinutes(6));
+
+        var result = await CheckAsync(new JournalRelayOptions { LagThreshold = TimeSpan.FromMinutes(5) });
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    /// <summary>
+    /// #72: behind a backlog of 10,000 events, all older than the threshold, relayed 100 at a time, every probe
+    /// reports the relay as degraded, whether it lands while a batch is published or between two batches, until the
+    /// last batch is acknowledged.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBacklogWhenProbingWhileAndBetweenEveryBatchThenDegradedOnEveryProbeUntilCaughtUp()
+    {
+        const int BatchSize = 100;
+        const int Batches = 100;
+        _state.Validated(JournalRelayValidationStatus.Passed, []);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var options = new JournalRelayOptions { LagThreshold = TimeSpan.FromMilliseconds(1) };
+        List<HealthStatus> statuses = [];
+
+        for (var number = 0; number < Batches; number++)
+        {
+            var batch = Batch(
+                hasMore: number < Batches - 1,
+                [.. Enumerable.Range((number * BatchSize) + 1, BatchSize).Select(version => TestEvents.Create(version))]);
+            _state.Read("sales.order", batch.Events);
+            statuses.Add((await CheckAsync(options)).Status);
+            _state.Acknowledged("sales.order", batch);
+            statuses.Add((await CheckAsync(options)).Status);
+        }
+
+        Assert.Equal(Batches * 2, statuses.Count);
+        Assert.All(statuses[..^1], status => Assert.Equal(HealthStatus.Degraded, status));
+        Assert.Equal(HealthStatus.Healthy, statuses[^1]);
     }
 
     /// <summary>
@@ -173,6 +291,9 @@ public class JournalRelayHealthCheckTests
         Assert.Equal("cairn-relay:orders-to-streams", JournalRelayHealthCheck.Name(Relay));
         Assert.Equal(["startup", "ready"], JournalRelayHealthCheck.Tags);
     }
+
+    private static RelayBatch Batch(bool hasMore, params RelayedEvent[] events) =>
+        new(events, new NumberedPosition(events[^1].AggregateVersion)) { HasMore = hasMore };
 
     private Task<HealthCheckResult> CheckAsync(JournalRelayOptions options) =>
         new JournalRelayHealthCheck(Relay, _state, options, _time)

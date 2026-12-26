@@ -42,7 +42,10 @@ public sealed class PolledRelayClaim(
             }
 
             _read += batch.Count;
-            yield return new RelayBatch(batch, new NumberedPosition(batch[^1].AggregateVersion));
+            yield return new RelayBatch(batch, new NumberedPosition(batch[^1].AggregateVersion))
+            {
+                HasMore = _read < events.Count,
+            };
         }
     }
 

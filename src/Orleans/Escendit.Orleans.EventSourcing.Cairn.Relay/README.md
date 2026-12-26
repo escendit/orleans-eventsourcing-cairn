@@ -26,7 +26,9 @@ services.Configure<OrleansStreamPublisherOptions>(options => options.StreamProvi
 - Another broker is an `IJournalEventPublisher` of your own.
 - The relay publishes nothing while its strategy's startup checks find an error. Each relay has a health check,
   `cairn-relay:<relay name>`, tagged `startup` and `ready`: unhealthy until the checks pass and once the relay has
-  stopped, degraded with their warnings or a lag above `JournalRelayOptions.LagThreshold`. Add the health check
+  stopped, degraded with their warnings or a lag above `JournalRelayOptions.LagThreshold`. The lag is how long a
+  partition has been behind, on every probe until it catches up: from the oldest event read and not yet published,
+  or, between two batches while the strategy says more follow, from the newest one published. Add the health check
   service with `services.AddHealthChecks()`.
 - Publishes are traced and measured under the names in `CairnRelayTelemetry`, the journal's: `cairn.relay.publish`,
   `cairn.relay.publishes`, `cairn.relay.retries`, `cairn.relay.batch.events`, and `cairn.relay.lag`, from each event's

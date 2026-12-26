@@ -20,7 +20,8 @@ public sealed class TransactionHorizonOptions
     public IReadOnlyList<string> AggregateTypes { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets the most events one read returns.
+    /// Gets or sets the most events one batch holds. Each read fetches one row more, to tell whether more events follow
+    /// the batch (<c>RelayBatch.HasMore</c>), and reads that row again with the next batch.
     /// </summary>
     /// <value>From 1 to 10,000. The default is 100.</value>
     public int BatchSize { get; set; } = 100;
