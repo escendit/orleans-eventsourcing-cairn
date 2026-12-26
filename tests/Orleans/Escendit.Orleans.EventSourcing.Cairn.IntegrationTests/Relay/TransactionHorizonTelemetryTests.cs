@@ -89,13 +89,13 @@ public class TransactionHorizonTelemetryTests(PostgreSqlContainerFixture postgre
     }
 
     /// <summary>
-    /// The horizon measures once a read catches up, as the read says (ADR 0010): not after a batch with more after it,
-    /// and right after a batch that reaches the horizon, even a full one, without waiting for a read that finds
-    /// nothing.
+    /// A claim that starts behind measures on its first read, a batch with more after it, without waiting to catch up
+    /// (#73). Within <c>PollMaxDelay</c> it doesn't measure again, so the measure it took stays reported once a full
+    /// batch reaches the horizon (ADR 0010), without waiting for a read that finds nothing.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task GivenBacklogAnExactMultipleOfTheBatchSizeWhenReadingThenMeasuresOnlyOnceCaughtUp()
+    public async Task GivenBacklogAnExactMultipleOfTheBatchSizeWhenReadingThenMeasuresOnFirstReadAndKeepsItCaughtUp()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_measure_caught_up", cancellationToken);
@@ -122,9 +122,94 @@ public class TransactionHorizonTelemetryTests(PostgreSqlContainerFixture postgre
 
         Assert.Equal([true, false], [first.HasMore, last.HasMore]);
         Assert.Equal(2, last.Events.Count);
-        Assert.Empty(behind);
-        var held = Assert.Single(caughtUp);
+        var held = Assert.Single(behind);
         Assert.InRange(held.Value, 3_600, 7_200);
+        Assert.Equal(held.Value, Assert.Single(caughtUp).Value);
+    }
+
+    /// <summary>
+    /// A claim that works through a backlog, every read a full batch, while a transaction holds the horizon back,
+    /// still measures what holds it back, at most once per <c>PollMaxDelay</c>: the gauges follow the held event
+    /// while the claim is behind, rather than keep a value from before the backlog (#73).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBacklogWhileTransactionHoldsHorizonBackWhenReadingFullBatchesThenMeasuresOncePerPollMaxDelay()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_measure_behind", cancellationToken);
+        for (var version = 1; version <= 7; version++)
+        {
+            await journal.AppendAsync("sales.order", "order-03", version, version + 2, cancellationToken);
+        }
+
+        var services = journal.CreateRelayServices(Relay, journal.RelayDataSource, horizon => horizon.BatchSize = 2);
+        using var gauges = new Gauges(services.GetRequiredService<IMeterFactory>());
+        await using var pending = await journal.BeginAppendAsync("order-01", 1, 1, cancellationToken);
+        await HoldEventBackAsync(journal, cancellationToken);
+        var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
+        await using var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken)
+            ?? throw new InvalidOperationException("The partition is held elsewhere.");
+        await using var reading = claim.ReadAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+        Assert.True(await reading.MoveNextAsync());
+        var first = reading.Current;
+        var behind = gauges.Observe(HeldEventAge);
+        await journal.Database.ScalarAsync<object>(
+            "UPDATE journals.sales_order SET recorded_at = now() - interval '2 hours' WHERE aggregate_id = 'order-02'",
+            cancellationToken);
+        Assert.True(await reading.MoveNextAsync());
+        var second = reading.Current;
+        var throttled = gauges.Observe(HeldEventAge);
+        journal.Time.Advance(RelayJournal.PollDelay);
+        Assert.True(await reading.MoveNextAsync());
+        var third = reading.Current;
+        var measuredAgain = gauges.Observe(HeldEventAge);
+
+        Assert.Equal([true, true, true], [first.HasMore, second.HasMore, third.HasMore]);
+        var held = Assert.Single(behind);
+        Assert.InRange(held.Value, 3_600, 7_200);
+        Assert.Equal(held.Value, Assert.Single(throttled).Value);
+        Assert.InRange(Assert.Single(measuredAgain).Value, 7_200, 10_800);
+    }
+
+    /// <summary>
+    /// A measure that the database refuses, here because the relay's role can't read <c>pg_prepared_xacts</c>, doesn't
+    /// stop a claim that's behind: every read of the backlog is yielded, the claim isn't lost, and nothing is reported
+    /// (#73).
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenMeasureRefusedWhenReadingFullBatchesThenReadsOnWithoutReporting()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var journal = await RelayJournal.CreateAsync(postgres, "horizon_measure_refused", cancellationToken);
+        for (var version = 1; version <= 5; version++)
+        {
+            await journal.AppendAsync("sales.order", "order-03", version, version + 2, cancellationToken);
+        }
+
+        await journal.Database.ScalarAsync<object>(
+            "REVOKE SELECT ON pg_catalog.pg_prepared_xacts FROM PUBLIC",
+            cancellationToken);
+        var services = journal.CreateRelayServices(Relay, journal.RelayDataSource, horizon => horizon.BatchSize = 2);
+        using var gauges = new Gauges(services.GetRequiredService<IMeterFactory>());
+        var strategy = services.GetRequiredKeyedService<IJournalRelayStrategy>(Relay);
+        await using var claim = await strategy.TryClaimAsync(Relay, new RelayPartition("sales.order"), cancellationToken)
+            ?? throw new InvalidOperationException("The partition is held elsewhere.");
+        await using var reading = claim.ReadAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+        Assert.True(await reading.MoveNextAsync());
+        var first = reading.Current;
+        journal.Time.Advance(RelayJournal.PollDelay);
+        Assert.True(await reading.MoveNextAsync());
+        var second = reading.Current;
+
+        Assert.Equal([true, true], [first.HasMore, second.HasMore]);
+        Assert.Equal([2, 2], [first.Events.Count, second.Events.Count]);
+        Assert.False(claim.Lost.IsCancellationRequested);
+        Assert.Empty(gauges.Observe(HeldEventAge));
+        Assert.Empty(gauges.Observe(TransactionAge));
     }
 
     // Commits an event behind the open transaction, and dates it an hour back, so its age is clear of the clock.

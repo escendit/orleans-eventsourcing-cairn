@@ -319,3 +319,23 @@ alternating, about 30 seconds a run:
   at 100 and 0.1 % at 1,000, which is what the change should cost; a cost near 6 % would need a profile to explain.
 - main measured as the third set did at 100 (162.8 ms against 157.9 ms), but 14 % slower at 1,000 (123.6 ms against
   108.8 ms): compare sets measured the same day, not across days.
+
+### Relay throughput with the horizon measured while behind
+
+The fifth set, measured on 2026-12-26 with the same job, machine, .NET, BenchmarkDotNet, and PostgreSQL as the fourth,
+before and after #73: the transaction horizon measures its gauges after every read, at most once per `PollMaxDelay`,
+not only after a read that reaches the horizon. "main" is the commit before it, in a worktree of its own.
+`--filter '*RelayThroughputBenchmarks*'` ran three times on each side, alternating, about 30 seconds a run:
+
+| `BatchSize` | main: three runs | measured while behind: three runs | Mean of the means | StdDev of each |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 (the default) | 165.9, 195.1, 181.1 ms | 184.0, 193.5, 173.5 ms | 180.7 → 183.7 ms (+1.6 %) | 6 to 13 % |
+| 1,000 | 127.2, 126.6, 147.0 ms | 115.9, 115.4, 113.7 ms | 133.6 → 115.0 ms (−13.9 %) | 6 to 11 % |
+
+- At 100 events a batch, the change is within the noise: the pairs differ by +10.9 %, −0.8 %, and −4.2 %.
+- At 1,000, the branch was faster in each of the three pairs, but the change can't explain it: an iteration takes well
+  under `PollMaxDelay` (5 s), so both sides measure once in it, main on the last read and the branch on the first.
+  main's third run (147.0 ms) is the slowest of the six, and main at 1,000 has measured from 108.8 to 147.0 ms across
+  the sets, so read it as noise.
+- So this benchmark shows the throughput path didn't regress. It can't show what measuring costs during a backlog
+  longer than `PollMaxDelay`: one round trip of two short statements per `PollMaxDelay`, about 1 ms in 5 s.
