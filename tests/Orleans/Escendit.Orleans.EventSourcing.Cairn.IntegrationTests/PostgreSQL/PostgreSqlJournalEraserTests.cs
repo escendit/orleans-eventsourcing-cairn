@@ -281,8 +281,8 @@ public class PostgreSqlJournalEraserTests(PostgreSqlContainerFixture postgres)
     }
 
     /// <summary>
-    /// The erasure by type is one transaction: when it can't delete from one listed table, it keeps what it deleted
-    /// from another.
+    /// The erasure by type is one transaction: when it can't delete from one listed table, it rolls back what it
+    /// deleted from another.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]

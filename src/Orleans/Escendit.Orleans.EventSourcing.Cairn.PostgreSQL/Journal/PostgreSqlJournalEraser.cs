@@ -123,8 +123,8 @@ internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJo
     }
 
     // Every aggregate type is set and gives a valid table name, so nothing invalid reaches the database. Each is kept
-    // once, in the order first listed.
-    private Dictionary<string, JournalTableStatements> CheckAggregateTypes(IReadOnlyCollection<string> aggregateTypes)
+    // once.
+    private HashSet<string> CheckAggregateTypes(IReadOnlyCollection<string> aggregateTypes)
     {
         ArgumentNullException.ThrowIfNull(aggregateTypes);
         if (aggregateTypes.Count == 0)
@@ -132,7 +132,7 @@ internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJo
             throw new ArgumentException("List at least one aggregate type to erase from.", nameof(aggregateTypes));
         }
 
-        Dictionary<string, JournalTableStatements> listed = new(StringComparer.Ordinal);
+        HashSet<string> listed = new(StringComparer.Ordinal);
         foreach (var aggregateType in aggregateTypes)
         {
             if (string.IsNullOrWhiteSpace(aggregateType))
@@ -142,14 +142,14 @@ internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJo
                     nameof(aggregateTypes));
             }
 
-            if (listed.ContainsKey(aggregateType))
+            if (!listed.Add(aggregateType))
             {
                 continue;
             }
 
             try
             {
-                listed.Add(aggregateType, _statements.Get(aggregateType));
+                _statements.Get(aggregateType);
             }
             catch (ArgumentException exception)
             {
@@ -186,11 +186,11 @@ internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJo
     private async Task<List<JournalTableStatements>> ReadListedCatalogAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
-        Dictionary<string, JournalTableStatements> listed,
+        HashSet<string> listed,
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(ListedCatalogQuery, connection, transaction);
-        command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = [.. listed.Keys] });
+        command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = [.. listed] });
         List<JournalTableStatements> tables = [];
         HashSet<string> found = new(StringComparer.Ordinal);
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -204,7 +204,7 @@ internal sealed class PostgreSqlJournalEraser(NpgsqlDataSource dataSource) : IJo
             }
         }
 
-        foreach (var aggregateType in listed.Keys)
+        foreach (var aggregateType in listed)
         {
             if (!found.Contains(aggregateType))
             {
