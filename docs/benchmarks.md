@@ -299,3 +299,23 @@ A second run of the store, the same day on the same machine, with the two method
 - A larger batch saves a round trip and a checkpoint per batch: 1,000 events a read is about a third faster than 100.
 - Both include the startup checks and the claim, a few milliseconds. The shortest iteration was 99 ms, just under
   BenchmarkDotNet's recommended 100 ms.
+
+### Relay throughput with `RelayBatch.HasMore`
+
+The fourth set, measured on 2026-12-26 with the same job, machine, .NET, BenchmarkDotNet, and PostgreSQL as the third,
+before and after [ADR 0010](decisions/0010-report-a-relays-lag-until-it-catches-up.md): the transaction horizon reads
+one row more than `BatchSize` to set `HasMore`, and the relay keeps each partition's lag after each batch. "main" is
+the commit before it, in a worktree of its own. `--filter '*RelayThroughputBenchmarks*'` ran three times on each side,
+alternating, about 30 seconds a run:
+
+| `BatchSize` | main: three runs | `HasMore`: three runs | Mean of the means | StdDev of each |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 (the default) | 156.7, 161.4, 170.2 ms | 170.4, 165.8, 181.5 ms | 162.8 → 172.6 ms (+6.0 %) | 6 to 14 % |
+| 1,000 | 125.2, 124.8, 120.8 ms | 115.6, 135.9, 125.1 ms | 123.6 → 125.5 ms (+1.6 %) | 7 to 18 % |
+
+- At 1,000 events a batch, the change is within the noise.
+- At 100, `HasMore` was slower in each of the three pairs (+8.8 %, +2.7 %, +6.6 %), but each difference is within the
+  runs' error margins (±17 to 38 ms), so three runs can't tell a cost from noise. The extra row is 1 % more rows read
+  at 100 and 0.1 % at 1,000, which is what the change should cost; a cost near 6 % would need a profile to explain.
+- main measured as the third set did at 100 (162.8 ms against 157.9 ms), but 14 % slower at 1,000 (123.6 ms against
+  108.8 ms): compare sets measured the same day, not across days.
