@@ -46,8 +46,9 @@ public sealed class JournalRelayOptions
     public TimeSpan ValidationRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Gets or sets how far behind the relay may be before its health check reports it as degraded: the time since the
-    /// oldest event it read and hasn't acknowledged, in a partition it holds, was recorded.
+    /// Gets or sets how far behind the relay may be before its health check reports it as degraded: in a partition it
+    /// holds, the time since the oldest event it read and hasn't acknowledged was recorded, or, between two batches
+    /// while more follow, since the newest event it acknowledged was. Once the partition catches up, it isn't behind.
     /// </summary>
     /// <value>
     /// More than zero, or <see langword="null"/> not to report the lag. The default is 5 minutes.

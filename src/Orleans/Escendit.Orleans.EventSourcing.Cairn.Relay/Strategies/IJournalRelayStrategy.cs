@@ -15,7 +15,8 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 ///   <item><description>keeps each stream in version order;</description></item>
 ///   <item><description>moves only forward when it acknowledges;</description></item>
 ///   <item><description>lets at most one instance hold a partition, apart from a short overlap when a connection is lost;</description></item>
-///   <item><description>builds each <see cref="RelayedEvent"/> from the stored row, as stored.</description></item>
+///   <item><description>builds each <see cref="RelayedEvent"/> from the stored row, as stored;</description></item>
+///   <item><description>sets <see cref="RelayBatch.HasMore"/> only when it knows more committed events follow the batch.</description></item>
 /// </list>
 /// </remarks>
 public interface IJournalRelayStrategy

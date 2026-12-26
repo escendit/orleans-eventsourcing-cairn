@@ -222,7 +222,7 @@ internal sealed partial class JournalRelayService : BackgroundService
                     }
 
                     await claim.AcknowledgeAsync(batch, relaying.Token);
-                    _state.Acknowledged(partition.Name);
+                    _state.Acknowledged(partition.Name, batch);
                 }
             }
             catch (OperationCanceledException) when (relaying.IsCancellationRequested)

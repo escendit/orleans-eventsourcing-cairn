@@ -7,6 +7,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Tests.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -398,12 +399,45 @@ public sealed class JournalRelayServiceTests : IDisposable
         orders.Push(TestEvents.Create(2));
         await _log.WaitForAsync("publish:sales.invoice:1:failed", cancellationToken);
         await _log.WaitForAsync("ack:orders:2", cancellationToken);
-        var unacknowledged = _state.Unacknowledged;
+        var unacknowledged = _state.Behind;
         await service.StopAsync(cancellationToken);
 
         Assert.Equal(["sales.invoice"], unacknowledged.Keys);
         Assert.Equal(TestEvents.Create(1).RecordedAt, unacknowledged["sales.invoice"]);
-        Assert.Empty(_state.Unacknowledged);
+        Assert.Empty(_state.Behind);
+    }
+
+    /// <summary>
+    /// #72: after a batch with more to read is acknowledged, the health check still reports the lag while the relay
+    /// waits for the next batch, and only a batch that catches up clears it.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenBatchWithMoreToReadWhenAcknowledgedThenTheHealthCheckReportsTheLagUntilCaughtUp()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var claim = new PushedRelayClaim("one", _log);
+        using var service = CreateService(new FakeRelayStrategy(_log).ThenClaim(claim), new RecordingPublisher(_log));
+        var check = new JournalRelayHealthCheck(
+            "orders-to-streams",
+            _state,
+            new JournalRelayOptions { LagThreshold = TimeSpan.FromMilliseconds(1) },
+            _time);
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        await service.StartAsync(cancellationToken);
+        await claim.WaitForReadAsync(cancellationToken);
+        claim.Push(hasMore: true, TestEvents.Create(1));
+        await claim.WaitForReadAsync(cancellationToken);
+        var betweenBatches = await check.CheckHealthAsync(new HealthCheckContext(), cancellationToken);
+        claim.Push(hasMore: false, TestEvents.Create(2));
+        await claim.WaitForReadAsync(cancellationToken);
+        var caughtUp = await check.CheckHealthAsync(new HealthCheckContext(), cancellationToken);
+        await service.StopAsync(cancellationToken);
+
+        Assert.Equal(HealthStatus.Degraded, betweenBatches.Status);
+        Assert.Contains("sales.order", betweenBatches.Description, StringComparison.Ordinal);
+        Assert.Equal(HealthStatus.Healthy, caughtUp.Status);
     }
 
     /// <summary>

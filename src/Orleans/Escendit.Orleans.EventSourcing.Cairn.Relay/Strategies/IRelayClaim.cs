@@ -21,7 +21,10 @@ public interface IRelayClaim : IAsyncDisposable
     /// is lost.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The batches. A batch is never empty.</returns>
+    /// <returns>
+    /// The batches. A batch is never empty, and has <see cref="RelayBatch.HasMore"/> when the strategy knows more
+    /// committed events follow it.
+    /// </returns>
     IAsyncEnumerable<RelayBatch> ReadAsync(CancellationToken cancellationToken);
 
     /// <summary>

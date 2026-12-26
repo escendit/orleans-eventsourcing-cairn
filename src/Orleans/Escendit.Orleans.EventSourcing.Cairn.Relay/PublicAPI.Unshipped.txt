@@ -88,6 +88,8 @@ Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Deconstruct(out
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Equals(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch? other) -> bool
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Events.get -> System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>!
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Events.init -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.HasMore.get -> bool
+Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.HasMore.init -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Position.get -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPosition!
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.Position.init -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayBatch.RelayBatch(System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! Events, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPosition! Position) -> void

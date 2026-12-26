@@ -4,17 +4,24 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Hosting;
 
 using System.Collections.Concurrent;
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies;
 
 /// <summary>
 /// What one relay instance knows about itself, for its health check: the outcome of its startup checks, and, for each
-/// partition it holds, when the oldest event it read and hasn't acknowledged yet was recorded.
+/// partition it holds that's behind, since when (ADR 0010).
 /// </summary>
 /// <remarks>
-/// The relay loop writes it, and the health check reads it; neither queries the journal for it.
+/// <para>
+/// A partition is behind from the <c>recorded_at</c> of the oldest event it read and hasn't acknowledged yet. Once a
+/// batch is acknowledged with <see cref="RelayBatch.HasMore"/>, it's behind from the <c>recorded_at</c> of the batch's
+/// newest event, until the next batch is read. Once a batch without it is acknowledged, or the partition is released,
+/// it isn't behind.
+/// </para>
+/// <para>The relay loop writes it, and the health check reads it; neither queries the journal for it.</para>
 /// </remarks>
 internal sealed class JournalRelayState
 {
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _unacknowledged = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lag> _behind = new(StringComparer.Ordinal);
     private volatile Outcome _validation = new(JournalRelayValidationStatus.Pending, []);
     private volatile bool _stopped;
 
@@ -37,10 +44,11 @@ internal sealed class JournalRelayState
     public IReadOnlyList<string> ValidationMessages => _validation.Messages;
 
     /// <summary>
-    /// Gets, for each partition held, when the oldest event read and not yet acknowledged was recorded.
+    /// Gets, for each partition held that's behind, the <c>recorded_at</c> its lag is measured from.
     /// </summary>
     /// <value>A snapshot, by partition name.</value>
-    public IReadOnlyDictionary<string, DateTimeOffset> Unacknowledged => _unacknowledged.ToDictionary(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, DateTimeOffset> Behind =>
+        _behind.ToDictionary(entry => entry.Key, entry => entry.Value.Since, StringComparer.Ordinal);
 
     /// <summary>
     /// Records the outcome of a run of the startup checks.
@@ -62,21 +70,42 @@ internal sealed class JournalRelayState
     /// <param name="events">The batch's events. Never empty.</param>
     public void Read(string partition, IReadOnlyList<RelayedEvent> events)
     {
-        var oldest = events.Min(relayedEvent => relayedEvent.RecordedAt);
-        _unacknowledged.AddOrUpdate(partition, oldest, (_, earlier) => earlier < oldest ? earlier : oldest);
+        var oldest = new Lag(events.Min(relayedEvent => relayedEvent.RecordedAt), Acknowledged: false);
+
+        // An earlier read not yet acknowledged keeps its older event; a batch acknowledged before gives way.
+        _behind.AddOrUpdate(
+            partition,
+            oldest,
+            (_, earlier) => !earlier.Acknowledged && earlier.Since < oldest.Since ? earlier : oldest);
     }
 
     /// <summary>
-    /// Records that a partition's batch is acknowledged: nothing it read is left unpublished.
+    /// Records that a partition's batch is acknowledged: nothing it read is left unpublished. With
+    /// <see cref="RelayBatch.HasMore"/>, the partition stays behind, from the batch's newest event; without it, the
+    /// partition has caught up.
     /// </summary>
     /// <param name="partition">The partition's name.</param>
-    public void Acknowledged(string partition) => _unacknowledged.TryRemove(partition, out _);
+    /// <param name="batch">The acknowledged batch.</param>
+    public void Acknowledged(string partition, RelayBatch batch)
+    {
+        if (batch.HasMore)
+        {
+            _behind[partition] = new Lag(batch.Events.Max(relayedEvent => relayedEvent.RecordedAt), Acknowledged: true);
+        }
+        else
+        {
+            _behind.TryRemove(partition, out _);
+        }
+    }
 
     /// <summary>
     /// Records that the instance no longer holds a partition.
     /// </summary>
     /// <param name="partition">The partition's name.</param>
-    public void Released(string partition) => _unacknowledged.TryRemove(partition, out _);
+    public void Released(string partition) => _behind.TryRemove(partition, out _);
+
+    // Since when a partition is behind, and whether that's from a batch already acknowledged.
+    private readonly record struct Lag(DateTimeOffset Since, bool Acknowledged);
 
     private sealed record Outcome(JournalRelayValidationStatus Status, IReadOnlyList<string> Messages);
 }
