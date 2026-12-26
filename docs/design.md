@@ -259,7 +259,9 @@ Every event is stored with the organization of its grain, every journal query fi
 rejects an event for another organization.
 
 `IJournalEraser.EraseOrganizationAsync` deletes every event of one organization from every journal table, in one
-transaction. Cairn provides it; when to call it is the application's decision.
+transaction. An overload takes a list of aggregate types, and deletes the organization's events from their tables
+only, also in one transaction; a listed aggregate type that isn't in the catalog throws, and deletes nothing. Cairn
+provides both; when to call them is the application's decision.
 
 **Why the organization is part of the key.** A tenant boundary that lives in the key can't be forgotten: no grain can
 be activated without one, and no query reads across two. It's also the first column of the primary key, so an
@@ -267,7 +269,9 @@ organization's rows are close together in the index.
 
 **Why erasure is per organization.** It's the unit a request to delete data usually covers: a customer that leaves.
 Deleting rows is the one exception to "rows are never rewritten", so it's a separate operation, with a role of its
-own, never something a grain can do.
+own, never something a grain can do. An organization can also be erased from some aggregate types only: each is a
+whole table, every stream of the organization in it, so it's still a deliberate bulk operation. A single stream is
+never erased on its own: that would make the eraser a tool for rewriting one record's history.
 
 **Why the limits.** Orleans limits neither part of a key. PostgreSQL's `text` can't hold a NUL, a lone surrogate has
 no UTF-8 form (and Orleans changes it silently), and a B-tree index entry has a maximum size. A key the grain accepts
@@ -429,7 +433,7 @@ Cairn expects three database roles, never one:
 | --- | --- | --- |
 | The migration role | DDL in the database: creates the `journals` and `snapshots` schemas, the tables, and the grants. | The application. |
 | The silo's role | `SELECT` and `INSERT` on its journal tables; `SELECT`, `INSERT`, and `UPDATE` on its snapshot tables; `USAGE` on the `journals` and `snapshots` schemas and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`, and Cairn's migration that creates `snapshots`, for roles granted before it. |
-| The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table, `SELECT` on `journals.aggregates`, `USAGE` on both schemas. | The application. It's never the silo's role. |
+| The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table it erases from (all of them, unless it erases by aggregate type), `SELECT` on `journals.aggregates`, `USAGE` on both schemas. | The application. It's never the silo's role. |
 
 Options name an `NpgsqlDataSource` registered in dependency injection, never a connection string or credentials.
 

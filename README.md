@@ -296,7 +296,7 @@ Use a role for each, never one:
 | --- | --- | --- |
 | The migration role | Creates the `journals` and `snapshots` schemas, their tables, and the grants. | You. |
 | The silo's role | `SELECT` and `INSERT` on its journal tables; `SELECT`, `INSERT`, and `UPDATE` on its snapshot tables; `USAGE` on the `journals` and `snapshots` schemas and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`, and Cairn's migration that creates `snapshots`, for the roles of journal tables created before it. |
-| The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table, `SELECT` on `journals.aggregates`, and `USAGE` on the `journals` and `snapshots` schemas. Only if you erase organizations. | You. |
+| The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table it erases from (all of them, unless you erase by aggregate type), `SELECT` on `journals.aggregates`, and `USAGE` on the `journals` and `snapshots` schemas. Only if you erase organizations. | You. |
 | The relay's role | `SELECT` on the journal tables it relays, `journals.aggregates`, and `journals.schema_version`; `SELECT`, `INSERT`, and `UPDATE` on `relays.checkpoints`; `USAGE` on the `journals` and `relays` schemas. Only if you run a relay. | `Create.RelayAccess(role)`, or `Create.RelayAccess(role, aggregateTypes)`, in your migrations. |
 
 The silo's role can't update or delete events, so the silo can't rewrite the journal. It may replace a snapshot, a
@@ -759,6 +759,18 @@ services.AddCairnPostgreSqlJournalEraser(options => options.DataSourceKey = "jou
 // Later, with the IJournalEraser from dependency injection:
 long deleted = await eraser.EraseOrganizationAsync("org-01", cancellationToken);
 ```
+
+To erase the organization from some aggregate types only, list them. Each is erased as a whole, every stream of the
+organization in it, with its snapshots, in one transaction; a single stream is never erased on its own:
+
+```csharp
+long deleted = await eraser.EraseOrganizationAsync("org-01", ["sales.order", "sales.invoice"], cancellationToken);
+```
+
+An empty list, or a null, blank, or invalid aggregate type, throws an `ArgumentException`. A listed aggregate type
+that isn't in `journals.aggregates`, or whose row there doesn't name its table, throws an `InvalidOperationException`,
+and nothing is deleted. An aggregate type listed twice is erased once. Only the listed types' tables are touched, so
+the eraser's role needs `DELETE` on those only.
 
 Stop writing for the organization first, by deactivating its grains: an event appended by a transaction that commits
 after the erasure started isn't deleted.
