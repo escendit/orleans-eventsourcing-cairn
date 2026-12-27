@@ -28,6 +28,7 @@ Test commands use native Microsoft.Testing.Platform (MTP) mode: no positional pr
 
 ```sh
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests              # unit tests
+dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators.Tests   # generator and analyzer
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests        # the relay's unit tests
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests   # and its provider's
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests   # integration tests

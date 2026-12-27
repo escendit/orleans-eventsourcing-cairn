@@ -20,6 +20,11 @@ are in [Commands](commands.md).
 - Public API: each package tracks its API in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`
   (`Microsoft.CodeAnalysis.PublicApiAnalyzers`). A new or changed public API adds its lines to
   `PublicAPI.Unshipped.txt` in the same change. The build fails otherwise.
+- The source generator and analyzer, `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators`, target
+  `netstandard2.0` and aren't a package: `Escendit.Orleans.EventSourcing.Cairn` packs the assembly under
+  `analyzers/dotnet/cs`, with no package dependency. A project in this repository that declares a grain references it
+  as an analyzer (`OutputItemType="Analyzer" ReferenceOutputAssembly="false"`), as the package would bring it. Its
+  diagnostics are listed in its `AnalyzerReleases.Unshipped.md`.
 - `Solution.slnx` lists every project. A new project is added there.
 
 ## Versioning

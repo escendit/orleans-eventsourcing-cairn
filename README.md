@@ -38,7 +38,7 @@ Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in relea
 
 | Package | What it holds | Reference it from |
 | --- | --- | --- |
-| `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, the event registry and upcasters, the Orleans wiring, the startup checks, the health check, and the telemetry. | The grains and the silo. |
+| `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, the event envelope, the event registry and upcasters, the Orleans wiring, the startup checks, the health check, and the telemetry. It brings the Cairn source generator and analyzer to the projects that reference it. | The grains and the silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, and `Create.JournalTable` for the application's migrations. | Whatever runs the application's migrations. |
 | `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which publishes stored events to a broker. In development for version 2: it holds no relay yet. | The relay's host. |
@@ -168,34 +168,47 @@ public sealed record OrderPlacedV1([property: JsonPropertyName("amount")] decima
 public sealed partial class OrderJson : JsonSerializerContext;
 ```
 
-### 3. Write the grain
+### 3. Write the state and the grain
 
 ```csharp
+public sealed class OrderState
+{
+    public bool Placed { get; set; }
+
+    public DateTimeOffset? PlacedAt { get; set; }
+
+    public decimal Amount { get; set; }
+
+    public string? Currency { get; set; }
+
+    public void Apply(IJournalEnvelope<OrderPlaced> placed)
+    {
+        Placed = true;
+        PlacedAt = placed.OccurredAt;
+        Amount = placed.Data.Amount;
+        Currency = placed.Data.Currency;
+    }
+}
+
 [Aggregate("sales.order")]
 [LogConsistencyProvider(ProviderName = "Journal")]
-public sealed class OrderGrain : JournaledAggregate<OrderState, OrderEvent>, IOrderGrain
+public sealed partial class OrderGrain : JournaledAggregate<OrderState, OrderEvent>, IOrderGrain
 {
     public Task Place(decimal amount, string currency) =>
         Execute(state => state.Placed
             ? throw new InvalidOperationException("The order is placed already.")
             : [new OrderPlaced(amount, currency)]);
-
-    protected override void Apply(OrderState state, OrderEvent domainEvent)
-    {
-        if (domainEvent is OrderPlaced placed)
-        {
-            state.Placed = true;
-            state.Amount = placed.Amount;
-            state.Currency = placed.Currency;
-        }
-    }
 }
 ```
 
 - `[Aggregate("sales.order")]` names the stored aggregate type, so renaming the class changes nothing stored.
 - `Execute` runs a command: the decision gets the current state, and returns the events to raise or throws to reject
   the command (see [Commands raise conditionally](#commands-raise-conditionally)).
-- `Apply` folds an event into the state. It's pure, and never throws for an event that was raised.
+- The state folds the events, with a public `Apply` for each: one that takes the event, or its
+  `IJournalEnvelope<TEvent>` to use its metadata, such as when it occurred. An `Apply` is pure, and never throws for an
+  event that was raised.
+- The grain is `partial`, and the Cairn source generator writes its `Apply`, which calls the state's `Apply` for each
+  event. An event with no `Apply` fails the build (see [Folding events into the state](#folding-events-into-the-state)).
 
 ### 4. Register it on the silo
 
@@ -280,13 +293,15 @@ caller's side; Orleans carries them with the call. The constants are in `Journal
 | --- | --- | --- |
 | `cairn.authtype` | `authtype`: the kind of actor, such as `app_user` or `service_account`. No white space. | Yes |
 | `cairn.authid` | `authid`: the actor's id. Not blank. | Yes |
+| `cairn.source` | `source`: the CloudEvent source of the call's events, in place of `EventJournalOptions.Source`. A URI-reference with no white space. | No |
 | `cairn.correlationid` | `correlationid`: a `Guid`, or a string that holds one. | No |
 | `cairn.causationid` | `causationid`: a `Guid`, or a string that holds one. | No |
 | `traceparent`, `tracestate` | `traceparent`, `tracestate`, as Orleans' activity propagation (`AddActivityPropagation`) sets them. | No |
 
 `JournalRequestContext.SetActor(authType, authId)` sets the first two, and checks them. A command called without an
-actor is rejected, so no stored event has an invented one. A trace context that can't be stored is dropped, and the
-command still runs.
+actor is rejected, so no stored event has an invented one. `JournalRequestContext.SetSource(source)` sets the source,
+such as `/sales/import` for the events of an import; a source that's set but can't be stored fails the command. A
+trace context that can't be stored is dropped, and the command still runs.
 
 ## Database roles
 
@@ -529,8 +544,9 @@ changes it fails Cairn's build.
 
 You don't write that loop. `Execute` is Cairn's own `protected` method on `JournaledAggregate`, not an Orleans API.
 Orleans' `JournaledGrain` gives you `RaiseEvent`, `RaiseEvents`, `RaiseConditionalEvent`, `RaiseConditionalEvents`,
-`ConfirmEvents`, `RefreshNow`, and `TransitionState`; `Execute` uses them for you. Written by hand on a plain
-`JournaledGrain`, a command looks like this:
+`ConfirmEvents`, `RefreshNow`, and `TransitionState`; `Execute` uses them for you. On a `JournaledAggregate`, a call to
+the first five fails the build (`CAIRN007`): they'd skip the metadata, the checks, and the conflict handling. Written by
+hand on a plain `JournaledGrain`, a command looks like this:
 
 ```csharp
 public async Task Withdraw(decimal amount)
@@ -567,8 +583,8 @@ public Task Withdraw(decimal amount) =>
 
 1. runs `decide` on the current `State`: it returns the events to raise (none is fine, and stores nothing), or
    throws to reject the command;
-2. creates each event's metadata: its id, its times, the actor, the correlation and causation ids, and the trace
-   context;
+2. creates each event's metadata: its id, its times, the source, the actor, the correlation and causation ids, and
+   the trace context;
 3. raises them with `RaiseConditionalEvents`;
 4. when that returns `false`, calls `RefreshNow()` and goes back to step 1, on the reloaded state;
 5. after `EventJournalOptions.MaxExecuteAttempts` attempts (3 by default), throws `AggregateConflictException`.
@@ -576,6 +592,70 @@ public Task Withdraw(decimal amount) =>
 
 So the decision runs more than once. Keep it pure: read only the state and the command's arguments, and never read a
 clock, create an id, or call a service or another grain inside it. Do that before `Execute`, and pass the result in.
+
+### Folding events into the state
+
+The state folds the events. For each event, give it a public `Apply` that returns `void` and takes one of:
+
+- the event, such as `Apply(OrderLineAdded added)`;
+- its envelope, such as `Apply(IJournalEnvelope<OrderPlaced> placed)`, to use its metadata (see
+  [Using an event's metadata](#using-an-events-metadata));
+- either of them for a type the event derives from or an interface it implements, such as
+  `Apply(IJournalEnvelope<OrderLineEvent> line)`, which folds every line event that has no `Apply` of its own.
+
+Declare the grain `partial`, and the Cairn source generator, which comes with the package, writes its `Apply`. Exactly
+one of the state's methods runs for each event, the most specific: the one for the event's own type, else for its
+nearest base class, else for its most specific interface; for one type, the one that takes the envelope. The events
+are the concrete types that derive from the grain's event base type in that type's assembly, the ones the
+[startup checks](#startup-checks-and-health) require to be registered. So every problem shows in the build:
+
+| Diagnostic | Severity | When |
+| --- | --- | --- |
+| `CAIRN001` | Error | An event has no `Apply` on the state. |
+| `CAIRN002` | Error | Two `Apply` methods fit an event equally well, such as two for unrelated interfaces of it. |
+| `CAIRN003` | Error | A public `Apply` on the state returns a value, or doesn't take one event or one envelope. |
+| `CAIRN004` | Error | The grain, or a type it's nested in, isn't `partial`, and the grain doesn't override `Apply`. |
+| `CAIRN005` | Error | The generator can't write the grain's `Apply`: the grain is generic, its event type is `IJournalEvent` itself, or it can't name one of its events. |
+| `CAIRN006` | Warning | An `Apply` on the state fits no event, or every event it fits has a more specific one. |
+| `CAIRN007` | Error | A journal aggregate raises with Orleans' own methods instead of `Execute`. |
+
+A grain can override `protected void Apply(TState state, IJournalEnvelope<TEvent> envelope)` itself instead, and
+dispatch each event on its own, such as with a `switch` on `envelope.Data`. The generator leaves it alone, and nothing
+checks that it folds every event.
+
+### Using an event's metadata
+
+An `Apply` that takes the envelope gets the event in `Data`, and the metadata created when it was raised: `Id`,
+`Organization`, `Source`, `OccurredAt`, `RaisedAt`, `AuthType`, `AuthId`, `CorrelationId`, `CausationId`,
+`TraceParent`, and `TraceState`. It's the same when the event is raised and when it's read back, so the state folds
+the same either way. The aggregate's version and the time the journal recorded the event aren't in it, for that
+reason. Upcasters change the event, never its metadata.
+
+- Use `OccurredAt` for when something happened, and the actor (`AuthType`, `AuthId`) only where the domain needs who
+  did it. Leave the trace context out of the state: it's different for every call, and only makes the state and its
+  snapshots bigger.
+- Metadata in the state is kept wherever the state is kept: in its snapshots, in `LogStorage`'s grain storage, and in
+  what the grain returns. The actor is personal data. [Erasing an organization](#erasing-an-organization) deletes its
+  snapshots with its events; under `LogStorage`, erase the grain storage yourself.
+- An aggregate type that takes snapshots and starts using the metadata raises its `stateVersion`, or its older
+  snapshots restore a state without it (see [Snapshots](#snapshots)).
+- To test a state, build the envelope:
+
+  ```csharp
+  var placed = new JournalEnvelope<OrderPlaced>
+  {
+      Data = new OrderPlaced(120.50m, "EUR"),
+      Id = Guid.Parse("01940000-0000-7000-8000-000000000001"),
+      Organization = "org-01",
+      OccurredAt = at,
+      RaisedAt = at,
+      AuthType = "app_user",
+      AuthId = "user-01",
+  };
+  state.Apply(placed);
+  ```
+
+  Grain code never builds one: `Execute` creates them.
 
 ### One grain, two providers
 
@@ -606,9 +686,9 @@ compare the results step for step.
 
 Under `LogStorage`, Orleans keeps the whole log in grain storage, and never calls Cairn's journal. So:
 
-- **Upcasters don't run.** The log holds the events as they were raised, in their CLR shape, read back by the grain
-  storage's serializer. After an event's shape changes, reset the local data (such as a development database's grain
-  storage) instead of expecting old events to upcast.
+- **Upcasters don't run.** The log holds the events as they were raised, in their envelopes and their CLR shape, read
+  back by the grain storage's serializer. After an event's shape changes, reset the local data (such as a development
+  database's grain storage) instead of expecting old events to upcast.
 - **The database checks at startup are skipped.** The registration checks still run.
 - **A long log gets slow.** Grain storage reads and writes the whole log as one value, so each append costs more as
   the log grows.
@@ -669,7 +749,7 @@ A grain written on Orleans' `JournaledGrain<TState, TEvent>` moves to Cairn by c
 comes with it:
 
 - [ ] Derive from `JournaledAggregate<TState, TEvent>` instead of `JournaledGrain<TState, TEvent>`. Its log entries
-      become `Recorded<TEvent>`: the event and its metadata.
+      become `IJournalEnvelope<TEvent>`s: the event and its metadata.
 - [ ] Give the events a common base type that implements `IJournalEvent`, and a source-generated
       `JsonSerializerContext` (see [JSON for stored events](#json-for-stored-events)).
 - [ ] Add `[Aggregate("<aggregate-type>")]` to the grain.
@@ -678,16 +758,17 @@ comes with it:
 - [ ] Use grain keys of the form `<organization>/<aggregate-id>`. A key without an organization fails the activation.
 - [ ] Replace `RaiseEvent`, `RaiseEvents`, `RaiseConditionalEvent(s)`, and `ConfirmEvents` in commands with
       `Execute`.
-- [ ] Replace `TransitionState` (or the state's `Apply` methods) with `Apply(TState, TEvent)`. `TransitionState` is
-      sealed on `JournaledAggregate`.
+- [ ] Replace `TransitionState` with the state's public `Apply` methods, and declare the grain `partial` (see
+      [Folding events into the state](#folding-events-into-the-state)). `TransitionState` is sealed on
+      `JournaledAggregate`.
 - [ ] Remove the grain's own `ICustomStorageInterface` implementation, if it had one.
 - [ ] Set the actor on every caller with `JournalRequestContext.SetActor`.
 - [ ] Create the journal table in a migration with `Create.JournalTable`, and register the store under
       `CustomStorage`.
 
 **Existing data isn't carried over.** A log that `LogStorage` already stored holds `TEvent`s, not
-`Recorded<TEvent>`s, and a grain that implemented `ICustomStorageInterface` itself stored its events its own way.
-Cairn version 1 has no import: a moved grain starts from an empty journal.
+`IJournalEnvelope<TEvent>`s, and a grain that implemented `ICustomStorageInterface` itself stored its events its own
+way. Cairn version 1 has no import: a moved grain starts from an empty journal.
 
 ### Event versions and upcasters
 
@@ -738,8 +819,9 @@ The journal stores the bytes your `JsonTypeInfo` writes, exactly, in a `json` co
   aggregate id may. Every event is stored with the grain's organization, and every read filters by it.
 - **Metadata** is created once, when an event is raised: its id (a UUIDv7, from `IJournalEventIdGenerator`), the time
   (from the silo's `TimeProvider`, in UTC, truncated to microseconds), and, from the `RequestContext`, the actor, the
-  correlation and causation ids, and the trace context. A retried append reuses it.
-- **Reading** upcasts every stored event and folds it with `Apply`. Orleans retries a failed read without end, so an
+  source, the correlation and causation ids, and the trace context. A retried append reuses it.
+- **Reading** upcasts every stored event, puts it in its envelope with the metadata stored with it, and folds it with
+  `Apply`. Orleans retries a failed read without end, so an
   event that can't be read (an unknown type, or an upcaster that throws) keeps the aggregate from activating; the
   startup checks catch most such causes before the silo starts. Events are checked before they're raised for the
   same reason: a command whose event can't be stored fails instead.
@@ -817,6 +899,13 @@ mark that migration `TransactionBehavior.None`, so the index is built concurrent
 waits for the transactions already running on the table. A database that ran a development build of version 2 has
 the relay's column and index on every journal table, and `20261224100100` in Cairn's version table, which no release
 has: create that database again.
+
+Version 2 changes how a grain folds its events (see
+[ADR 0011](docs/decisions/0011-give-the-state-a-typed-envelope.md)): `Apply(TState, TEvent)` and `Recorded<TEvent>`
+are gone. Declare each grain `partial` and give its state an `Apply` for each event, or override
+`Apply(TState, IJournalEnvelope<TEvent>)`, whose event is `Data`. A log stored under `LogStorage` with an earlier
+version holds `Recorded<TEvent>` entries, which version 2 can't read: reset that grain storage. The journal's tables
+don't change.
 
 Use the Cairn version that matches the Orleans version of your silo. Upgrading Orleans means upgrading Cairn to the
 same version. Run Cairn's migrations before you deploy a silo of a new version: a silo stops when Cairn's schema is
