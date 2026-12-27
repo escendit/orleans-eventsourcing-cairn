@@ -152,9 +152,9 @@ public static class PostgreSqlJournalServiceCollectionExtensions
         {
             throw new InvalidOperationException(
                 $"AddCairnPostgreSqlJournal() can't register the PostgreSQL journal: {string.Join(", ", others)} "
-                + (others.Count == 1 ? "is" : "are") + " already registered by something else. A store comes with its own validators, so a silo never "
-                + "checks one store with another's validator. Remove the other registration, or register your own "
-                + "store and its validators without AddCairnPostgreSqlJournal().");
+                + $"{(others.Count == 1 ? "is" : "are")} already registered by something else. A store comes with its "
+                + "own validators, so a silo never checks one store with another's validator. Remove the other "
+                + "registration, or register your own store and its validators without AddCairnPostgreSqlJournal().");
         }
     }
 
