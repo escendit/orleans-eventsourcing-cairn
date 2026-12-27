@@ -359,7 +359,7 @@ public class JournaledAggregateSnapshotTests
         Assert.True(await journal.AppendAsync(store, events, 0, cancellationToken));
     }
 
-    private static IJournalEnvelope<SalesOrderEvent> Record(SalesOrderEvent @event, int id) =>
+    private static JournalEnvelope<SalesOrderEvent> Record(SalesOrderEvent @event, int id) =>
         new JournalEnvelope<SalesOrderEvent>
         {
             Data = @event,

@@ -195,7 +195,7 @@ public class JournalEnvelopeTests
             line =>
             {
                 Assert.Equal(new StampedLineAdded("sku-1", 2), Assert.IsType<JournalEnvelope<StampedLineAdded>>(line).Data);
-                Assert.IsAssignableFrom<IJournalEnvelope<StampedLineEvent>>(line);
+                Assert.IsType<IJournalEnvelope<StampedLineEvent>>(line, exactMatch: false);
             },
             noted => Assert.Equal(new StampedOrderNoted("gift"), Assert.IsType<JournalEnvelope<StampedOrderNoted>>(noted).Data));
         Assert.Equal(Log.Select(Stamp.Of), copy.Select(Stamp.Of));

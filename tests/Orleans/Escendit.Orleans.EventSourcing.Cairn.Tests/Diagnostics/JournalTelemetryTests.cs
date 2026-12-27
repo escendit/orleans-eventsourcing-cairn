@@ -653,7 +653,7 @@ public class JournalTelemetryTests
             Assert.Single(capture.Activities, span => span.OperationName == "cairn.snapshot.read"));
     }
 
-    private static IJournalEnvelope<SalesOrderEvent> Record(int id, string organization = Organization) =>
+    private static JournalEnvelope<SalesOrderEvent> Record(int id, string organization = Organization) =>
         new JournalEnvelope<SalesOrderEvent>
         {
             Data = id == 1 ? new OrderPlaced(120.50m, "EUR", DataReference) : new OrderLineAdded("sku-1", id),

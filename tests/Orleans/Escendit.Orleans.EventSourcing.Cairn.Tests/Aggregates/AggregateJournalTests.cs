@@ -608,7 +608,7 @@ public class AggregateJournalTests
         Action<JournalAggregateBuilder>? configure = null) =>
         new(Stream, SalesOrderRegistrations.Registry(configure), Source, DiscardedTelemetry.Instance);
 
-    private static IJournalEnvelope<SalesOrderEvent> Record(
+    private static JournalEnvelope<SalesOrderEvent> Record(
         SalesOrderEvent @event,
         int id = 1,
         string organization = "org-01",
