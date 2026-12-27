@@ -1,6 +1,6 @@
 # 0011. Give the state a typed envelope
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 - Issue: #33
 
