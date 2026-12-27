@@ -421,7 +421,8 @@ A silo checks its journal before it becomes active, as a silo lifecycle particip
 1. **The registrations**, always: see [Events and upcasters](#events-majors-and-upcasters). For a grain that takes
    snapshots, the `JsonTypeInfo` passed to `WithSnapshots` must be for its `TState`.
 2. **The database**, only for grains whose provider is `CustomStorage`, through the store's `IJournalValidator`,
-   which only reads:
+   which only reads. Such a grain needs a journal store and its validator, or the silo stops. A store comes with its
+   validators: one with nothing to check registers a validator that returns no findings. The validator checks:
    - each grain's table exists, and has its catalog row;
    - every column Cairn uses can be selected;
    - the role may `SELECT` and `INSERT`;
@@ -441,10 +442,10 @@ once.
 The outcome is the health check `cairn-journal`, tagged `startup` and `ready`
 ([ADR 0002](decisions/0002-ship-a-journal-health-check.md)).
 
-**Why.** A misconfigured silo should never take traffic. Without these checks, a missing table or right shows up as a
-failed activation on the first request, and Orleans retries a failed read without end. Excess rights don't break
-anything, so by default they're a warning, but they're visible: a silo that could rewrite the journal shouldn't go
-unnoticed.
+**Why.** A misconfigured silo should never take traffic, and a store without its checks is one nobody checked.
+Without these checks, a missing table or right shows up as a failed activation on the first request, and Orleans
+retries a failed read without end. Excess rights don't break anything, so by default they're a warning, but they're
+visible: a silo that could rewrite the journal shouldn't go unnoticed.
 
 ## Roles and least privilege
 

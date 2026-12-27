@@ -353,10 +353,10 @@ its `IJournalSnapshotValidator`, the same way: the snapshot table `snapshots.<ta
 `SELECT`, `INSERT`, and `UPDATE` on it and be able to read every column, or the silo stops. `DELETE`, `TRUNCATE`, or
 owning the table are excess rights, and follow `PrivilegeCheck`.
 
-Under `CustomStorage`, a journal store must be registered, or the silo stops. A store without a validator is used
-unchecked, with a warning. A grain that takes snapshots needs an `IJournalSnapshotStore` and an
-`IJournalSnapshotValidator` too, such as the ones `AddCairnPostgreSqlJournal()` registers, or the silo stops: it never
-runs without its snapshots.
+Under `CustomStorage`, a journal store and its `IJournalValidator` must be registered, or the silo stops. A store
+comes with its validators: one with nothing to check registers a validator that returns no findings. A grain that
+takes snapshots needs an `IJournalSnapshotStore` and an `IJournalSnapshotValidator` too, such as the ones
+`AddCairnPostgreSqlJournal()` registers, or the silo stops: it never runs without its snapshots.
 
 The outcome is the health check `cairn-journal`, tagged `startup` and `ready`: unhealthy until the checks have
 passed, degraded when they passed with warnings, and healthy otherwise. It reports what the silo found when it

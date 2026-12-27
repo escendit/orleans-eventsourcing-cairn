@@ -393,18 +393,38 @@ public sealed class JournalStartupValidatorTests : IDisposable
     }
 
     /// <summary>
-    /// A store with no validator, such as one of the application's own, is used unchecked, with a warning.
+    /// Under <c>CustomStorage</c>, a store with no validator, such as one of the application's own, stops the silo,
+    /// naming the aggregate type and what to register: a journal is never used unchecked.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
     [Fact]
-    public async Task GivenStoreWithoutValidatorWhenStartingThenWarnsAndPasses()
+    public async Task GivenCustomStorageAndNoValidatorWhenStartingThenThrowsNamingTheRegistration()
     {
         await using var services = Silo(validator: null);
 
-        await StartAsync(services);
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(services));
 
-        Assert.Equal(JournalValidationStatus.Passed, State(services).Status);
-        Assert.Contains(Warnings(), message => message.Contains("'sales.order'", StringComparison.Ordinal));
+        Assert.Contains("'sales.order'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(IJournalValidator), exception.Message, StringComparison.Ordinal);
+        Assert.Contains("AddCairnPostgreSqlJournal()", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(JournalValidationStatus.Failed, State(services).Status);
+    }
+
+    /// <summary>
+    /// A snapshot validator doesn't stand in for the journal's: with snapshots checked and no journal validator, the
+    /// silo still stops, and the snapshot store isn't checked either.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenSnapshotsAndNoValidatorWhenStartingThenThrowsNamingTheJournalValidator()
+    {
+        var snapshotValidator = new FakeJournalSnapshotValidator().Returns();
+        await using var services = Silo(validator: null, snapshots: true, snapshotValidator: snapshotValidator);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(services));
+
+        Assert.Contains(nameof(IJournalValidator), exception.Message, StringComparison.Ordinal);
+        Assert.Empty(snapshotValidator.Calls);
     }
 
     /// <summary>
