@@ -8,11 +8,13 @@ using System.Net.Sockets;
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Journal.Applications.Sales;
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.Migrations;
 using Escendit.Orleans.EventSourcing.Cairn.IntegrationTests.PostgreSQL;
+using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using Escendit.Orleans.EventSourcing.Cairn.PostgreSQL;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using global::Orleans.Hosting;
 using global::Orleans.TestingHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 using Xunit;
@@ -277,6 +279,38 @@ public class JournalStartupValidatorTests(PostgreSqlContainerFixture postgres)
             var messages = await StartFailureAsync(cluster, cancellationToken);
             Assert.Contains(rights, messages, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// A silo under <c>CustomStorage</c> whose store comes without its <see cref="IJournalValidator"/> never becomes
+    /// active, even on a journal that could serve it: a store nobody checks never takes traffic.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenAStoreWithoutItsValidatorWhenTheSiloStartsThenTheStartFailsNamingIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database =
+            await JournalStoreDatabase.MigrateAsync(postgres, "startup_no_validator", cancellationToken);
+        await database.ScalarAsync<object>(DeleteInvoiceRow, cancellationToken);
+        await using var dataSource = JournalStoreDatabase.CreateSiloRoleDataSource(database);
+        var builder = new InProcessTestClusterBuilder(1);
+        builder.ConfigureSilo((_, silo) =>
+        {
+            silo.AddCustomStorageBasedLogConsistencyProvider(SalesOrderGrain.ProviderName);
+            silo.Services
+                .AddSingleton(dataSource)
+                .AddCairnPostgreSqlJournal()
+                .RemoveAll<IJournalValidator>()
+                .AddJournalAggregate<SalesOrderGrain>(SalesOrderRegistration.Configure);
+            silo.AddEventJournal(options => options.Source = "/sales/order-service");
+        });
+        await using var cluster = builder.Build();
+
+        var messages = await StartFailureAsync(cluster, cancellationToken);
+
+        Assert.Contains("'sales.order'", messages, StringComparison.Ordinal);
+        Assert.Contains(nameof(IJournalValidator), messages, StringComparison.Ordinal);
     }
 
     /// <summary>
