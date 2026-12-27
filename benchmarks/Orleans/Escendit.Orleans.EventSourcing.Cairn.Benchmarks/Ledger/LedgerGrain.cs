@@ -11,7 +11,7 @@ using global::Orleans.Providers;
 /// </summary>
 [Aggregate(LedgerRegistration.AggregateType)]
 [LogConsistencyProvider(ProviderName = ProviderName)]
-public sealed class LedgerGrain : JournaledAggregate<LedgerState, LedgerEvent>, ILedgerGrain
+public sealed partial class LedgerGrain : JournaledAggregate<LedgerState, LedgerEvent>, ILedgerGrain
 {
     /// <summary>
     /// The log-consistency provider name the grain uses.
@@ -33,13 +33,5 @@ public sealed class LedgerGrain : JournaledAggregate<LedgerState, LedgerEvent>, 
     {
         DeactivateOnIdle();
         return Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    protected override void Apply(LedgerState state, IJournalEnvelope<LedgerEvent> envelope)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(envelope);
-        state.Apply(envelope.Data);
     }
 }

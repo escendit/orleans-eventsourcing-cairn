@@ -9,10 +9,4 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 /// A journaled grain whose aggregate type holds white space.
 /// </summary>
 [Aggregate("sales order")]
-public sealed class WhiteSpaceAggregateGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>
-{
-    /// <inheritdoc />
-    protected override void Apply(SalesOrderState state, IJournalEnvelope<SalesOrderEvent> envelope)
-    {
-    }
-}
+public sealed partial class WhiteSpaceAggregateGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>;

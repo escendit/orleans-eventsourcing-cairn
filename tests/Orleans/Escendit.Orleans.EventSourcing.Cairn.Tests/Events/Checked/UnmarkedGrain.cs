@@ -8,10 +8,4 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 /// <summary>
 /// A journaled grain without <see cref="AggregateAttribute"/>.
 /// </summary>
-public sealed class UnmarkedGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>
-{
-    /// <inheritdoc />
-    protected override void Apply(SalesOrderState state, IJournalEnvelope<SalesOrderEvent> envelope)
-    {
-    }
-}
+public sealed partial class UnmarkedGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>;

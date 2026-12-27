@@ -20,14 +20,16 @@ public static class JournalEnvelope
     /// allocated. One built by hand with a wider type, such as a <c>JournalEnvelope&lt;OrderEvent&gt;</c> that holds an
     /// <c>OrderPlaced</c>, is copied with the narrower type.
     /// </remarks>
-    /// <typeparam name="TTo">The narrower event type, which the event is.</typeparam>
+    /// <typeparam name="TTo">
+    /// The narrower event type, which the event is: a type it derives from, or an interface it implements.
+    /// </typeparam>
     /// <typeparam name="TFrom">The envelope's event type.</typeparam>
     /// <param name="envelope">The envelope.</param>
     /// <returns>The same envelope, or a copy of it with the narrower type.</returns>
     /// <exception cref="ArgumentException">The envelope's event isn't a <typeparamref name="TTo"/>.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static IJournalEnvelope<TTo> Narrow<TTo, TFrom>(IJournalEnvelope<TFrom> envelope)
-        where TTo : class, TFrom
+        where TTo : class, IJournalEvent
         where TFrom : class, IJournalEvent
     {
         ArgumentNullException.ThrowIfNull(envelope);

@@ -11,7 +11,7 @@ using global::Orleans.Providers;
 /// </summary>
 [Aggregate(SalesOrderRegistration.AggregateType)]
 [LogConsistencyProvider(ProviderName = ProviderName)]
-public sealed class SalesOrderGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>, ISalesOrderGrain
+public sealed partial class SalesOrderGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>, ISalesOrderGrain
 {
     /// <summary>
     /// The log-consistency provider name the grain uses.
@@ -56,12 +56,4 @@ public sealed class SalesOrderGrain : JournaledAggregate<SalesOrderState, SalesO
 
     /// <inheritdoc />
     public Task TakeSnapshot(CancellationToken cancellationToken) => TakeSnapshot();
-
-    /// <inheritdoc />
-    protected override void Apply(SalesOrderState state, IJournalEnvelope<SalesOrderEvent> envelope)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(envelope);
-        state.Apply(envelope.Data);
-    }
 }

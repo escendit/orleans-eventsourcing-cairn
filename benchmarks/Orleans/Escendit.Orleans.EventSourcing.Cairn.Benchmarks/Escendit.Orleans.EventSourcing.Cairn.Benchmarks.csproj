@@ -5,6 +5,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
+    <!-- The Cairn source generator and analyzer, as the package brings them to a grain project. -->
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators/Escendit.Orleans.EventSourcing.Cairn.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.csproj" />
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations.csproj" />
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay/Escendit.Orleans.EventSourcing.Cairn.Relay.csproj" />

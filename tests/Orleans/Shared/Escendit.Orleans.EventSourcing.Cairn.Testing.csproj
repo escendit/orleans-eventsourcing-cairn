@@ -19,6 +19,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
+    <!-- The Cairn source generator and analyzer, as the package brings them to a grain project. -->
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators/Escendit.Orleans.EventSourcing.Cairn.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Orleans.EventSourcing" />
