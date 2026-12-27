@@ -14,7 +14,7 @@ internal static class ConditionalExecution
     /// </summary>
     /// <typeparam name="TState">The aggregate's state.</typeparam>
     /// <typeparam name="TEvent">The aggregate's event base type.</typeparam>
-    /// <typeparam name="TRecorded">An event with its metadata, as it's raised.</typeparam>
+    /// <typeparam name="TEnvelope">An event in its envelope, with its metadata, as it's raised.</typeparam>
     /// <param name="getState">Gets the current state.</param>
     /// <param name="decide">The command's decision: pure, the events to raise, or an exception that rejects it.</param>
     /// <param name="record">Creates the metadata of the decided events, once per attempt.</param>
@@ -24,11 +24,11 @@ internal static class ConditionalExecution
     /// <returns>A task that completes when the events are raised, or when there are none.</returns>
     /// <exception cref="AggregateConflictException">Every attempt lost a conflict.</exception>
     /// <exception cref="InvalidOperationException">The decision returned <see langword="null"/>.</exception>
-    public static async Task RunAsync<TState, TEvent, TRecorded>(
+    public static async Task RunAsync<TState, TEvent, TEnvelope>(
         Func<TState> getState,
         Func<TState, TEvent[]> decide,
-        Func<TEvent[], IReadOnlyList<TRecorded>> record,
-        Func<IReadOnlyList<TRecorded>, Task<bool>> raise,
+        Func<TEvent[], IReadOnlyList<TEnvelope>> record,
+        Func<IReadOnlyList<TEnvelope>, Task<bool>> raise,
         Func<Task> refresh,
         int maxAttempts)
     {

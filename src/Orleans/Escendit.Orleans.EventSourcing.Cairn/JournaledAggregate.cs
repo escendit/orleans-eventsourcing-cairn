@@ -19,7 +19,8 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// The base class of a journaled grain whose events are stored in the journal: an aggregate. It runs commands with
 /// conditional raises, creates each event's metadata, and implements <c>ICustomStorageInterface</c> for the
-/// <c>CustomStorage</c> log-consistency provider.
+/// <c>CustomStorage</c> log-consistency provider. Its log holds each event in an <see cref="IJournalEnvelope{TEvent}"/>,
+/// with its metadata.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -34,6 +35,13 @@ using Microsoft.Extensions.Options;
 /// <c>LogStorage</c>, stored events aren't upcast.
 /// </para>
 /// <para>
+/// The state folds the events: give it a public <c>Apply</c> method for each event, taking the event, or its
+/// <see cref="IJournalEnvelope{TEvent}"/> to use its metadata, or one for a base type of several events. Declare the
+/// grain <c>partial</c>, and the Cairn source generator writes its <see cref="Apply"/>, which calls the state's most
+/// specific <c>Apply</c> for each event; a missing or ambiguous one fails the build. Or override
+/// <see cref="Apply"/> yourself.
+/// </para>
+/// <para>
 /// With snapshots on (<c>WithSnapshots</c>), an activation reads its aggregate's latest usable snapshot and only the
 /// events after it. The grain takes a snapshot of its confirmed state when it's at least <c>every</c> events past its
 /// last one: after a command, awaited, and after a read, in the background. <see cref="TakeSnapshot"/> takes one on
@@ -44,19 +52,30 @@ using Microsoft.Extensions.Options;
 /// <code>
 /// [Aggregate("sales.order")]
 /// [LogConsistencyProvider(ProviderName = "Journal")]
-/// public sealed class OrderGrain : JournaledAggregate&lt;OrderState, OrderEvent&gt;, IOrderGrain
+/// public sealed partial class OrderGrain : JournaledAggregate&lt;OrderState, OrderEvent&gt;, IOrderGrain
 /// {
 ///     public Task Place(PlaceOrder command) =>
 ///         Execute(state => state.Placed ? throw new OrderAlreadyPlacedException() : [new OrderPlaced(command.Lines)]);
+/// }
 ///
-///     protected override void Apply(OrderState state, OrderEvent @event) => state.Apply(@event);
+/// public sealed class OrderState
+/// {
+///     public bool Placed { get; set; }
+///
+///     public DateTimeOffset? PlacedAt { get; set; }
+///
+///     public void Apply(IJournalEnvelope&lt;OrderPlaced&gt; placed)
+///     {
+///         Placed = true;
+///         PlacedAt = placed.OccurredAt;
+///     }
 /// }
 /// </code>
 /// </example>
 /// <typeparam name="TState">The aggregate's state.</typeparam>
 /// <typeparam name="TEvent">The aggregate's event base type, which every event of the aggregate derives from.</typeparam>
 public abstract class JournaledAggregate<TState, TEvent>
-    : JournaledGrain<TState, Recorded<TEvent>>, ICustomStorageInterface<TState, Recorded<TEvent>>
+    : JournaledGrain<TState, IJournalEnvelope<TEvent>>, ICustomStorageInterface<TState, IJournalEnvelope<TEvent>>
     where TState : class, new()
     where TEvent : class, IJournalEvent
 {
@@ -130,10 +149,10 @@ public abstract class JournaledAggregate<TState, TEvent>
     /// Called by the <c>CustomStorage</c> log-consistency provider; grain code never calls it, but raises events with
     /// <see cref="Execute"/>.
     /// </remarks>
-    /// <param name="updates">The events with their metadata.</param>
+    /// <param name="updates">The events in their envelopes.</param>
     /// <param name="expectedVersion">The aggregate's version before them.</param>
     /// <returns><see langword="false"/> if another writer appended first; nothing was stored then.</returns>
-    public Task<bool> ApplyUpdatesToStorage(IReadOnlyList<Recorded<TEvent>> updates, int expectedVersion) =>
+    public Task<bool> ApplyUpdatesToStorage(IReadOnlyList<IJournalEnvelope<TEvent>> updates, int expectedVersion) =>
         Journal.AppendAsync(GetStore(), updates, expectedVersion, CancellationToken.None);
 
     /// <summary>
@@ -161,7 +180,7 @@ public abstract class JournaledAggregate<TState, TEvent>
     /// </para>
     /// <para>
     /// Each event's metadata is created when it's raised: its id, the raise time, the organization, and the actor,
-    /// correlation, causation, and trace context from the call's <c>RequestContext</c> (see
+    /// source, correlation, causation, and trace context from the call's <c>RequestContext</c> (see
     /// <see cref="JournalRequestContext"/>). A call without an actor is rejected.
     /// </para>
     /// </remarks>
@@ -179,11 +198,11 @@ public abstract class JournaledAggregate<TState, TEvent>
         var ids = ServiceProvider.GetService<IJournalEventIdGenerator>() ?? throw NotRegistered("AddEventJournal");
         var timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
         var options = ServiceProvider.GetRequiredService<IOptions<EventJournalOptions>>().Value;
-        return ExecuteCoreAsync(ConditionalExecution.RunAsync<TState, TEvent, Recorded<TEvent>>(
+        return ExecuteCoreAsync(ConditionalExecution.RunAsync<TState, TEvent, IJournalEnvelope<TEvent>>(
             () => State,
             decide,
             events => Record(events, timeProvider, ids),
-            recorded => RaiseConditionalEvents(recorded),
+            envelopes => RaiseConditionalEvents(envelopes),
             RefreshNow,
             options.MaxExecuteAttempts));
     }
@@ -215,21 +234,28 @@ public abstract class JournaledAggregate<TState, TEvent>
     }
 
     /// <summary>
-    /// Folds an event into the state.
+    /// Folds an event, in its envelope, into the state.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Pure and total: it changes only the state, and never throws for an event that was raised. It runs when an event
-    /// is stored and when the aggregate is read back, with every stored event upcast to its current shape.
+    /// is stored and when the aggregate is read back, with every stored event upcast to its current shape and in an
+    /// envelope of its exact registered type, with the metadata it was raised with.
+    /// </para>
+    /// <para>
+    /// The Cairn source generator writes it for a <c>partial</c> grain, from its state's <c>Apply</c> methods. A grain
+    /// that overrides it itself dispatches every event on its own.
+    /// </para>
     /// </remarks>
     /// <param name="state">The state.</param>
-    /// <param name="domainEvent">The event.</param>
-    protected abstract void Apply(TState state, TEvent domainEvent);
+    /// <param name="envelope">The event, with its metadata.</param>
+    protected abstract void Apply(TState state, IJournalEnvelope<TEvent> envelope);
 
     /// <inheritdoc />
-    protected sealed override void TransitionState(TState state, Recorded<TEvent> @event)
+    protected sealed override void TransitionState(TState state, IJournalEnvelope<TEvent> @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        Apply(state, @event.Event);
+        Apply(state, @event);
     }
 
     private static InvalidOperationException NotRegistered(string call) =>
@@ -276,15 +302,18 @@ public abstract class JournaledAggregate<TState, TEvent>
     }
 
     // The metadata is created, and each event written and checked as it's stored, before Orleans takes the events.
-    private IReadOnlyList<Recorded<TEvent>> Record(TEvent[] events, TimeProvider timeProvider, IJournalEventIdGenerator ids)
+    private IReadOnlyList<IJournalEnvelope<TEvent>> Record(
+        TEvent[] events,
+        TimeProvider timeProvider,
+        IJournalEventIdGenerator ids)
     {
-        var recorded = RecordedFactory.Create(events, Organization, timeProvider, ids, RequestContext.Get);
-        foreach (var @event in recorded)
+        var envelopes = Journal.Envelop(events, timeProvider, ids, RequestContext.Get);
+        foreach (var envelope in envelopes)
         {
-            Journal.Prepare(@event);
+            Journal.Prepare(envelope);
         }
 
-        return recorded;
+        return envelopes;
     }
 
     private AggregateJournal<TState, TEvent> CreateJournal()

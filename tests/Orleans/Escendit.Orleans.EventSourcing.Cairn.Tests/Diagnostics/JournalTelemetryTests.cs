@@ -435,7 +435,7 @@ public class JournalTelemetryTests
         var read = await SnapshotJournal(capture).ReadAsync(
             store,
             failing,
-            (state, @event) => state.Apply(@event),
+            (state, envelope) => state.Apply(envelope.Data),
             JournalReadReason.Activation,
             TestContext.Current.CancellationToken);
 
@@ -470,7 +470,7 @@ public class JournalTelemetryTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SnapshotJournal(capture).ReadAsync(
             store,
             cancelled,
-            (state, @event) => state.Apply(@event),
+            (state, envelope) => state.Apply(envelope.Data),
             JournalReadReason.Activation,
             cancellation.Token));
 
@@ -583,7 +583,7 @@ public class JournalTelemetryTests
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var read = await SnapshotReadAsync(capture, store);
-        await journal.ReadAsync(store, failing, (state, @event) => state.Apply(@event), JournalReadReason.Reload, cancellationToken);
+        await journal.ReadAsync(store, failing, (state, envelope) => state.Apply(envelope.Data), JournalReadReason.Reload, cancellationToken);
         await journal.WriteSnapshotAsync(store, read.State, 3, SnapshotWriteReason.Command, cancellationToken);
         await journal.WriteSnapshotAsync(failing, read.State, 3, SnapshotWriteReason.Request, cancellationToken);
 
@@ -640,7 +640,7 @@ public class JournalTelemetryTests
         SnapshotJournal(capture).ReadAsync(
             store,
             store,
-            (state, @event) => state.Apply(@event),
+            (state, envelope) => state.Apply(envelope.Data),
             JournalReadReason.Activation,
             TestContext.Current.CancellationToken);
 
@@ -653,10 +653,10 @@ public class JournalTelemetryTests
             Assert.Single(capture.Activities, span => span.OperationName == "cairn.snapshot.read"));
     }
 
-    private static Recorded<SalesOrderEvent> Record(int id, string organization = Organization) =>
-        new()
+    private static IJournalEnvelope<SalesOrderEvent> Record(int id, string organization = Organization) =>
+        new JournalEnvelope<SalesOrderEvent>
         {
-            Event = id == 1 ? new OrderPlaced(120.50m, "EUR", DataReference) : new OrderLineAdded("sku-1", id),
+            Data = id == 1 ? new OrderPlaced(120.50m, "EUR", DataReference) : new OrderLineAdded("sku-1", id),
             Id = SequentialJournalEventIdGenerator.Id(id),
             Organization = organization,
             OccurredAt = Now,
@@ -682,7 +682,7 @@ public class JournalTelemetryTests
         JournalReadReason reason) =>
         Journal(capture).ReadAsync(
             store,
-            (state, @event) => state.Apply(@event),
+            (state, envelope) => state.Apply(envelope.Data),
             reason,
             TestContext.Current.CancellationToken);
 

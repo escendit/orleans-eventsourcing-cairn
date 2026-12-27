@@ -22,7 +22,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Snapshots;
 /// <typeparam name="TEvent">The aggregate's event base type.</typeparam>
 /// <param name="stream">The aggregate's stream.</param>
 /// <param name="registry">The aggregate's event registry.</param>
-/// <param name="source">The CloudEvent <c>source</c> of the events it raises.</param>
+/// <param name="source">The silo's CloudEvent <c>source</c>, for the events of a call that doesn't set its own.</param>
 /// <param name="telemetry">The spans, metrics, and logs of its appends and reads.</param>
 /// <param name="snapshots">Its snapshot settings, or <see langword="null"/> when its aggregate type takes none.</param>
 internal sealed class AggregateJournal<TState, TEvent>(
@@ -41,7 +41,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
 
     // The events written when they were raised, so each is serialized once. Weak, so a raise that's dropped after a
     // lost conflict leaves nothing behind.
-    private readonly ConditionalWeakTable<Recorded<TEvent>, JournalEvent> _prepared = [];
+    private readonly ConditionalWeakTable<IJournalEnvelope<TEvent>, JournalEvent> _prepared = [];
 
     /// <summary>
     /// Gets the aggregate's stream.
@@ -56,48 +56,77 @@ internal sealed class AggregateJournal<TState, TEvent>(
     public SnapshotSettings? Snapshots => snapshots;
 
     /// <summary>
+    /// Creates the metadata of the events of one raise, and puts each event in an envelope of its exact registered
+    /// type.
+    /// </summary>
+    /// <param name="events">The events the command decided on, in order.</param>
+    /// <param name="timeProvider">The silo's clock.</param>
+    /// <param name="ids">The silo's event id generator.</param>
+    /// <param name="requestContext">Reads a value of the call's <c>RequestContext</c>.</param>
+    /// <returns>The events in their envelopes.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// An event's type isn't registered, or the request context can't be used (see
+    /// <see cref="EnvelopeFactory.Create"/>).
+    /// </exception>
+    public IReadOnlyList<IJournalEnvelope<TEvent>> Envelop(
+        IReadOnlyList<TEvent> events,
+        TimeProvider timeProvider,
+        IJournalEventIdGenerator ids,
+        Func<string, object?> requestContext) =>
+        EnvelopeFactory.Create(
+            events,
+            stream.Organization,
+            source,
+            timeProvider,
+            ids,
+            requestContext,
+            (metadata, @event) => (IJournalEnvelope<TEvent>)registry.Envelop(metadata, @event));
+
+    /// <summary>
     /// Writes a raised event as it's stored, and checks that the journal store will take it.
     /// </summary>
     /// <remarks>
     /// Run when the event is raised, before Orleans hands it to <c>ApplyUpdatesToStorage</c>: Orleans retries an
     /// exception from there without end, so a problem must surface here, as the command's failure.
     /// </remarks>
-    /// <param name="recorded">The event with its metadata.</param>
+    /// <param name="envelope">The event with its metadata.</param>
     /// <returns>The event as it's stored.</returns>
     /// <exception cref="InvalidOperationException">
     /// The event belongs to another organization, its type isn't registered or can't be serialized, or the journal
     /// store would reject it.
     /// </exception>
-    public JournalEvent Prepare(Recorded<TEvent> recorded)
+    public JournalEvent Prepare(IJournalEnvelope<TEvent> envelope)
     {
-        ArgumentNullException.ThrowIfNull(recorded);
-        CheckOrganization(recorded);
-        var serialized = registry.Serialize(recorded.Event);
+        ArgumentNullException.ThrowIfNull(envelope);
+        CheckOrganization(envelope);
+        var serialized = registry.Serialize(envelope.Data);
         var @event = new JournalEvent
         {
-            Id = recorded.Id,
-            Source = source,
+            Id = envelope.Id,
+
+            // An envelope Execute created always has its source; one built by hand without it stands for the silo's.
+            Source = envelope.Source ?? source,
             Type = serialized.Type,
             DataContentType = DataContentType,
             DataSchema = serialized.DataSchema,
             Data = serialized.Data,
-            CorrelationId = recorded.CorrelationId,
-            CausationId = recorded.CausationId,
-            TraceParent = recorded.TraceParent,
-            TraceState = recorded.TraceState,
-            AuthType = recorded.AuthType,
-            AuthId = recorded.AuthId,
-            OccurredAt = recorded.OccurredAt,
-            RaisedAt = recorded.RaisedAt,
+            CorrelationId = envelope.CorrelationId,
+            CausationId = envelope.CausationId,
+            TraceParent = envelope.TraceParent,
+            TraceState = envelope.TraceState,
+            AuthType = envelope.AuthType,
+            AuthId = envelope.AuthId,
+            OccurredAt = envelope.OccurredAt,
+            RaisedAt = envelope.RaisedAt,
         };
         if (JournalEventGuard.FindProblem(@event) is { } problem)
         {
             throw new InvalidOperationException(
-                $"The event {recorded.Event.GetType()} of the aggregate '{registry.AggregateType}' can't be stored: it "
+                $"The event {envelope.Data.GetType()} of the aggregate '{registry.AggregateType}' can't be stored: it "
                 + $"{problem}.");
         }
 
-        _prepared.AddOrUpdate(recorded, @event);
+        _prepared.AddOrUpdate(envelope, @event);
         return @event;
     }
 
@@ -116,22 +145,22 @@ internal sealed class AggregateJournal<TState, TEvent>(
     /// </remarks>
     public Task<bool> AppendAsync(
         IJournalStore store,
-        IReadOnlyList<Recorded<TEvent>> updates,
+        IReadOnlyList<IJournalEnvelope<TEvent>> updates,
         int expectedVersion,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(updates);
         List<JournalEvent> events = [];
-        foreach (var recorded in updates)
+        foreach (var envelope in updates)
         {
-            if (recorded is null)
+            if (envelope is null)
             {
                 throw new ArgumentNullException(nameof(updates), "An update is null.");
             }
 
-            CheckOrganization(recorded);
-            events.Add(_prepared.TryGetValue(recorded, out var prepared) ? prepared : Prepare(recorded));
+            CheckOrganization(envelope);
+            events.Add(_prepared.TryGetValue(envelope, out var prepared) ? prepared : Prepare(envelope));
         }
 
         return AppendCoreAsync(store, events, expectedVersion, cancellationToken);
@@ -141,7 +170,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
     /// Reads the stream, upcasts each event to its current shape, and folds it into a new state.
     /// </summary>
     /// <param name="store">The journal store.</param>
-    /// <param name="apply">Folds one event into the state.</param>
+    /// <param name="apply">Folds one event, in its envelope, into the state.</param>
     /// <param name="reason">Why the state is read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The version, the number of events, and the state.</returns>
@@ -150,7 +179,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
     /// </exception>
     public async Task<KeyValuePair<int, TState>> ReadAsync(
         IJournalStore store,
-        Action<TState, TEvent> apply,
+        Action<TState, IJournalEnvelope<TEvent>> apply,
         JournalReadReason reason,
         CancellationToken cancellationToken)
     {
@@ -160,8 +189,8 @@ internal sealed class AggregateJournal<TState, TEvent>(
 
     /// <summary>
     /// Reads the aggregate's state: from its snapshot and the events after it, when its aggregate type takes
-    /// snapshots and the snapshot is usable, or else from every event. Each event is upcast to its current shape and
-    /// folded into the state.
+    /// snapshots and the snapshot is usable, or else from every event. Each event is upcast to its current shape, put
+    /// in an envelope of its exact registered type with the metadata stored with it, and folded into the state.
     /// </summary>
     /// <remarks>
     /// A snapshot is never upcast or repaired. One that's of another state, at an event that isn't stored, whose data
@@ -170,7 +199,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
     /// </remarks>
     /// <param name="store">The journal store.</param>
     /// <param name="snapshotStore">The snapshot store, or <see langword="null"/> to read every event.</param>
-    /// <param name="apply">Folds one event into the state.</param>
+    /// <param name="apply">Folds one event, in its envelope, into the state.</param>
     /// <param name="reason">Why the state is read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The version, the state, and the version of the snapshot it started from.</returns>
@@ -180,7 +209,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
     public async Task<AggregateRead<TState>> ReadAsync(
         IJournalStore store,
         IJournalSnapshotStore? snapshotStore,
-        Action<TState, TEvent> apply,
+        Action<TState, IJournalEnvelope<TEvent>> apply,
         JournalReadReason reason,
         CancellationToken cancellationToken)
     {
@@ -211,7 +240,7 @@ internal sealed class AggregateJournal<TState, TEvent>(
                     ?? throw new InvalidOperationException(
                         $"The stored event of type '{recorded.Event.Type}' in the stream {Describe()} isn't a "
                         + $"{typeof(TEvent)}.");
-                apply(state, @event);
+                apply(state, (IJournalEnvelope<TEvent>)registry.Envelop(ReadMetadata(recorded.Event), @event));
                 version = recorded.Version;
                 eventCount++;
             }
@@ -429,15 +458,30 @@ internal sealed class AggregateJournal<TState, TEvent>(
         return (new TState(), 0);
     }
 
-    private void CheckOrganization(Recorded<TEvent> recorded)
+    private void CheckOrganization(IJournalEnvelope<TEvent> envelope)
     {
-        if (!string.Equals(recorded.Organization, stream.Organization, StringComparison.Ordinal))
+        if (!string.Equals(envelope.Organization, stream.Organization, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                $"The event {recorded.Event.GetType()} was raised for the organization '{recorded.Organization}', "
+                $"The event {envelope.Data.GetType()} was raised for the organization '{envelope.Organization}', "
                 + $"not for the aggregate's: {Describe()}.");
         }
     }
+
+    // A stored event's metadata, as it was when the event was raised: the stream holds its organization.
+    private EnvelopeMetadata ReadMetadata(JournalEvent stored) =>
+        new(
+            stored.Id,
+            stream.Organization,
+            stored.Source,
+            stored.OccurredAt,
+            stored.RaisedAt,
+            stored.AuthType,
+            stored.AuthId,
+            stored.CorrelationId,
+            stored.CausationId,
+            stored.TraceParent,
+            stored.TraceState);
 
     private string Describe() => $"'{stream.AggregateType}' '{stream.Organization}/{stream.AggregateId}'";
 }

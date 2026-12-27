@@ -36,9 +36,10 @@ public sealed class LedgerGrain : JournaledAggregate<LedgerState, LedgerEvent>, 
     }
 
     /// <inheritdoc />
-    protected override void Apply(LedgerState state, LedgerEvent domainEvent)
+    protected override void Apply(LedgerState state, IJournalEnvelope<LedgerEvent> envelope)
     {
         ArgumentNullException.ThrowIfNull(state);
-        state.Apply(domainEvent);
+        ArgumentNullException.ThrowIfNull(envelope);
+        state.Apply(envelope.Data);
     }
 }

@@ -350,7 +350,7 @@ public class JournaledAggregateSnapshotTests
             SalesOrderRegistrations.Registry(),
             "/sales/order-service",
             DiscardedTelemetry.Instance);
-        List<Recorded<SalesOrderEvent>> events = [Record(new OrderPlaced(80.00m, "CHF"), 1)];
+        List<IJournalEnvelope<SalesOrderEvent>> events = [Record(new OrderPlaced(80.00m, "CHF"), 1)];
         for (var i = 0; i < lines; i++)
         {
             events.Add(Record(new OrderLineAdded($"sku-{i}", 1), i + 2));
@@ -359,14 +359,15 @@ public class JournaledAggregateSnapshotTests
         Assert.True(await journal.AppendAsync(store, events, 0, cancellationToken));
     }
 
-    private static Recorded<SalesOrderEvent> Record(SalesOrderEvent @event, int id) => new()
-    {
-        Event = @event,
-        Id = SequentialJournalEventIdGenerator.Id(id),
-        Organization = Stream.Organization,
-        OccurredAt = Now,
-        RaisedAt = Now,
-        AuthType = "app_user",
-        AuthId = "user-01",
-    };
+    private static IJournalEnvelope<SalesOrderEvent> Record(SalesOrderEvent @event, int id) =>
+        new JournalEnvelope<SalesOrderEvent>
+        {
+            Data = @event,
+            Id = SequentialJournalEventIdGenerator.Id(id),
+            Organization = Stream.Organization,
+            OccurredAt = Now,
+            RaisedAt = Now,
+            AuthType = "app_user",
+            AuthId = "user-01",
+        };
 }

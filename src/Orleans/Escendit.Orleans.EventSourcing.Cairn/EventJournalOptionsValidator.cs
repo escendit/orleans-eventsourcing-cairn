@@ -63,21 +63,10 @@ internal sealed class EventJournalOptionsValidator : IValidateOptions<EventJourn
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 
-    // The source is stored as the CloudEvent source of every event, which the journal store checks the same way.
-    private static string? FindSourceProblem(string? source)
-    {
-        if (string.IsNullOrWhiteSpace(source))
-        {
-            return "is required: the CloudEvent source of the silo's events, such as /sales/order-service";
-        }
-
-        if (JournalEventGuard.FindTextAttributeProblem(source, JournalEventGuard.TextRule.NoWhiteSpace) is { } problem)
-        {
-            return problem;
-        }
-
-        return Uri.TryCreate(source, UriKind.RelativeOrAbsolute, out _)
-            ? null
-            : $"'{source}' isn't a URI-reference";
-    }
+    // The source is stored as the CloudEvent source of every event that doesn't set its own, which the journal store
+    // checks the same way.
+    private static string? FindSourceProblem(string? source) =>
+        string.IsNullOrWhiteSpace(source)
+            ? "is required: the CloudEvent source of the silo's events, such as /sales/order-service"
+            : JournalEventGuard.FindSourceProblem(source);
 }

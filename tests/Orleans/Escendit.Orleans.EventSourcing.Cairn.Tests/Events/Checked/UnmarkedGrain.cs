@@ -11,7 +11,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 public sealed class UnmarkedGrain : JournaledAggregate<SalesOrderState, SalesOrderEvent>
 {
     /// <inheritdoc />
-    protected override void Apply(SalesOrderState state, SalesOrderEvent domainEvent)
+    protected override void Apply(SalesOrderState state, IJournalEnvelope<SalesOrderEvent> envelope)
     {
     }
 }

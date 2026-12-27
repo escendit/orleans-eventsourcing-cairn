@@ -83,7 +83,6 @@ Escendit.Orleans.EventSourcing.Cairn.AggregateAttribute.AggregateAttribute(strin
 Escendit.Orleans.EventSourcing.Cairn.AggregateAttribute.Name.get -> string!
 Escendit.Orleans.EventSourcing.Cairn.IJournalEvent
 Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder
-Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.WithEvent<TEvent>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! typeInfo, string! type, string! dataschema) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
 Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.WithUpcaster<TFrom, TTo>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TFrom>! typeInfo, System.Func<TFrom, TTo>! upcast) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
 Escendit.Orleans.EventSourcing.Cairn.JournalAggregateServiceCollectionExtensions
 static Escendit.Orleans.EventSourcing.Cairn.JournalAggregateServiceCollectionExtensions.AddJournalAggregate<TGrain>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -109,18 +108,6 @@ const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.TraceState = "t
 Escendit.Orleans.EventSourcing.Cairn.IJournalEventIdGenerator
 Escendit.Orleans.EventSourcing.Cairn.IJournalEventIdGenerator.NewId(System.DateTimeOffset raisedAt) -> System.Guid
 Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.AuthId.get -> string!
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.AuthType.get -> string!
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.CausationId.get -> System.Guid?
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.CorrelationId.get -> System.Guid?
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.Event.get -> TEvent!
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.Id.get -> System.Guid
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.OccurredAt.get -> System.DateTimeOffset
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.Organization.get -> string!
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.RaisedAt.get -> System.DateTimeOffset
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.TraceParent.get -> string?
-Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent>.TraceState.get -> string?
 static Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.SetActor(string! authType, string! authId) -> void
 Escendit.Orleans.EventSourcing.Cairn.EventJournalSiloBuilderExtensions
 static Escendit.Orleans.EventSourcing.Cairn.EventJournalSiloBuilderExtensions.AddEventJournal(this Orleans.Hosting.ISiloBuilder! silo, System.Action<Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions!>! configure) -> Orleans.Hosting.ISiloBuilder!
@@ -130,9 +117,6 @@ Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Execute(
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.JournaledAggregate() -> void
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Organization.get -> string!
 override Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Participate(Orleans.Runtime.IGrainLifecycle! lifecycle) -> void
-override sealed Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.TransitionState(TState! state, Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent!>! event) -> void
-abstract Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Apply(TState! state, TEvent! domainEvent) -> void
-Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ApplyUpdatesToStorage(System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Recorded<TEvent!>!>! updates, int expectedVersion) -> System.Threading.Tasks.Task<bool>!
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ClearStoredState() -> System.Threading.Tasks.Task!
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ReadStateFromStorage() -> System.Threading.Tasks.Task<System.Collections.Generic.KeyValuePair<int, TState!>>!
 Escendit.Orleans.EventSourcing.Cairn.Journal.IJournalValidator
@@ -228,3 +212,50 @@ Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotWriters.get -> 
 Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.SnapshotWriters.set -> void
 static readonly Escendit.Orleans.EventSourcing.Cairn.EventJournalOptions.DefaultSnapshotDrainTimeout -> System.TimeSpan
 Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.TakeSnapshot() -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.AuthId.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.AuthType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.CausationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.CorrelationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.Data.get -> TEvent!
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.Id.get -> System.Guid
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.OccurredAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.Organization.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.Source.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.TraceParent.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.TraceState.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder.WithEvent<TEvent>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent!>! typeInfo, string! type, string! dataschema) -> Escendit.Orleans.EventSourcing.Cairn.JournalAggregateBuilder!
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.AuthId.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.AuthId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.AuthType.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.AuthType.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.CausationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.CausationId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.CorrelationId.get -> System.Guid?
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.CorrelationId.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Data.get -> TEvent!
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Data.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Id.get -> System.Guid
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Id.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.JournalEnvelope() -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.OccurredAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.OccurredAt.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Organization.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Organization.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Source.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.Source.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.TraceParent.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.TraceParent.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.TraceState.get -> string?
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.TraceState.init -> void
+Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.ApplyUpdatesToStorage(System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent!>!>! updates, int expectedVersion) -> System.Threading.Tasks.Task<bool>!
+abstract Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.Apply(TState! state, Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent!>! envelope) -> void
+const Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.Source = "cairn.source" -> string!
+override sealed Escendit.Orleans.EventSourcing.Cairn.JournaledAggregate<TState, TEvent>.TransitionState(TState! state, Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent!>! event) -> void
+static Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope.Narrow<TTo, TFrom>(Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TFrom!>! envelope) -> Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TTo!>!
+static Escendit.Orleans.EventSourcing.Cairn.JournalRequestContext.SetSource(string! source) -> void
+Escendit.Orleans.EventSourcing.Cairn.IJournalEnvelope<TEvent>.RaisedAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.RaisedAt.get -> System.DateTimeOffset
+Escendit.Orleans.EventSourcing.Cairn.JournalEnvelope<TEvent>.RaisedAt.init -> void

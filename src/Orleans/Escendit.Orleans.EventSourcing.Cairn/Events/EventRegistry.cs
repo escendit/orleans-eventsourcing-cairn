@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Events;
 
 using System.Text.Json;
+using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
 using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 
 /// <summary>
@@ -76,14 +77,21 @@ internal sealed class EventRegistry
     public SerializedEvent Serialize(object @event)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        if (!_writers.TryGetValue(@event.GetType(), out var writer))
-        {
-            throw new InvalidOperationException(
-                $"The event type {@event.GetType()} isn't registered as an event of the aggregate type "
-                + $"'{AggregateType}'.");
-        }
-
+        var writer = GetWriter(@event);
         return new SerializedEvent(writer.EventType, writer.DataSchema, writer.Serialize(@event));
+    }
+
+    /// <summary>
+    /// Puts an event in an envelope of its exact registered type, such as <c>JournalEnvelope&lt;OrderPlaced&gt;</c>.
+    /// </summary>
+    /// <param name="metadata">The event's metadata.</param>
+    /// <param name="event">The event, of a registered CLR type, in its current shape.</param>
+    /// <returns>The envelope, a <see cref="JournalEnvelope{TEvent}"/> of the event's CLR type.</returns>
+    /// <exception cref="InvalidOperationException">The event's CLR type isn't registered.</exception>
+    public object Envelop(EnvelopeMetadata metadata, object @event)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        return GetWriter(@event).Envelop(metadata, @event);
     }
 
     /// <summary>
@@ -132,6 +140,13 @@ internal sealed class EventRegistry
 
         return @event;
     }
+
+    private EventRegistration GetWriter(object @event) =>
+        _writers.TryGetValue(@event.GetType(), out var writer)
+            ? writer
+            : throw new InvalidOperationException(
+                $"The event type {@event.GetType()} isn't registered as an event of the aggregate type "
+                + $"'{AggregateType}'.");
 
     private object Upcast(string type, UpcasterRegistration step, object @event)
     {

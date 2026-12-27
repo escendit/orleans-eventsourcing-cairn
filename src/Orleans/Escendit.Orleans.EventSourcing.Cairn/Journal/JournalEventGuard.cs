@@ -152,6 +152,29 @@ internal static class JournalEventGuard
         };
 
     /// <summary>
+    /// Finds what makes a CloudEvent <c>source</c> unusable: it must be set, storable, free of white space, and a
+    /// URI-reference.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <returns>The problem, as a phrase such as <c>holds white space</c>, or <see langword="null"/>.</returns>
+    public static string? FindSourceProblem(string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            return "is empty or only white space";
+        }
+
+        if (FindTextAttributeProblem(source, TextRule.NoWhiteSpace) is { } problem)
+        {
+            return problem;
+        }
+
+        return Uri.TryCreate(source, UriKind.RelativeOrAbsolute, out _)
+            ? null
+            : $"'{source}' isn't a URI-reference";
+    }
+
+    /// <summary>
     /// Finds what makes an event unstorable: a missing attribute, a time that wouldn't round-trip, or a text attribute
     /// that breaks its rule.
     /// </summary>
