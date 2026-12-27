@@ -221,28 +221,26 @@ internal static class GrainModelBuilder
     }
 
     // The public instance methods named Apply of the state and its base classes; one that can't fold an event is a
-    // problem, so a mistyped Apply never goes unnoticed.
+    // problem, so a mistyped Apply never goes unnoticed. A base class's Apply that a more derived class overrides or
+    // hides, with the same parameters, isn't one of them: a call on the state never reaches it.
     private static List<Candidate> FindCandidates(
         Context context,
         INamedTypeSymbol state,
         ImmutableArray<DiagnosticModel>.Builder diagnostics)
     {
         var candidates = new List<Candidate>();
-        var overridden = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        var found = new List<IMethodSymbol>();
         for (var type = state; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
         {
             foreach (var method in type.GetMembers(ApplyName).OfType<IMethodSymbol>())
             {
                 if (method is not { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Public, IsStatic: false }
-                    || overridden.Contains(method))
+                    || found.Any(derived => HasSameParameters(derived, method)))
                 {
                     continue;
                 }
 
-                if (method.OverriddenMethod is { } baseMethod)
-                {
-                    overridden.Add(baseMethod.OriginalDefinition);
-                }
+                found.Add(method);
 
                 if (FindShapeProblem(context, method, out var target, out var envelope) is { } problem)
                 {
@@ -383,6 +381,14 @@ internal static class GrainModelBuilder
 
         return targets[0].OrderByDescending(candidate => candidate.Envelope).First();
     }
+
+    // The parameters of a constructed base class's method are its type arguments, so an override of a generic base
+    // class's Apply has the same parameters as the method it overrides.
+    private static bool HasSameParameters(IMethodSymbol derived, IMethodSymbol method) =>
+        derived.Parameters.Length == method.Parameters.Length
+        && derived.Parameters.Zip(method.Parameters, (first, second) =>
+                first.RefKind == second.RefKind && SymbolEqualityComparer.Default.Equals(first.Type, second.Type))
+            .All(same => same);
 
     private static bool IsAssignable(INamedTypeSymbol type, INamedTypeSymbol target)
     {

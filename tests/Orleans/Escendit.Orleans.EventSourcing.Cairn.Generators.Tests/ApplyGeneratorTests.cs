@@ -237,6 +237,37 @@ public class ApplyGeneratorTests
     }
 
     /// <summary>
+    /// An <c>Apply</c> that the state overrides, or hides with <see langword="new"/>, is one method: only the state's
+    /// own is used, and the base class's isn't reported as fitting no event.
+    /// </summary>
+    /// <param name="baseState">The state's base class.</param>
+    /// <param name="extends">The base class, as the state derives from it.</param>
+    /// <param name="apply">The state's own <c>Apply</c>.</param>
+    [Theory]
+    [InlineData("public abstract class StateBase { public virtual void Apply(OrderEvent any) { } }", "StateBase", "public override void Apply(OrderEvent any) { }")]
+    [InlineData("public abstract class StateBase<T> { public virtual void Apply(OrderEvent any) { } }", "StateBase<int>", "public override void Apply(OrderEvent any) { }")]
+    [InlineData("public abstract class StateBase<T> where T : OrderEvent { public virtual void Apply(T any) { } }", "StateBase<OrderEvent>", "public override void Apply(OrderEvent any) { }")]
+    [InlineData("public abstract class StateBase { public void Apply(OrderEvent any) { } }", "StateBase", "public new void Apply(OrderEvent any) { }")]
+    [InlineData("public abstract class StateBase<T> { public void Apply(IJournalEnvelope<OrderEvent> any) { } }", "StateBase<int>", "public new void Apply(IJournalEnvelope<OrderEvent> any) { }")]
+    public void GivenAnApplyTheStateOverridesOrHidesWhenGeneratingThenReportsNothing(string baseState, string extends, string apply)
+    {
+        var state = $$"""
+        namespace Sales;
+
+        {{baseState}}
+
+        public sealed class OrderState : {{extends}}
+        {
+            {{apply}}
+        }
+        """;
+        var run = Compile.Generate(Events, Grain, state);
+
+        Assert.Empty(run.Diagnostics);
+        Assert.Empty(run.CompilationErrors);
+    }
+
+    /// <summary>
     /// A grain that overrides <c>Apply</c> itself is left alone: nothing is generated or reported.
     /// </summary>
     [Fact]
