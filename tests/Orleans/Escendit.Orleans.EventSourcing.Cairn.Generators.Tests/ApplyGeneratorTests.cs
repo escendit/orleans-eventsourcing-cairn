@@ -237,6 +237,57 @@ public class ApplyGeneratorTests
     }
 
     /// <summary>
+    /// Grains whose full names differ only where one has a <c>_</c> and another a <c>.</c> each get an <c>Apply</c> of
+    /// their own, in a source of their own.
+    /// </summary>
+    [Fact]
+    public void GivenGrainsWhoseNamesDifferOnlyInPunctuationWhenGeneratingThenEachGetsItsApply()
+    {
+        var grains = """
+        namespace Sales
+        {
+            public sealed partial class Order_Grain : JournaledAggregate<OrderState, OrderEvent>;
+        }
+
+        namespace Sales.Order_
+        {
+            public sealed partial class Grain : JournaledAggregate<Sales.OrderState, Sales.OrderEvent>;
+        }
+
+        namespace Sales.Order
+        {
+            public sealed partial class Grain : JournaledAggregate<Sales.OrderState, Sales.OrderEvent>;
+        }
+        """;
+        var run = Compile.Generate(Events, State, grains);
+
+        Assert.Empty(run.Diagnostics);
+        Assert.Empty(run.CompilationErrors);
+        Assert.Equal(3, run.Sources.Count);
+    }
+
+    /// <summary>
+    /// A grain, a type it's nested in, or its namespace, named with a C# keyword gets an <c>Apply</c> that compiles.
+    /// </summary>
+    [Fact]
+    public void GivenNamesThatAreKeywordsWhenGeneratingThenItCompiles()
+    {
+        var grain = """
+        namespace Sales.@event;
+
+        public static partial class @class
+        {
+            public sealed partial class @base : JournaledAggregate<Sales.OrderState, Sales.OrderEvent>;
+        }
+        """;
+        var run = Compile.Generate(Events, State, grain);
+
+        Assert.Empty(run.Diagnostics);
+        Assert.Empty(run.CompilationErrors);
+        Assert.Contains("partial class @base", run.Source, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// An <c>Apply</c> that the state overrides, or hides with <see langword="new"/>, is one method: only the state's
     /// own is used, and the base class's isn't reported as fitting no event.
     /// </summary>

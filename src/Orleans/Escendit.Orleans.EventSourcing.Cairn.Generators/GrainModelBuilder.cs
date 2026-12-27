@@ -97,9 +97,9 @@ internal static class GrainModelBuilder
 
         return new GrainModel(
             HintName(grain),
-            grain.ContainingNamespace.IsGlobalNamespace ? null : grain.ContainingNamespace.ToDisplayString(),
+            Namespace(grain),
             new EquatableArray<ContainingTypeModel>(ContainingTypes(grain)),
-            grain.Name,
+            Identifier(grain.Name),
             state.ToDisplayString(FullyQualified),
             eventBase.ToDisplayString(FullyQualified),
             new EquatableArray<EventCaseModel>(cases),
@@ -440,8 +440,30 @@ internal static class GrainModelBuilder
         [
             .. ContainingTypesOf(grain)
                 .Reverse()
-                .Select(type => new ContainingTypeModel(Keyword(type), type.Name)),
+                .Select(type => new ContainingTypeModel(Keyword(type), Identifier(type.Name))),
         ];
+
+    // The grain's namespace as the generated code writes it, or null for the global one.
+    private static string? Namespace(INamedTypeSymbol grain) =>
+        grain.ContainingNamespace.IsGlobalNamespace
+            ? null
+            : string.Join(".", NamespacesOf(grain).Select(ns => Identifier(ns.Name)));
+
+    // The grain's namespace and the ones around it, outermost first.
+    private static IEnumerable<INamespaceSymbol> NamespacesOf(INamedTypeSymbol grain)
+    {
+        var namespaces = new Stack<INamespaceSymbol>();
+        for (var ns = grain.ContainingNamespace; ns is { IsGlobalNamespace: false }; ns = ns.ContainingNamespace)
+        {
+            namespaces.Push(ns);
+        }
+
+        return namespaces;
+    }
+
+    // A name as the generated code writes it: a keyword, such as event, is written @event.
+    private static string Identifier(string name) =>
+        SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
 
     private static string Keyword(INamedTypeSymbol type) =>
         (type.IsRecord, type.TypeKind) switch
@@ -453,8 +475,12 @@ internal static class GrainModelBuilder
             _ => "class",
         };
 
+    // Unique per grain: neither '.' nor '+' can be part of a name, so the namespaces, joined with '.', and the types
+    // the grain is nested in, joined with '+', name one grain only.
     private static string HintName(INamedTypeSymbol grain) =>
-        new string([.. grain.ToDisplayString().Select(character => char.IsLetterOrDigit(character) ? character : '.')])
+        string.Join(".", NamespacesOf(grain).Select(ns => ns.Name))
+        + (grain.ContainingNamespace.IsGlobalNamespace ? string.Empty : ".")
+        + string.Join("+", ContainingTypesOf(grain).Reverse().Append(grain).Select(type => type.Name))
         + ".Apply.g.cs";
 
     private static string Name(ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
