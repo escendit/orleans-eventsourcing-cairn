@@ -22,6 +22,28 @@
     <!-- The upcasting micro-benchmark reads stored events through the internal EventRegistry. Never packed. -->
     <InternalsVisibleTo Include="Escendit.Orleans.EventSourcing.Cairn.Benchmarks" />
   </ItemGroup>
+  <!--
+    The Cairn source generator and analyzer ship inside this package, under analyzers/dotnet/cs, so a grain project
+    gets them with the package. Built before this project, never referenced by it, and no package dependency.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../Escendit.Orleans.EventSourcing.Cairn.Generators/Escendit.Orleans.EventSourcing.Cairn.Generators.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackCairnGenerators</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <Target Name="PackCairnGenerators">
+    <MSBuild Projects="../Escendit.Orleans.EventSourcing.Cairn.Generators/Escendit.Orleans.EventSourcing.Cairn.Generators.csproj"
+             Targets="GetTargetPath"
+             RemoveProperties="TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="CairnGeneratorAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(CairnGeneratorAssembly)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <!-- The package README: short and nuget.org-safe. The repository README holds the full documentation. -->
     <None Update="README.md" Pack="true" PackagePath="" />

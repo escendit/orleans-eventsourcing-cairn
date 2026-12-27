@@ -22,6 +22,20 @@ public class JournalEventGuardTests
     public static TheoryData<string> BlankValues { get; } = [string.Empty, " ", "\t"];
 
     /// <summary>
+    /// Gets CloudEvent sources that aren't valid, with the start of their problem's description.
+    /// </summary>
+    /// <value>The sources and their problems.</value>
+    public static TheoryData<string, string> InvalidSources { get; } = new()
+    {
+        { string.Empty, "is empty" },
+        { " ", "is empty" },
+        { "/sales/order service", "holds white space" },
+        { "/sales/order\0", "holds a NUL" },
+        { "/sales/order\uD800", "holds a lone surrogate" },
+        { "http://[bad", "'http://[bad' isn't a URI-reference" },
+    };
+
+    /// <summary>
     /// Gets organizations or aggregate ids that aren't valid: one byte too long in UTF-8 (in ASCII, and through a
     /// multi-byte character), holding a NUL, or holding a lone surrogate.
     /// </summary>
@@ -547,6 +561,32 @@ public class JournalEventGuardTests
         var exception = Assert.Throws<ArgumentException>("events", () => JournalEventGuard.CheckAppend(Stream, 0, events));
 
         Assert.Contains(attribute, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A relative or an absolute URI-reference with no white space is a valid CloudEvent <c>source</c>.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    [Theory]
+    [InlineData("/sales/order-service")]
+    [InlineData("urn:example:sales")]
+    [InlineData("https://example.com/sales")]
+    public void GivenAUriReferenceWhenFindingASourceProblemThenFindsNone(string source) =>
+        Assert.Null(JournalEventGuard.FindSourceProblem(source));
+
+    /// <summary>
+    /// A source that's blank, holds white space, a NUL, or a lone surrogate, or isn't a URI-reference, has a problem.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="problem">The start of the problem's description.</param>
+    [Theory]
+    [MemberData(nameof(InvalidSources))]
+    public void GivenAnInvalidSourceWhenFindingASourceProblemThenFindsIt(string source, string problem)
+    {
+        var found = JournalEventGuard.FindSourceProblem(source);
+
+        Assert.NotNull(found);
+        Assert.StartsWith(problem, found, StringComparison.Ordinal);
     }
 
     private static JournalEvent WithText(JournalEvent @event, string attribute, string value) =>

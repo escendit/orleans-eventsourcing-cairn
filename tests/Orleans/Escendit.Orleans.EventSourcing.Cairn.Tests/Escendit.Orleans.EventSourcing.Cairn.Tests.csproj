@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
+    <!-- The Cairn source generator and analyzer, as the package brings them to a grain project. -->
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators/Escendit.Orleans.EventSourcing.Cairn.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
     <!--
       Aliased: the PostgreSQL package and the migrations package both compile the shared journal table name code as
       internal types, so without an alias the tests would see each of them twice. Tests of the store use

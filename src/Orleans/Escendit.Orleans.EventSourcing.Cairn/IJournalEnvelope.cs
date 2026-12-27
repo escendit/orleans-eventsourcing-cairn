@@ -3,123 +3,101 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn;
 
-using System.Runtime.Serialization;
-using global::Orleans;
-
 /// <summary>
-/// An event a journal aggregate raised, with the metadata created once when it was raised: the entries of the
-/// aggregate's log.
+/// An event of a journal aggregate with the metadata created when it was raised: the entries of the aggregate's log,
+/// and what its state's <c>Apply</c> methods receive.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Only <c>Execute</c> creates one. Under the <c>LogStorage</c> provider, Orleans stores the whole log of them in grain
-/// storage, by default as JSON, so the event types must be serializable by Orleans' grain storage serializer too.
+/// The metadata is the same when the event is raised and when it's read back from the journal, so a state folds an
+/// event the same way on both paths. It's only what's known when the event is raised: the aggregate's version and the
+/// time the journal recorded the event aren't in it, because a state that used them would fold differently on the
+/// two paths. Upcasters change the event, never its metadata.
 /// </para>
 /// <para>
-/// <c>[DataContract]</c> lets JSON serializers that honour it, such as Orleans' default grain storage serializer, read
-/// one back through its internal constructor and setters.
+/// It's covariant: an envelope Cairn creates has the event's exact registered type, such as
+/// <c>JournalEnvelope&lt;OrderPlaced&gt;</c>, so it's also an <c>IJournalEnvelope&lt;OrderEvent&gt;</c>, and one for
+/// every type in between. A state can take <c>IJournalEnvelope&lt;OrderPlaced&gt;</c>, or one for a base type of
+/// several events.
 /// </para>
 /// </remarks>
-/// <typeparam name="TEvent">The aggregate's event base type.</typeparam>
-[GenerateSerializer]
-[Alias("cairn.recorded`1")]
-[DataContract]
-public sealed class Recorded<TEvent>
+/// <typeparam name="TEvent">The event's type, or a type it derives from.</typeparam>
+public interface IJournalEnvelope<out TEvent>
     where TEvent : class, IJournalEvent
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="Recorded{TEvent}"/> class. Its values are set when it's created,
-    /// and by serializers, which set every property.
-    /// </summary>
-    internal Recorded()
-    {
-    }
-
-    /// <summary>
-    /// Gets the event.
+    /// Gets the event, in its current shape: the CloudEvent <c>data</c>.
     /// </summary>
     /// <value>The event.</value>
-    [Id(0)]
-    [DataMember]
-    public TEvent Event { get; internal init; } = default!;
+    TEvent Data { get; }
 
     /// <summary>
     /// Gets the CloudEvent <c>id</c>, from the silo's <see cref="IJournalEventIdGenerator"/>.
     /// </summary>
     /// <value>The id.</value>
-    [Id(1)]
-    [DataMember]
-    public Guid Id { get; internal init; }
+    Guid Id { get; }
 
     /// <summary>
     /// Gets the organization the event belongs to, from the grain key.
     /// </summary>
     /// <value>The organization, such as <c>org-01</c>.</value>
-    [Id(2)]
-    [DataMember]
-    public string Organization { get; internal init; } = string.Empty;
+    string Organization { get; }
 
     /// <summary>
-    /// Gets the CloudEvent <c>time</c>, stored as <c>occurred_at</c>.
+    /// Gets the CloudEvent <c>source</c>: the call's <see cref="JournalRequestContext.Source"/>, or else the silo's
+    /// <see cref="EventJournalOptions.Source"/>.
+    /// </summary>
+    /// <value>
+    /// The source, such as <c>/sales/order-service</c>. Never <see langword="null"/> in an envelope Cairn created or
+    /// read back; <see langword="null"/> in one built by hand without it, which the silo's source stands for.
+    /// </value>
+    string? Source { get; }
+
+    /// <summary>
+    /// Gets the CloudEvent <c>time</c>, stored as <c>occurred_at</c>: when the event occurred.
     /// </summary>
     /// <value>A UTC time in whole microseconds.</value>
-    [Id(3)]
-    [DataMember]
-    public DateTimeOffset OccurredAt { get; internal init; }
+    DateTimeOffset OccurredAt { get; }
 
     /// <summary>
     /// Gets the time the event was raised, from the silo's <see cref="TimeProvider"/>, stored as <c>raised_at</c>.
     /// </summary>
     /// <value>A UTC time in whole microseconds.</value>
-    [Id(4)]
-    [DataMember]
-    public DateTimeOffset RaisedAt { get; internal init; }
+    DateTimeOffset RaisedAt { get; }
 
     /// <summary>
     /// Gets the CloudEvent <c>authtype</c>: the kind of actor that triggered the event.
     /// </summary>
     /// <value>The actor type, from <see cref="JournalRequestContext.AuthType"/>.</value>
-    [Id(5)]
-    [DataMember]
-    public string AuthType { get; internal init; } = string.Empty;
+    string AuthType { get; }
 
     /// <summary>
     /// Gets the CloudEvent <c>authid</c>: the actor that triggered the event.
     /// </summary>
     /// <value>The actor id, from <see cref="JournalRequestContext.AuthId"/>.</value>
-    [Id(6)]
-    [DataMember]
-    public string AuthId { get; internal init; } = string.Empty;
+    string AuthId { get; }
 
     /// <summary>
     /// Gets the correlation id, which groups the events of one business transaction.
     /// </summary>
     /// <value>The id from <see cref="JournalRequestContext.CorrelationId"/>, or <see langword="null"/>.</value>
-    [Id(7)]
-    [DataMember]
-    public Guid? CorrelationId { get; internal init; }
+    Guid? CorrelationId { get; }
 
     /// <summary>
     /// Gets the causation id: the id of the message or event that caused this one.
     /// </summary>
     /// <value>The id from <see cref="JournalRequestContext.CausationId"/>, or <see langword="null"/>.</value>
-    [Id(8)]
-    [DataMember]
-    public Guid? CausationId { get; internal init; }
+    Guid? CausationId { get; }
 
     /// <summary>
     /// Gets the W3C trace parent of the call that raised the event.
     /// </summary>
     /// <value>The value from <see cref="JournalRequestContext.TraceParent"/>, or <see langword="null"/>.</value>
-    [Id(9)]
-    [DataMember]
-    public string? TraceParent { get; internal init; }
+    string? TraceParent { get; }
 
     /// <summary>
     /// Gets the W3C trace state of the call that raised the event.
     /// </summary>
     /// <value>The value from <see cref="JournalRequestContext.TraceState"/>, or <see langword="null"/>.</value>
-    [Id(10)]
-    [DataMember]
-    public string? TraceState { get; internal init; }
+    string? TraceState { get; }
 }

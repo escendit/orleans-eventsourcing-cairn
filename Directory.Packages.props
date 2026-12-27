@@ -53,6 +53,13 @@
     <PackageVersion Include="Escendit.Tools.CodeAnalysis.xUnitAnalyzers" Version="0.1.0" />
     <!-- Public API tracking (PublicAPI.Shipped.txt / PublicAPI.Unshipped.txt) for the packages. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+    <!--
+      Roslyn (MIT). The Cairn source generator and analyzer compile against it, at build time only: they ship inside the
+      Escendit.Orleans.EventSourcing.Cairn package, which doesn't depend on it. 5.0.0 is the Roslyn of the .NET 10 SDK,
+      which the Orleans code generator needs too, so a consumer needs no newer compiler. It also pins the version
+      BenchmarkDotNet brings in, which asks for exactly the Roslyn it was built with (4.14.0). Raise it with Orleans.
+    -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
   </ItemGroup>
   <!-- Testing -->
   <ItemGroup>
@@ -73,10 +80,5 @@
   <!-- Benchmarks -->
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
-    <!--
-      Transitive pin. BenchmarkDotNet asks for exactly the Roslyn version it was built with (4.14.0), and the Orleans
-      code generator needs 5.0.0 or later. Raise it with Orleans; drop it once BenchmarkDotNet asks for 5.0.0 or later.
-    -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
   </ItemGroup>
 </Project>

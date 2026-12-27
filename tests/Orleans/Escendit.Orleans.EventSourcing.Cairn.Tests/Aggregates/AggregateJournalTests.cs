@@ -165,6 +165,17 @@ public class AggregateJournalTests
     }
 
     /// <summary>
+    /// An event raised with a source of its own is written with it, in place of the silo's.
+    /// </summary>
+    [Fact]
+    public void GivenARaisedEventWithASourceWhenPreparingThenItIsWrittenWithIt()
+    {
+        var @event = Journal().Prepare(Record(new OrderPlaced(1m, "EUR"), source: "/sales/import"));
+
+        Assert.Equal("/sales/import", @event.Source);
+    }
+
+    /// <summary>
     /// The stored events are read, upcast, and folded in version order: a v1 <c>placed</c> becomes the current shape.
     /// </summary>
     /// <returns>A task that completes when the test has run.</returns>
@@ -182,6 +193,45 @@ public class AggregateJournalTests
         Assert.Equal(2, version);
         Assert.True(state.Placed);
         Assert.Equal((120.50m, SalesOrderUpcasters.DefaultCurrency, 3), (state.Amount, state.Currency, state.Quantity));
+    }
+
+    /// <summary>
+    /// Each stored event is folded in an envelope of its exact current type, upcast or not, with the metadata stored
+    /// with it, and the stream's organization.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenStoredFixturesWhenReadingThenEachEventComesInAnEnvelopeWithItsStoredMetadata()
+    {
+        var store = new InMemoryJournalStore();
+        var fixtures = EventFixture.LoadAll(SalesOrderRegistration.AggregateType).Where(IsOfStream).ToList();
+        foreach (var fixture in fixtures)
+        {
+            store.Seed(fixture.Stream, fixture.Recorded);
+        }
+
+        List<IJournalEnvelope<SalesOrderEvent>> envelopes = [];
+        await Journal().ReadAsync(
+            store,
+            (state, envelope) => envelopes.Add(envelope),
+            JournalReadReason.Activation,
+            TestContext.Current.CancellationToken);
+
+        Assert.Collection(
+            envelopes,
+            placed => Assert.IsType<JournalEnvelope<OrderPlaced>>(placed),
+            line => Assert.IsType<JournalEnvelope<OrderLineAdded>>(line));
+        Assert.All(fixtures.Zip(envelopes), pair =>
+        {
+            var (stored, envelope) = (pair.First.Recorded.Event, pair.Second);
+            Assert.Equal(
+                (stored.Id, Stream.Organization, stored.Source, stored.OccurredAt, stored.RaisedAt),
+                (envelope.Id, envelope.Organization, envelope.Source!, envelope.OccurredAt, envelope.RaisedAt));
+            Assert.Equal(
+                (stored.AuthType, stored.AuthId, stored.CorrelationId, stored.CausationId),
+                (envelope.AuthType, envelope.AuthId, envelope.CorrelationId, envelope.CausationId));
+            Assert.Equal((stored.TraceParent, stored.TraceState), (envelope.TraceParent, envelope.TraceState));
+        });
     }
 
     /// <summary>
@@ -521,7 +571,7 @@ public class AggregateJournalTests
     private static async Task SeedAsync(InMemoryJournalStore store, int lines, CancellationToken cancellationToken)
     {
         var journal = Journal();
-        List<Recorded<SalesOrderEvent>> events = [Record(new OrderPlaced(80.00m, "CHF"), id: 1)];
+        List<IJournalEnvelope<SalesOrderEvent>> events = [Record(new OrderPlaced(80.00m, "CHF"), id: 1)];
         for (var i = 0; i < lines; i++)
         {
             events.Add(Record(new OrderLineAdded($"sku-{i}", 1), id: i + 2));
@@ -551,20 +601,22 @@ public class AggregateJournalTests
 
     private static bool IsOfStream(EventFixture fixture) => fixture.Stream == Stream;
 
-    private static void Apply(SalesOrderState state, SalesOrderEvent @event) => state.Apply(@event);
+    private static void Apply(SalesOrderState state, IJournalEnvelope<SalesOrderEvent> envelope) =>
+        state.Apply(envelope.Data);
 
     private static AggregateJournal<SalesOrderState, SalesOrderEvent> Journal(
         Action<JournalAggregateBuilder>? configure = null) =>
         new(Stream, SalesOrderRegistrations.Registry(configure), Source, DiscardedTelemetry.Instance);
 
-    private static Recorded<SalesOrderEvent> Record(
+    private static JournalEnvelope<SalesOrderEvent> Record(
         SalesOrderEvent @event,
         int id = 1,
         string organization = "org-01",
-        string authType = "app_user") =>
-        new()
+        string authType = "app_user",
+        string? source = null) =>
+        new JournalEnvelope<SalesOrderEvent>
         {
-            Event = @event,
+            Data = @event,
             Id = SequentialJournalEventIdGenerator.Id(id),
             Organization = organization,
             OccurredAt = Now,
@@ -573,5 +625,6 @@ public class AggregateJournalTests
             AuthId = "user-01",
             CorrelationId = Correlation,
             TraceParent = TraceParent,
+            Source = source,
         };
 }

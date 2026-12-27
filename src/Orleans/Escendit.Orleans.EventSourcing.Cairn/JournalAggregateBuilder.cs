@@ -68,7 +68,7 @@ public sealed class JournalAggregateBuilder
     /// URI.
     /// </exception>
     public JournalAggregateBuilder WithEvent<TEvent>(JsonTypeInfo<TEvent> typeInfo, string type, string dataschema)
-        where TEvent : IJournalEvent
+        where TEvent : class, IJournalEvent
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentException.ThrowIfNullOrWhiteSpace(type);
@@ -80,7 +80,8 @@ public sealed class JournalAggregateBuilder
             typeName,
             dataschema,
             @event => JsonSerializer.SerializeToUtf8Bytes((TEvent)@event, typeInfo),
-            data => JsonSerializer.Deserialize(data.Span, typeInfo)));
+            data => JsonSerializer.Deserialize(data.Span, typeInfo),
+            (metadata, @event) => JournalEnvelope.Create((TEvent)@event, metadata)));
         return this;
     }
 

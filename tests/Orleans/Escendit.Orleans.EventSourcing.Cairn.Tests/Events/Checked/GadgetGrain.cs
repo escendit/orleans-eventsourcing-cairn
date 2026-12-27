@@ -10,7 +10,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Events.Checked;
 public sealed class GadgetGrain : JournaledAggregate<WidgetState, GadgetEvent>
 {
     /// <inheritdoc />
-    protected override void Apply(WidgetState state, GadgetEvent domainEvent)
+    protected override void Apply(WidgetState state, IJournalEnvelope<GadgetEvent> envelope)
     {
     }
 }

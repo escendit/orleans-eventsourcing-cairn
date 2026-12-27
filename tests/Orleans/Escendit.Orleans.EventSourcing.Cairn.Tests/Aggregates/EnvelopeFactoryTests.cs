@@ -4,16 +4,21 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Tests.Aggregates;
 
 using Escendit.Orleans.EventSourcing.Cairn.Aggregates;
+using Escendit.Orleans.EventSourcing.Cairn.Events;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
+using Escendit.Orleans.EventSourcing.Cairn.Testing.Stamps;
+using Escendit.Orleans.EventSourcing.Cairn.Tests.Sales;
 using Xunit;
 
 /// <summary>
-/// Tests the metadata created when events are raised: the id, the times, the organization, the actor, the
-/// correlation and causation ids, and the trace context.
+/// Tests the envelopes created when events are raised: their metadata (the id, the times, the organization, the
+/// source, the actor, the correlation and causation ids, and the trace context), and their exact type.
 /// </summary>
-public class RecordedFactoryTests
+public class EnvelopeFactoryTests
 {
+    private const string SiloSource = "/sales/order-service";
+
     private const string TraceParent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
     // 12:00:00.1234567 at +02:00: a tenth of a microsecond past a whole one, and not in UTC.
@@ -47,6 +52,13 @@ public class RecordedFactoryTests
     };
 
     /// <summary>
+    /// Gets sources a caller can't set: blank, holding white space, a NUL, or a lone surrogate, or not a URI-reference.
+    /// </summary>
+    /// <value>The sources.</value>
+    public static TheoryData<string> InvalidSources { get; } =
+        [string.Empty, " ", "/sales/import job", "/sales/import\0", "/sales/import\uD800", "http://[bad"];
+
+    /// <summary>
     /// Gets trace parents that can't be stored: holding white space, a NUL, or a lone surrogate.
     /// </summary>
     /// <value>The trace parents.</value>
@@ -67,11 +79,11 @@ public class RecordedFactoryTests
     {
         var ids = new SequentialJournalEventIdGenerator();
 
-        var recorded = Create([Placed, Line], Context(), ids);
+        var envelopes = Create([Placed, Line], Context(), ids);
 
         Assert.Equal(
             [SequentialJournalEventIdGenerator.Id(1), SequentialJournalEventIdGenerator.Id(2)],
-            recorded.Select(@event => @event.Id));
+            envelopes.Select(@event => @event.Id));
         Assert.Equal([StoredNow, StoredNow], ids.RaisedAt);
     }
 
@@ -82,9 +94,9 @@ public class RecordedFactoryTests
     [Fact]
     public void GivenAClockOffUtcAndOffAMicrosecondWhenCreatingThenTheTimesAreUtcInWholeMicroseconds()
     {
-        var recorded = Create([Placed, Line], Context());
+        var envelopes = Create([Placed, Line], Context());
 
-        Assert.All(recorded, @event =>
+        Assert.All(envelopes, @event =>
         {
             Assert.Equal(StoredNow, @event.RaisedAt);
             Assert.Equal(TimeSpan.Zero, @event.RaisedAt.Offset);
@@ -105,13 +117,13 @@ public class RecordedFactoryTests
             (JournalRequestContext.TraceParent, TraceParent),
             (JournalRequestContext.TraceState, "vendor=value"));
 
-        var recorded = Assert.Single(Create([Placed], context));
+        var envelope = Assert.Single(Create([Placed], context));
 
-        Assert.Same(Placed, recorded.Event);
-        Assert.Equal("org-01", recorded.Organization);
-        Assert.Equal(("app_user", "user-01"), (recorded.AuthType, recorded.AuthId));
-        Assert.Equal((Correlation, Causation), (recorded.CorrelationId, recorded.CausationId));
-        Assert.Equal((TraceParent, "vendor=value"), (recorded.TraceParent, recorded.TraceState));
+        Assert.Same(Placed, envelope.Data);
+        Assert.Equal("org-01", envelope.Organization);
+        Assert.Equal(("app_user", "user-01"), (envelope.AuthType, envelope.AuthId));
+        Assert.Equal((Correlation, Causation), (envelope.CorrelationId, envelope.CausationId));
+        Assert.Equal((TraceParent, "vendor=value"), (envelope.TraceParent, envelope.TraceState));
     }
 
     /// <summary>
@@ -124,9 +136,9 @@ public class RecordedFactoryTests
             (JournalRequestContext.CorrelationId, Correlation.ToString()),
             (JournalRequestContext.CausationId, Causation.ToString()));
 
-        var recorded = Assert.Single(Create([Placed], context));
+        var envelope = Assert.Single(Create([Placed], context));
 
-        Assert.Equal((Correlation, Causation), (recorded.CorrelationId, recorded.CausationId));
+        Assert.Equal((Correlation, Causation), (envelope.CorrelationId, envelope.CausationId));
     }
 
     /// <summary>
@@ -135,12 +147,12 @@ public class RecordedFactoryTests
     [Fact]
     public void GivenOnlyAnActorWhenCreatingThenTheOptionalValuesAreNull()
     {
-        var recorded = Assert.Single(Create([Placed], Context()));
+        var envelope = Assert.Single(Create([Placed], Context()));
 
-        Assert.Null(recorded.CorrelationId);
-        Assert.Null(recorded.CausationId);
-        Assert.Null(recorded.TraceParent);
-        Assert.Null(recorded.TraceState);
+        Assert.Null(envelope.CorrelationId);
+        Assert.Null(envelope.CausationId);
+        Assert.Null(envelope.TraceParent);
+        Assert.Null(envelope.TraceState);
     }
 
     /// <summary>
@@ -187,12 +199,12 @@ public class RecordedFactoryTests
     [MemberData(nameof(UnusableTraceParents))]
     public void GivenAnUnusableTraceParentWhenCreatingThenTheTraceContextIsDropped(string traceParent)
     {
-        var recorded = Assert.Single(Create(
+        var envelope = Assert.Single(Create(
             [Placed],
             Context((JournalRequestContext.TraceParent, traceParent), (JournalRequestContext.TraceState, "vendor=value"))));
 
-        Assert.Null(recorded.TraceParent);
-        Assert.Null(recorded.TraceState);
+        Assert.Null(envelope.TraceParent);
+        Assert.Null(envelope.TraceState);
     }
 
     /// <summary>
@@ -203,12 +215,12 @@ public class RecordedFactoryTests
     [MemberData(nameof(UnusableTraceStates))]
     public void GivenAnUnusableTraceStateWhenCreatingThenOnlyItIsDropped(string traceState)
     {
-        var recorded = Assert.Single(Create(
+        var envelope = Assert.Single(Create(
             [Placed],
             Context((JournalRequestContext.TraceParent, TraceParent), (JournalRequestContext.TraceState, traceState))));
 
-        Assert.Equal(TraceParent, recorded.TraceParent);
-        Assert.Null(recorded.TraceState);
+        Assert.Equal(TraceParent, envelope.TraceParent);
+        Assert.Null(envelope.TraceState);
     }
 
     /// <summary>
@@ -217,12 +229,12 @@ public class RecordedFactoryTests
     [Fact]
     public void GivenATraceParentThatIsNotAStringWhenCreatingThenTheTraceContextIsDropped()
     {
-        var recorded = Assert.Single(Create(
+        var envelope = Assert.Single(Create(
             [Placed],
             Context((JournalRequestContext.TraceParent, 42), (JournalRequestContext.TraceState, "vendor=value"))));
 
-        Assert.Null(recorded.TraceParent);
-        Assert.Null(recorded.TraceState);
+        Assert.Null(envelope.TraceParent);
+        Assert.Null(envelope.TraceState);
     }
 
     /// <summary>
@@ -231,12 +243,12 @@ public class RecordedFactoryTests
     [Fact]
     public void GivenATraceStateThatIsNotAStringWhenCreatingThenOnlyItIsDropped()
     {
-        var recorded = Assert.Single(Create(
+        var envelope = Assert.Single(Create(
             [Placed],
             Context((JournalRequestContext.TraceParent, TraceParent), (JournalRequestContext.TraceState, 42))));
 
-        Assert.Equal(TraceParent, recorded.TraceParent);
-        Assert.Null(recorded.TraceState);
+        Assert.Equal(TraceParent, envelope.TraceParent);
+        Assert.Null(envelope.TraceState);
     }
 
     /// <summary>
@@ -248,11 +260,111 @@ public class RecordedFactoryTests
     {
         const string traceState = "rojo=00f067aa0ba902b7, congo=t61rcWkgMzE,\tvendor@tenant=a b";
 
-        var recorded = Assert.Single(Create(
+        var envelope = Assert.Single(Create(
             [Placed],
             Context((JournalRequestContext.TraceParent, TraceParent), (JournalRequestContext.TraceState, traceState))));
 
-        Assert.Equal(traceState, recorded.TraceState);
+        Assert.Equal(traceState, envelope.TraceState);
+    }
+
+    /// <summary>
+    /// Each event is put in an envelope of its exact registered type, so a state can take the envelope of its own type.
+    /// </summary>
+    [Fact]
+    public void GivenTwoEventsWhenCreatingThenEachEnvelopeHasItsEventsExactType()
+    {
+        var envelopes = Create([Placed, Line], Context());
+
+        Assert.Collection(
+            envelopes,
+            placed => Assert.Same(Placed, Assert.IsType<JournalEnvelope<OrderPlaced>>(placed).Data),
+            line => Assert.Same(Line, Assert.IsType<JournalEnvelope<OrderLineAdded>>(line).Data));
+    }
+
+    /// <summary>
+    /// An envelope is one of every type its event derives from, at any depth, and of none of its siblings.
+    /// </summary>
+    [Fact]
+    public void GivenAnEventTwoLevelsDownWhenCreatingThenItsEnvelopeIsOneOfEveryLevelAboveIt()
+    {
+        var registry = EventRegistry.Create(
+            StampedOrderRegistration.AggregateType,
+            SalesOrderRegistrations.Build<SalesOrderGrain>(StampedOrderRegistration.Configure));
+
+        var envelope = Assert.Single(EnvelopeFactory.Create<StampedEvent>(
+            [new StampedLineAdded("sku-1", 2)],
+            "org-01",
+            SiloSource,
+            new FixedTimeProvider(Now),
+            new SequentialJournalEventIdGenerator(),
+            key => Context().GetValueOrDefault(key),
+            (metadata, @event) => (IJournalEnvelope<StampedEvent>)registry.Envelop(metadata, @event)));
+
+        Assert.IsType<IJournalEnvelope<StampedLineAdded>>(envelope, exactMatch: false);
+        Assert.IsType<IJournalEnvelope<StampedLineEvent>>(envelope, exactMatch: false);
+        Assert.IsType<IJournalEnvelope<StampedEvent>>(envelope, exactMatch: false);
+        Assert.IsType<IJournalEnvelope<IJournalEvent>>(envelope, exactMatch: false);
+        Assert.False(envelope is IJournalEnvelope<StampedLineRemoved>);
+        Assert.False(envelope is IJournalEnvelope<StampedOrderPlaced>);
+    }
+
+    /// <summary>
+    /// An event whose type isn't registered fails the command, naming its type.
+    /// </summary>
+    [Fact]
+    public void GivenAnUnregisteredEventWhenCreatingThenThrowsNamingItsType()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => Create([new UnregisteredSalesOrderEvent()], Context()));
+
+        Assert.Contains(nameof(UnregisteredSalesOrderEvent), exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Without a source in the request context, every event has the silo's.
+    /// </summary>
+    [Fact]
+    public void GivenNoSourceWhenCreatingThenEveryEventHasTheSilosSource()
+    {
+        var envelopes = Create([Placed, Line], Context());
+
+        Assert.All(envelopes, envelope => Assert.Equal(SiloSource, envelope.Source));
+    }
+
+    /// <summary>
+    /// A source the caller set is every event's source, in place of the silo's.
+    /// </summary>
+    [Fact]
+    public void GivenASourceWhenCreatingThenEveryEventHasIt()
+    {
+        var envelopes = Create([Placed, Line], Context((JournalRequestContext.Source, "/sales/import")));
+
+        Assert.All(envelopes, envelope => Assert.Equal("/sales/import", envelope.Source));
+    }
+
+    /// <summary>
+    /// A source that can't be stored fails the command, naming its key: the caller asked for it, so it isn't dropped.
+    /// </summary>
+    /// <param name="source">The source in the request context.</param>
+    [Theory]
+    [MemberData(nameof(InvalidSources))]
+    public void GivenAnInvalidSourceWhenCreatingThenThrowsNamingItsKey(string source)
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Create([Placed], Context((JournalRequestContext.Source, source))));
+
+        Assert.Contains($"'{JournalRequestContext.Source}'", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A source that isn't a string fails the command, naming its key.
+    /// </summary>
+    [Fact]
+    public void GivenASourceThatIsNotAStringWhenCreatingThenThrowsNamingItsKey()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Create([Placed], Context((JournalRequestContext.Source, new Uri("/sales/import", UriKind.Relative)))));
+
+        Assert.Contains($"'{JournalRequestContext.Source}'", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -279,14 +391,22 @@ public class RecordedFactoryTests
         return context;
     }
 
-    private static IReadOnlyList<Recorded<SalesOrderEvent>> Create(
+    private static IReadOnlyList<IJournalEnvelope<SalesOrderEvent>> Create(
         SalesOrderEvent[] events,
         Dictionary<string, object?> context,
-        IJournalEventIdGenerator? ids = null) =>
-        RecordedFactory.Create(
+        IJournalEventIdGenerator? ids = null)
+    {
+        var registry = SalesOrderRegistrations.Registry();
+        return EnvelopeFactory.Create(
             events,
             "org-01",
+            SiloSource,
             new FixedTimeProvider(Now),
             ids ?? new SequentialJournalEventIdGenerator(),
-            key => context.GetValueOrDefault(key));
+            key => context.GetValueOrDefault(key),
+            (metadata, @event) => (IJournalEnvelope<SalesOrderEvent>)registry.Envelop(metadata, @event));
+    }
+
+    // A sales order event that isn't registered.
+    private sealed record UnregisteredSalesOrderEvent : SalesOrderEvent;
 }

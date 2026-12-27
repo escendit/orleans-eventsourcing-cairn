@@ -102,6 +102,18 @@ jobs:
           --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
           --coverlet-exclude-by-attribute GeneratedCodeAttribute
 
+      - name: Generator unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-generators"
+          --report-xunit-trx
+          --coverlet
+          --coverlet-output-format opencover
+          --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude-by-attribute GeneratedCodeAttribute
+
       - name: Relay unit tests
         run: >-
           dotnet test

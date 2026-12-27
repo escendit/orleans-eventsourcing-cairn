@@ -7,7 +7,7 @@ using global::Orleans.Runtime;
 using Xunit;
 
 /// <summary>
-/// Tests how a caller sets the actor of its calls.
+/// Tests how a caller sets the actor and the source of its calls.
 /// </summary>
 public class JournalRequestContextTests
 {
@@ -23,6 +23,14 @@ public class JournalRequestContextTests
         { "app_user", "user\0" },
         { "app_user\uD800", "user-01" },
     };
+
+    /// <summary>
+    /// Gets sources the journal can't store: blank, holding white space, a NUL, or a lone surrogate, or not a
+    /// URI-reference.
+    /// </summary>
+    /// <value>The sources.</value>
+    public static TheoryData<string> InvalidSources { get; } =
+        [string.Empty, " ", "/sales/import job", "/sales/import\0", "/sales/import\uD800", "http://[bad"];
 
     /// <summary>
     /// The actor is set in the request context, under the keys a journal aggregate reads.
@@ -58,6 +66,44 @@ public class JournalRequestContextTests
 
             Assert.Null(RequestContext.Get(JournalRequestContext.AuthType));
             Assert.Null(RequestContext.Get(JournalRequestContext.AuthId));
+        }
+        finally
+        {
+            RequestContext.Clear();
+        }
+    }
+
+    /// <summary>
+    /// The source is set in the request context, under the key a journal aggregate reads.
+    /// </summary>
+    [Fact]
+    public void GivenASourceWhenSettingThenTheRequestContextHoldsIt()
+    {
+        try
+        {
+            JournalRequestContext.SetSource("/sales/import");
+
+            Assert.Equal("/sales/import", RequestContext.Get(JournalRequestContext.Source));
+        }
+        finally
+        {
+            RequestContext.Clear();
+        }
+    }
+
+    /// <summary>
+    /// A source the journal can't store is rejected, and nothing is set.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    [Theory]
+    [MemberData(nameof(InvalidSources))]
+    public void GivenAnInvalidSourceWhenSettingThenThrowsAndSetsNothing(string source)
+    {
+        try
+        {
+            Assert.Throws<ArgumentException>(() => JournalRequestContext.SetSource(source));
+
+            Assert.Null(RequestContext.Get(JournalRequestContext.Source));
         }
         finally
         {

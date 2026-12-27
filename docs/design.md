@@ -76,7 +76,7 @@ flowchart LR
 
 | Package | What it holds | Where it runs |
 | --- | --- | --- |
-| `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, `Recorded<TEvent>`, the event registry and upcasters, the snapshot settings and the queue of background snapshot writes, the startup validation, the health check, and the telemetry. | The silo. |
+| `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, `IJournalEnvelope<TEvent>` and `JournalEnvelope<TEvent>`, the event registry and upcasters, the snapshot settings and the queue of background snapshot writes, the startup validation, the health check, and the telemetry. It carries the source generator and analyzer, under `analyzers/dotnet/cs`. | The silo, and the grains' compiler. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal and snapshot store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, with a version table of their own, and the `Create.JournalTable` and `Delete.JournalTable` helpers. | Wherever the application runs its migrations. |
 | `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, in development for version 2: the relay loop, the publisher interface and the Orleans Streams publisher, and the strategy abstraction. It knows no database, and doesn't depend on the core package. | Any generic host: a process of its own, or beside a silo. |
@@ -295,9 +295,29 @@ flowchart LR
   row[("stored row<br/>type ...placed.v1<br/>data")] --> des["deserialize with<br/>the v1 JsonTypeInfo"]
   des --> u1["upcaster<br/>v1 → v2"]
   u1 --> cur["OrderPlaced<br/>(current, v2)"]
-  cur --> apply["Apply(state, event)"]
+  cur --> env["JournalEnvelope&lt;OrderPlaced&gt;<br/>with the row's metadata"]
+  env --> apply["Apply(state, envelope)"]
   row2[("stored row<br/>type ...placed.v2")] --> des2["deserialize with<br/>the v2 JsonTypeInfo"] --> cur
 ```
+
+## Folding events into the state
+
+`Apply` receives each event in a typed envelope, `IJournalEnvelope<TEvent>`, with the metadata created when it was
+raised ([ADR 0011](decisions/0011-give-the-state-a-typed-envelope.md)). The envelope's runtime type is the event's
+exact registered type, such as `JournalEnvelope<OrderPlaced>`, and the interface is covariant, so a state can take the
+envelope of one event, or of a type several events derive from.
+
+**Why only the metadata known when the event is raised.** The state is folded from the same event twice: when it's
+raised, and when the aggregate is read back. The version and `recorded_at` don't exist yet when the event is raised,
+so a state that used them would fold differently on the two paths. The envelope holds only what's identical on both.
+
+**Why a source generator.** The grain's `Apply` dispatches each event to the state's most specific `Apply`. Written by
+hand, nothing checks that it covers every event; built with reflection at startup, it would find a missing one only
+when the silo starts, and need trimming annotations. The generator, which ships inside the core package, writes the
+dispatch as a `switch` when the grain compiles, from the concrete events in the event base type's assembly, the ones
+the startup checks require to be registered. A missing or ambiguous `Apply` fails the build. A registered event from
+another assembly would reach no case, so the startup checks reject it for a grain with a generated `Apply`. A grain
+may still write its own.
 
 The registrations are checked when the silo starts: every event type the grain raises is registered, every older
 major has a path to the current one, no `type` maps to two CLR types, and no aggregate type is used by two grains.
@@ -358,7 +378,8 @@ sequenceDiagram
 ```
 
 **Why the decision is pure.** It runs again after a conflict, so it must not read a clock, create an id, or call
-anything. The metadata is created by `Execute`, once per attempt, outside the decision.
+anything. The metadata is created by `Execute`, once per attempt, outside the decision. Orleans' own `RaiseEvent`
+family would skip it, so an analyzer that comes with the package fails the build of a journal aggregate that calls it.
 
 ## Snapshots
 

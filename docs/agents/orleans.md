@@ -62,9 +62,18 @@ So:
   always upcast the same way.
 - **Stored events are never rewritten.** No migration, tool, or test changes a stored row to a newer shape. Upcasting
   happens on every read.
-- `Apply` is pure and total: it folds an event into the state, and never throws for an event that was accepted.
-- The checks at startup (every event type registered, a path from every older major to the current one, no `type`
-  mapped to two CLR types, no aggregate type used by two grains) stop the silo on failure. Don't turn one into a
+- `Apply` is pure and total: it folds an event into the state, and never throws for an event that was accepted. It
+  gets each event in its `IJournalEnvelope<TEvent>`, whose metadata is an allowed input: it's the same when the event
+  is raised and when it's read back. The version and `recorded_at` aren't in it, on purpose
+  ([ADR 0011](../decisions/0011-give-the-state-a-typed-envelope.md)).
+- A grain is `partial`, and its state has a public `Apply` for each event, taking the event or its envelope. The
+  Cairn source generator writes the grain's `Apply` from them, and a missing or ambiguous one fails the build
+  (`CAIRN001` to `CAIRN006`). Don't override `Apply` to get around a diagnostic; fix the state.
+- A journal aggregate never calls Orleans' `RaiseEvent` family or `ConfirmEvents`: the analyzer fails the build
+  (`CAIRN007`). Raise with `Execute`.
+- The checks at startup (every event type registered, no event from outside its base type's assembly for a generated
+  `Apply`, a path from every older major to the current one, no `type` mapped to two CLR types, no aggregate type used
+  by two grains) stop the silo on failure. Don't turn one into a
   warning.
 - Then, for the grains under `CustomStorage` only, `JournalStartupValidator` checks the journal through the store's
   `IJournalValidator`, which only reads and only reports, and, for the grains that take snapshots, the snapshot store

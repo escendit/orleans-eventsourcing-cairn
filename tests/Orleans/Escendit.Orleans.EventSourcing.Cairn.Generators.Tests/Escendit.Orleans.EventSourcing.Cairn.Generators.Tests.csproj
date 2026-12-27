@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The unit tests of the Cairn source generator and analyzer, with no I/O: each test compiles a few grains in memory,
+    against the core package, and runs the generator or the analyzer on them.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators/Escendit.Orleans.EventSourcing.Cairn.Generators.csproj" />
+    <!-- The core package's assembly is a reference of the compilations the tests build. -->
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn/Escendit.Orleans.EventSourcing.Cairn.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+</Project>

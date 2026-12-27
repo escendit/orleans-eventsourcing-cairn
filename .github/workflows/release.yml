@@ -157,6 +157,14 @@ jobs:
           --results-directory "${{ runner.temp }}/test-results/unit"
           --report-xunit-trx
 
+      - name: Generator unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-generators"
+          --report-xunit-trx
+
       - name: Relay unit tests
         run: >-
           dotnet test

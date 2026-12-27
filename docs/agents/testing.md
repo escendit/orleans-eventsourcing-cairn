@@ -27,7 +27,8 @@ the PR.
   or `--coverage`: its licence isn't on the allow-list. Coverage is `coverlet.MTP`.
 - **Assertions:** xUnit's built-in `Assert`. No assertion library without an agreed issue first.
 - **Layout:** `tests/Orleans/<Project>.Tests` for unit tests and `tests/Orleans/<Project>.IntegrationTests` for
-  integration tests. One unit project covers the three journal packages (`Cairn.Tests`), and each relay package has
+  integration tests. One unit project covers the three journal packages (`Cairn.Tests`), one the source generator and
+  analyzer (`Cairn.Generators.Tests`, which compiles grains in memory and runs them), and each relay package has
   its own (`Cairn.Relay.Tests`, `Cairn.Relay.PostgreSQL.Tests`), which never references the core package. One
   integration project covers all five. Inside a project, folders mirror the source folders.
 - **Shared test code** that the test projects use (test grains, events, scenario drivers) goes in the library

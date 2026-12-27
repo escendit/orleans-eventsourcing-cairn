@@ -7,8 +7,8 @@ using Escendit.Orleans.EventSourcing.Cairn.Journal;
 using global::Orleans.Runtime;
 
 /// <summary>
-/// The <see cref="RequestContext"/> keys a journal aggregate reads when it raises events: the actor, the correlation
-/// and causation ids, and the trace context.
+/// The <see cref="RequestContext"/> keys a journal aggregate reads when it raises events: the actor, the source, the
+/// correlation and causation ids, and the trace context.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,6 +33,13 @@ public static class JournalRequestContext
     /// The key of the actor's id, stored as the CloudEvent <c>authid</c>: a string that isn't blank. Required.
     /// </summary>
     public const string AuthId = "cairn.authid";
+
+    /// <summary>
+    /// The key of the CloudEvent <c>source</c> of the call's events: a URI-reference with no white space, such as
+    /// <c>/sales/import</c>. Optional: without it, an event's source is the silo's
+    /// <see cref="EventJournalOptions.Source"/>. A value that isn't a string, or can't be stored, fails the command.
+    /// </summary>
+    public const string Source = "cairn.source";
 
     /// <summary>
     /// The key of the correlation id: a <see cref="Guid"/>, or a string that holds one. Optional.
@@ -78,5 +85,22 @@ public static class JournalRequestContext
 
         RequestContext.Set(AuthType, authType);
         RequestContext.Set(AuthId, authId);
+    }
+
+    /// <summary>
+    /// Sets the CloudEvent <c>source</c> of the events of the calls made from here on, in the current
+    /// <see cref="RequestContext"/>, in place of the silo's <see cref="EventJournalOptions.Source"/>.
+    /// </summary>
+    /// <param name="source">The source, such as <c>/sales/import</c>: a URI-reference with no white space.</param>
+    /// <exception cref="ArgumentException">The source is blank, or holds something the journal can't store.</exception>
+    public static void SetSource(string source)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        if (JournalEventGuard.FindSourceProblem(source) is { } problem)
+        {
+            throw new ArgumentException($"The source {problem}.", nameof(source));
+        }
+
+        RequestContext.Set(Source, source);
     }
 }
