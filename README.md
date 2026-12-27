@@ -329,9 +329,10 @@ it.
 ## Startup checks and health
 
 When the silo starts, before it becomes active, Cairn checks the registrations of every journal aggregate: every
-event type registered, a path from every older major to the current one, no `type` mapped to two CLR types, no
-aggregate type used by two grains, and, for a grain that takes snapshots, a `JsonTypeInfo` passed to `WithSnapshots`
-for the grain's own `TState`. A problem stops the silo.
+event type registered, no event from outside its base type's assembly for a grain with a generated `Apply`, a path
+from every older major to the current one, no `type` mapped to two CLR types, no aggregate type used by two grains,
+and, for a grain that takes snapshots, a `JsonTypeInfo` passed to `WithSnapshots` for the grain's own `TState`. A
+problem stops the silo.
 
 Then, for each grain under `CustomStorage`, it checks the journal through the store's `IJournalValidator`, such as the
 one `AddCairnPostgreSqlJournal()` registers. It only reads.
@@ -607,7 +608,9 @@ Declare the grain `partial`, and the Cairn source generator, which comes with th
 one of the state's methods runs for each event, the most specific: the one for the event's own type, else for its
 nearest base class, else for its most specific interface; for one type, the one that takes the envelope. The events
 are the concrete types that derive from the grain's event base type in that type's assembly, the ones the
-[startup checks](#startup-checks-and-health) require to be registered. So every problem shows in the build:
+[startup checks](#startup-checks-and-health) require to be registered. An event declared in another assembly gets no
+case, so the startup checks stop a silo that registers one for a grain with a generated `Apply`: declare it next to
+its base type, or write the grain's `Apply` yourself. Every other problem shows in the build:
 
 | Diagnostic | Severity | When |
 | --- | --- | --- |

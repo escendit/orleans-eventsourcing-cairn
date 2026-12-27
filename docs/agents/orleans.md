@@ -71,8 +71,9 @@ So:
   (`CAIRN001` to `CAIRN006`). Don't override `Apply` to get around a diagnostic; fix the state.
 - A journal aggregate never calls Orleans' `RaiseEvent` family or `ConfirmEvents`: the analyzer fails the build
   (`CAIRN007`). Raise with `Execute`.
-- The checks at startup (every event type registered, a path from every older major to the current one, no `type`
-  mapped to two CLR types, no aggregate type used by two grains) stop the silo on failure. Don't turn one into a
+- The checks at startup (every event type registered, no event from outside its base type's assembly for a generated
+  `Apply`, a path from every older major to the current one, no `type` mapped to two CLR types, no aggregate type used
+  by two grains) stop the silo on failure. Don't turn one into a
   warning.
 - Then, for the grains under `CustomStorage` only, `JournalStartupValidator` checks the journal through the store's
   `IJournalValidator`, which only reads and only reports, and, for the grains that take snapshots, the snapshot store

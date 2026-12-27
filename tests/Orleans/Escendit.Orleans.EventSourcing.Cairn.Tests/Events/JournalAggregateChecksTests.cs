@@ -226,6 +226,44 @@ public class JournalAggregateChecksTests
     }
 
     /// <summary>
+    /// A grain whose <c>Apply</c> the Cairn source generator wrote can't fold an event declared outside its event base
+    /// type's assembly: the generator never saw it, so the dispatch has no case for it.
+    /// </summary>
+    [Fact]
+    public void GivenAGeneratedApplyAndAnEventFromAnotherAssemblyWhenCheckingThenReportsIt()
+    {
+        var registration = SalesOrderRegistrations.Build<SalesOrderTwinGrain>(aggregate =>
+        {
+            SalesOrderRegistration.Configure(aggregate);
+            aggregate.WithEvent(ForeignJson.Default.ForeignOrderNoted, "com.example.sales.order.noted.v1", "https://example.com/schemas/sales/order/noted/v1.0.json");
+        });
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        AssertSingleProblem(
+            problems,
+            $"the event {typeof(ForeignOrderNoted)} isn't in the assembly of {typeof(SalesOrderEvent)}",
+            "override Apply");
+    }
+
+    /// <summary>
+    /// A grain that writes its own <c>Apply</c> may fold events from any assembly.
+    /// </summary>
+    [Fact]
+    public void GivenAHandWrittenApplyAndAnEventFromAnotherAssemblyWhenCheckingThenFindsNoProblem()
+    {
+        var registration = SalesOrderRegistrations.Build<HandWrittenSalesOrderGrain>(aggregate =>
+        {
+            SalesOrderRegistration.Configure(aggregate);
+            aggregate.WithEvent(ForeignJson.Default.ForeignOrderNoted, "com.example.sales.order.noted.v1", "https://example.com/schemas/sales/order/noted/v1.0.json");
+        });
+
+        var problems = JournalAggregateChecks.Check([registration]);
+
+        Assert.Empty(problems);
+    }
+
+    /// <summary>
     /// A current v2 without an upcaster has no path from v1.
     /// </summary>
     [Fact]

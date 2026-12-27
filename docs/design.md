@@ -315,8 +315,9 @@ so a state that used them would fold differently on the two paths. The envelope 
 hand, nothing checks that it covers every event; built with reflection at startup, it would find a missing one only
 when the silo starts, and need trimming annotations. The generator, which ships inside the core package, writes the
 dispatch as a `switch` when the grain compiles, from the concrete events in the event base type's assembly, the ones
-the startup checks require to be registered. A missing or ambiguous `Apply` fails the build. A grain may still write
-its own.
+the startup checks require to be registered. A missing or ambiguous `Apply` fails the build. A registered event from
+another assembly would reach no case, so the startup checks reject it for a grain with a generated `Apply`. A grain
+may still write its own.
 
 The registrations are checked when the silo starts: every event type the grain raises is registered, every older
 major has a path to the current one, no `type` maps to two CLR types, and no aggregate type is used by two grains.

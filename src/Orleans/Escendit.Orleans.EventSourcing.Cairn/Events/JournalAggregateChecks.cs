@@ -3,6 +3,7 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Events;
 
+using System.CodeDom.Compiler;
 using System.Reflection;
 using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 
@@ -16,7 +17,8 @@ using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 /// whose <c>TEvent</c> is an event base type of its own, not <see cref="IJournalEvent"/> itself. Its snapshots, if it
 /// takes them, are of its <c>TState</c>.</item>
 /// <item>Every concrete <c>TEvent</c> in <c>TEvent</c>'s assembly is registered, every registered event is a
-/// <c>TEvent</c>, and no upcaster's source is one.</item>
+/// <c>TEvent</c>, and no upcaster's source is one. A grain whose <c>Apply</c> the Cairn source generator wrote
+/// registers only events of <c>TEvent</c>'s assembly, the ones its dispatch has cases for.</item>
 /// <item>Every older major of every event has a path of upcasters to its current shape.</item>
 /// <item>No <c>type</c> is mapped to two CLR types, in any aggregate of the silo.</item>
 /// <item>No aggregate type is used by two grains, and no grain is registered twice.</item>
@@ -25,6 +27,10 @@ using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 internal static class JournalAggregateChecks
 {
     private const string Silo = "Journal aggregates";
+
+    // The tool of the GeneratedCode attribute on the Apply the Cairn source generator writes: ApplyGenerator.Tool. The
+    // checks tests of a grain with a generated Apply fail if the two differ.
+    private const string GeneratorTool = "Escendit.Orleans.EventSourcing.Cairn.Generators";
 
     /// <summary>
     /// Checks every registration of a silo.
@@ -143,8 +149,7 @@ internal static class JournalAggregateChecks
     {
         for (var type = grainType; type is not null; type = type.BaseType)
         {
-            if (type.IsGenericType
-                && type.GetGenericTypeDefinition() == typeof(JournaledAggregate<,>))
+            if (IsJournaledAggregate(type))
             {
                 return type.GetGenericArguments();
             }
@@ -178,6 +183,20 @@ internal static class JournalAggregateChecks
         foreach (var clrType in foreign.OrderBy(Name, StringComparer.Ordinal))
         {
             yield return $"the event {clrType} isn't a {eventBase}";
+        }
+
+        // The generator wrote the dispatch from the events of the event base type's assembly, so an event from
+        // another assembly would reach none of its cases, and its Apply would throw.
+        if (HasGeneratedApply(registration.GrainType, eventBase))
+        {
+            var elsewhere = registered.Where(clrType =>
+                eventBase.IsAssignableFrom(clrType) && clrType.Assembly != eventBase.Assembly);
+            foreach (var clrType in elsewhere.OrderBy(Name, StringComparer.Ordinal))
+            {
+                yield return $"the event {clrType} isn't in the assembly of {eventBase}, "
+                    + $"{eventBase.Assembly.GetName().Name}, so the Apply the Cairn source generator wrote has no case for "
+                    + "it: declare it in that assembly, or override Apply";
+            }
         }
 
         var sources = registration.Upcasters.Select(upcaster => upcaster.From).ToHashSet();
@@ -285,6 +304,33 @@ internal static class JournalAggregateChecks
                 + string.Join(", ", aggregate.Select(grain => Name(grain.GrainType)).Order(StringComparer.Ordinal));
         }
     }
+
+    // Whether the Apply a grain runs, its own or the nearest base class's, is the one the Cairn source generator wrote.
+    private static bool HasGeneratedApply(Type grainType, Type eventBase)
+    {
+        if (FindStateType(grainType) is not { } stateType)
+        {
+            return false;
+        }
+
+        Type[] parameters = [stateType, typeof(IJournalEnvelope<>).MakeGenericType(eventBase)];
+        for (var type = grainType; type is not null && !IsJournaledAggregate(type); type = type.BaseType)
+        {
+            var apply = type.GetMethod(
+                "Apply",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+                parameters);
+            if (apply is not null)
+            {
+                return apply.GetCustomAttribute<GeneratedCodeAttribute>()?.Tool == GeneratorTool;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsJournaledAggregate(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(JournaledAggregate<,>);
 
     // The concrete types of an event base type in its own assembly, in name order.
     private static IEnumerable<Type> ConcreteTypes(Type eventBase) =>
