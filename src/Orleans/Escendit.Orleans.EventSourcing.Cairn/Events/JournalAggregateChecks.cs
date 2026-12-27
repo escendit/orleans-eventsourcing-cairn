@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Events;
 
 using System.CodeDom.Compiler;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Escendit.Orleans.EventSourcing.Cairn.Upcasting;
 
@@ -306,6 +307,10 @@ internal static class JournalAggregateChecks
     }
 
     // Whether the Apply a grain runs, its own or the nearest base class's, is the one the Cairn source generator wrote.
+    [SuppressMessage(
+        "Major Code Smell",
+        "S3011:Reflection should not be used to increase accessibility of classes, methods, or fields",
+        Justification = "False positive: the generated Apply is protected, so finding it needs NonPublic; only its GeneratedCode attribute is read, and the method is never invoked.")]
     private static bool HasGeneratedApply(Type grainType, Type eventBase)
     {
         if (FindStateType(grainType) is not { } stateType)
