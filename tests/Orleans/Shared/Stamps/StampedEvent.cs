@@ -6,7 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Stamps;
 using global::Orleans;
 
 /// <summary>
-/// The event base type of <c>sales.stamped-order</c>: an order whose state records the metadata of its events, over a
+/// The event base type of <c>sales.stamped_order</c>: an order whose state records the metadata of its events, over a
 /// hierarchy of three levels.
 /// </summary>
 [GenerateSerializer]

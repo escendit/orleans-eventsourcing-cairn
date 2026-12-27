@@ -6,7 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Testing.Stamps;
 using System.Text.Json.Serialization;
 
 /// <summary>
-/// The source-generated JSON of the <c>sales.stamped-order</c> events and state.
+/// The source-generated JSON of the <c>sales.stamped_order</c> events and state.
 /// </summary>
 [JsonSourceGenerationOptions(
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
