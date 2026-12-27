@@ -207,13 +207,13 @@ internal static class GrainModelBuilder
             }
         }
 
-        foreach (var unused in candidates.Where(candidate => !used.Contains(candidate.Method)))
+        foreach (var unused in candidates.Select(candidate => candidate.Method).Where(method => !used.Contains(method)))
         {
             diagnostics.Add(DiagnosticModel.Of(
                 CairnDiagnostics.UnusedApply,
-                unused.Method,
+                unused,
                 Name(state),
-                Describe(unused.Method),
+                Describe(unused),
                 Name(context.Grain)));
         }
 
@@ -450,7 +450,7 @@ internal static class GrainModelBuilder
             : string.Join(".", NamespacesOf(grain).Select(ns => Identifier(ns.Name)));
 
     // The grain's namespace and the ones around it, outermost first.
-    private static IEnumerable<INamespaceSymbol> NamespacesOf(INamedTypeSymbol grain)
+    private static Stack<INamespaceSymbol> NamespacesOf(INamedTypeSymbol grain)
     {
         var namespaces = new Stack<INamespaceSymbol>();
         for (var ns = grain.ContainingNamespace; ns is { IsGlobalNamespace: false }; ns = ns.ContainingNamespace)
