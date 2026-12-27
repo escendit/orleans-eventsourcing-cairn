@@ -21,6 +21,9 @@ journal table's columns and rights. They report a missing table, row, column, or
 need: `UPDATE`, `DELETE`, `TRUNCATE`, owning a table, or being a superuser. Run the silo as a role of its own, not as
 the role that runs the migrations.
 
+A store comes with its validators, so `AddCairnPostgreSqlJournal()` throws if another journal store or validator is
+already registered: the PostgreSQL checks never stand in for another store's.
+
 To erase an organization's events from every journal table, register the eraser with a data source of its own, for a
 role that may `DELETE`, and call `IJournalEraser.EraseOrganizationAsync("org-01", cancellationToken)` when the
 application decides to. To erase it from some aggregate types only, as whole streams, list them:

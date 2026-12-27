@@ -358,6 +358,10 @@ comes with its validators: one with nothing to check registers a validator that 
 takes snapshots needs an `IJournalSnapshotStore` and an `IJournalSnapshotValidator` too, such as the ones
 `AddCairnPostgreSqlJournal()` registers, or the silo stops: it never runs without its snapshots.
 
+So a silo never mixes stores, `AddCairnPostgreSqlJournal()` throws if another `IJournalStore`,
+`IJournalSnapshotStore`, `IJournalValidator`, or `IJournalSnapshotValidator` is already registered. Register your own
+store and its validators without it.
+
 The outcome is the health check `cairn-journal`, tagged `startup` and `ready`: unhealthy until the checks have
 passed, degraded when they passed with warnings, and healthy otherwise. It reports what the silo found when it
 started, and doesn't query the journal on each probe. Map it to your probes as your host does, such as:

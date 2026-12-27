@@ -15,6 +15,22 @@ using Npgsql;
 /// </summary>
 public static class PostgreSqlJournalServiceCollectionExtensions
 {
+    // The factories are fields, so each registration carries the same delegate every time: that's how a later call
+    // tells its own registrations from another store's or validator, which it must never be mixed with.
+    private static readonly Func<IServiceProvider, object> Store =
+        provider => provider.GetRequiredService<PostgreSqlJournalStore>();
+
+    private static readonly Func<IServiceProvider, object> Validator =
+        provider => provider.GetRequiredService<PostgreSqlJournalValidator>();
+
+    private static readonly (Type ServiceType, Func<IServiceProvider, object> Factory)[] JournalServices =
+    [
+        (typeof(IJournalStore), Store),
+        (typeof(IJournalSnapshotStore), Store),
+        (typeof(IJournalValidator), Validator),
+        (typeof(IJournalSnapshotValidator), Validator),
+    ];
+
     /// <summary>
     /// Registers the PostgreSQL journal store as the <see cref="IJournalStore"/> and the
     /// <see cref="IJournalSnapshotStore"/>, one singleton for both, and its checks as the
@@ -33,17 +49,26 @@ public static class PostgreSqlJournalServiceCollectionExtensions
     /// the schema version, the catalog, and each journal table's and snapshot table's rights and columns.
     /// </para>
     /// <para>
+    /// A store comes with its validators, so the silo never checks one store with another's validator. Registering
+    /// another <see cref="IJournalStore"/>, <see cref="IJournalSnapshotStore"/>, <see cref="IJournalValidator"/>, or
+    /// <see cref="IJournalSnapshotValidator"/> first is an error. Calling this method again is harmless.
+    /// </para>
+    /// <para>
     /// The options are validated when the host starts.
     /// </para>
     /// </remarks>
     /// <param name="services">The services.</param>
     /// <param name="configure">Configures the options, or <see langword="null"/> for the defaults.</param>
     /// <returns>The same services, for chaining.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Another journal store or validator is already registered, unkeyed, for one of those services.
+    /// </exception>
     public static IServiceCollection AddCairnPostgreSqlJournal(
         this IServiceCollection services,
         Action<PostgreSqlJournalOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ThrowIfAnotherJournalIsRegistered(services);
 
         var options = services.AddOptions<PostgreSqlJournalOptions>();
         if (configure is not null)
@@ -60,16 +85,13 @@ public static class PostgreSqlJournalServiceCollectionExtensions
         services.TryAddSingleton(provider => new PostgreSqlJournalStore(GetDataSource(
             provider,
             provider.GetRequiredService<IOptions<PostgreSqlJournalOptions>>().Value.DataSourceKey)));
-        services.TryAddSingleton<IJournalStore>(provider => provider.GetRequiredService<PostgreSqlJournalStore>());
-        services.TryAddSingleton<IJournalSnapshotStore>(
-            provider => provider.GetRequiredService<PostgreSqlJournalStore>());
         services.TryAddSingleton(provider => new PostgreSqlJournalValidator(GetDataSource(
             provider,
             provider.GetRequiredService<IOptions<PostgreSqlJournalOptions>>().Value.DataSourceKey)));
-        services.TryAddSingleton<IJournalValidator>(
-            provider => provider.GetRequiredService<PostgreSqlJournalValidator>());
-        services.TryAddSingleton<IJournalSnapshotValidator>(
-            provider => provider.GetRequiredService<PostgreSqlJournalValidator>());
+        foreach (var (serviceType, factory) in JournalServices)
+        {
+            services.TryAdd(ServiceDescriptor.Singleton(serviceType, factory));
+        }
 
         return services;
     }
@@ -112,6 +134,28 @@ public static class PostgreSqlJournalServiceCollectionExtensions
             provider.GetRequiredService<IOptions<PostgreSqlJournalEraserOptions>>().Value.DataSourceKey)));
 
         return services;
+    }
+
+    // A keyed registration is never resolved as the journal's, so only the unkeyed ones count.
+    private static void ThrowIfAnotherJournalIsRegistered(IServiceCollection services)
+    {
+        List<string> others =
+        [
+            .. JournalServices
+                .Where(journalService => services.Any(descriptor =>
+                    !descriptor.IsKeyedService
+                    && descriptor.ServiceType == journalService.ServiceType
+                    && !ReferenceEquals(descriptor.ImplementationFactory, journalService.Factory)))
+                .Select(journalService => journalService.ServiceType.Name),
+        ];
+        if (others.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"AddCairnPostgreSqlJournal() can't register the PostgreSQL journal: {string.Join(", ", others)} "
+                + (others.Count == 1 ? "is" : "are") + " already registered by something else. A store comes with its own validators, so a silo never "
+                + "checks one store with another's validator. Remove the other registration, or register your own "
+                + "store and its validators without AddCairnPostgreSqlJournal().");
+        }
     }
 
     private static NpgsqlDataSource GetDataSource(IServiceProvider provider, string? key) =>
