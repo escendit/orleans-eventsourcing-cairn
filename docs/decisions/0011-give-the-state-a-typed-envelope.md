@@ -40,8 +40,9 @@ time**.
   `switch` from the most specific event type to the least. A missing, ambiguous, or malformed `Apply` fails the build.
   A grain may write the override itself instead.
 - **`Execute` is the only way to raise.** A public envelope could be raised through Orleans' `RaiseEvent` family,
-  past `Execute`'s metadata rules, so `JournaledAggregate` hides those four methods behind members that are obsolete as
-  errors.
+  past `Execute`'s metadata rules. So an analyzer, shipped with the generator, fails the build (`CAIRN007`) when a
+  grain derived from `JournaledAggregate` calls `RaiseEvent`, `RaiseEvents`, `RaiseConditionalEvent`,
+  `RaiseConditionalEvents`, or `ConfirmEvents`.
 
 ## Alternatives
 
@@ -56,6 +57,9 @@ time**.
 - **A dispatcher built with reflection at startup**, which stops the silo on a missing `Apply`. Rejected for the
   generator: the generator finds the same problems earlier, at build time and in the IDE, and needs no reflection or
   trimming annotations.
+- **Hide the `RaiseEvent` family** behind `JournaledAggregate` members that are obsolete as errors. Rejected: CA1030
+  reports every protected method named `Raise…`, and the rules allow no suppression. The analyzer needs neither, and
+  covers `ConfirmEvents` as well.
 - **A hand-written `switch` in every grain only.** Kept as the override, but not as the default: nothing checks that it
   covers every event.
 
