@@ -9,7 +9,7 @@ holds the rules for every change. The guides in [`docs/agents/`](docs/agents/) h
 ## Project
 
 Cairn is an event journal for Orleans `JournaledGrain`s, used through the `CustomStorage` log-consistency provider, on
-PostgreSQL. Five NuGet packages share one version, the Orleans version they're built against. Apache 2.0 (see
+PostgreSQL. Six NuGet packages share one version, the Orleans version they're built against. Apache 2.0 (see
 `LICENSE`); new files and dependencies must be compatible with it.
 
 | Path | Purpose |
@@ -19,6 +19,7 @@ PostgreSQL. Five NuGet packages share one version, the Orleans version they're b
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | The migrations and `Create.JournalTable`. |
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which knows no database. In development for v2. |
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL strategy. In development for v2. |
+| `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher. In development for v2. |
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators` | The source generator that writes a grain's `Apply`, and the `Execute` analyzer. Packed into the core package, not a package of its own. |
 | `tests/Orleans/` | Unit tests (`*.Tests`) and integration tests (`*.IntegrationTests`). See [`tests/AGENTS.md`](tests/AGENTS.md). |
 | `benchmarks/Orleans/` | BenchmarkDotNet benchmarks. Built in CI, never run there. |

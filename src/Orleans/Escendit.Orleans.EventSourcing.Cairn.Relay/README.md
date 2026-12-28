@@ -23,6 +23,8 @@ services.Configure<OrleansStreamPublisherOptions>(options => options.StreamProvi
   `StreamId.Create(aggregateType, "<organization>/<aggregate id>")`. `OrleansStreamPublisherOptions.StreamIdMapper` and
   `ItemMapper` change the stream and the item for a stream provider with its own conventions. Its delivery is the stream
   provider's: memory streams lose what's in flight when a silo stops.
+- `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` publishes to NATS JetStream, through the
+  `Escendit.Orleans.Streaming.Nats` stream provider: `relay.WithNatsStreamsPublisher("nats")`.
 - Another broker is an `IJournalEventPublisher` of your own.
 - The relay publishes nothing while its strategy's startup checks find an error. Each relay has a health check,
   `cairn-relay:<relay name>`, tagged `startup` and `ready`: unhealthy until the checks pass and once the relay has

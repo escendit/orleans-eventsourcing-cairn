@@ -29,8 +29,8 @@ the PR.
 - **Layout:** `tests/Orleans/<Project>.Tests` for unit tests and `tests/Orleans/<Project>.IntegrationTests` for
   integration tests. One unit project covers the three journal packages (`Cairn.Tests`), one the source generator and
   analyzer (`Cairn.Generators.Tests`, which compiles grains in memory and runs them), and each relay package has
-  its own (`Cairn.Relay.Tests`, `Cairn.Relay.PostgreSQL.Tests`), which never references the core package. One
-  integration project covers all five. Inside a project, folders mirror the source folders.
+  its own (`Cairn.Relay.Tests`, `Cairn.Relay.PostgreSQL.Tests`, `Cairn.Relay.Nats.Tests`), which never references the
+  core package. One integration project covers all six. Inside a project, folders mirror the source folders.
 - **Shared test code** that the test projects use (test grains, events, scenario drivers) goes in the library
   `tests/Orleans/Shared` (`Escendit.Orleans.EventSourcing.Cairn.Testing`). It isn't a test project and has no xUnit:
   the facts and assertions stay in the test projects that reference it. The library references the core package, so
@@ -62,7 +62,8 @@ the PR.
 - **Integration tests** cover behaviour across the PostgreSQL and Orleans boundaries: the journal store, the
   migrations, the startup validation, and grains on `Microsoft.Orleans.TestingHost`. They go in
   `Escendit.Orleans.EventSourcing.Cairn.IntegrationTests`, and use the PostgreSQL server from the assembly fixture
-  (`PostgreSqlContainerFixture`), with an image pinned by digest.
+  (`PostgreSqlContainerFixture`), with an image pinned by digest. The tests that relay to NATS also use a NATS server
+  with JetStream, a class fixture (`NatsContainerFixture`), with JetStream streams of each test's own.
   - Each test uses its own database, schema, organization, or aggregate id, so tests run in parallel.
   - Grain tests cover activation, deactivation, replay, and a lost conflict (see
     [Orleans → Testing with TestingHost](orleans.md#testing-with-testinghost)), under both `CustomStorage` and

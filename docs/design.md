@@ -32,7 +32,10 @@ Version 2 adds:
   migrations change no journal table, so an aggregate type that isn't relayed appends as in version 1
   ([ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md)). A relay reads every catalogued
   aggregate type opted in, or only those listed in `TransactionHorizonOptions.AggregateTypes`, for a role granted only
-  some of them with `Create.RelayAccess(role, aggregateTypes)`.
+  some of them with `Create.RelayAccess(role, aggregateTypes)`. A third relay package,
+  `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats`, publishes to NATS JetStream through the
+  `Escendit.Orleans.Streaming.Nats` stream provider, as stored, and checks each batch against the provider's rules
+  first, as [ADR 0012](decisions/0012-relay-the-journal-to-nats-jetstream.md) decides.
 
 Not in version 1:
 
@@ -80,9 +83,10 @@ flowchart LR
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal and snapshot store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, with a version table of their own, and the `Create.JournalTable` and `Delete.JournalTable` helpers. | Wherever the application runs its migrations. |
 | `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, in development for version 2: the relay loop, the publisher interface and the Orleans Streams publisher, and the strategy abstraction. It knows no database, and doesn't depend on the core package. | Any generic host: a process of its own, or beside a silo. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher, in development for version 2: the mapping of a relayed event to the `Escendit.Orleans.Streaming.Nats` provider's CloudEvent and stream, and the check of each batch against the provider's rules. It doesn't depend on the core package. | With the relay, to relay to NATS. |
 | `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider, in development for version 2: the transaction horizon strategy, its checkpoints and leases, and its startup checks, on Npgsql. | With the relay. |
 
-**Why five packages.** The migrations run with the rights to create tables, usually in a deployment step. The silo
+**Why six packages.** The migrations run with the rights to create tables, usually in a deployment step. The silo
 runs as a role that may only read and insert, and needs neither FluentMigrator nor DDL. Keeping the migrations in a
 package of their own keeps FluentMigrator out of the silo, and keeps the core package free of any database, so a
 grain can be tested without one.
@@ -90,11 +94,13 @@ grain can be tested without one.
 The relay is split the way the journal is: one package that knows no database, and one per database. It publishes
 events as stored and never upcasts, so it doesn't depend on the core package. A relay never pulls in the silo's
 store, and the silo's store never carries relay code
-([ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md#packages)).
+([ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md#packages)). The NATS publisher is a package of its
+own, so that only an application that relays to NATS gets the NATS client and the CloudEvents SDK
+([ADR 0012](decisions/0012-relay-the-journal-to-nats-jetstream.md)).
 
 ## Versioning
 
-The five packages share one version: the Orleans version they're built against, such as `10.4.2`. A re-release with
+The six packages share one version: the Orleans version they're built against, such as `10.4.2`. A re-release with
 our own fixes against the same Orleans version adds a fourth segment (`10.4.2.1`), and a prerelease adds `-rc.N`.
 The details are in [Build → Versioning](agents/build.md#versioning).
 
