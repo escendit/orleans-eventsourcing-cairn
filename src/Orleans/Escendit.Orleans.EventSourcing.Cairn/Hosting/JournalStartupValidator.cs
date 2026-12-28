@@ -25,7 +25,8 @@ using CustomStorageProvider = global::Orleans.EventSourcing.CustomStorage.LogCon
 /// First it runs the checks on the registrations, which stop the silo on any problem. Then, for the aggregates whose
 /// log-consistency provider is <c>CustomStorage</c>, it checks the journal with the store's
 /// <see cref="IJournalValidator"/>, trying again while the journal is unavailable, for up to
-/// <see cref="EventJournalOptions.StartupRetryTimeout"/>. Something missing stops the silo; excess rights follow
+/// <see cref="EventJournalOptions.StartupRetryTimeout"/>. Such an aggregate needs both an <see cref="IJournalStore"/>
+/// and its validator: without either, the silo doesn't start. Something missing stops the silo; excess rights follow
 /// <see cref="EventJournalOptions.PrivilegeCheck"/>; an aggregate type the build doesn't register is a warning. The
 /// outcome is recorded in <see cref="JournalValidationState"/>, for the health check.
 /// </para>
@@ -35,8 +36,7 @@ using CustomStorageProvider = global::Orleans.EventSourcing.CustomStorage.LogCon
 /// <see cref="IJournalSnapshotStore"/> and its validator: without either, the silo doesn't start.
 /// </para>
 /// <para>
-/// Under <c>LogStorage</c>, or another provider, the journal isn't used, so it isn't checked. A journal store without
-/// a validator is used unchecked, with a warning.
+/// Under <c>LogStorage</c>, or another provider, the journal isn't used, so it isn't checked.
 /// </para>
 /// </remarks>
 /// <param name="services">The silo's services, resolved when the silo starts.</param>
@@ -154,13 +154,8 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
         Message = "No journal aggregate uses the CustomStorage log-consistency provider, so the journal isn't checked.")]
     private static partial void LogNoJournalAggregates(ILogger logger);
 
-    [LoggerMessage(
-        EventId = 2,
-        Level = LogLevel.Warning,
-        Message = "The journal store has no validator, so the journal of the aggregate type(s) {AggregateTypes} isn't "
-            + "checked at startup.")]
-    private static partial void LogNoValidator(ILogger logger, string aggregateTypes);
-
+    // EventId 2 was the warning for a store without a validator, which now stops the silo. It's retired: never reuse
+    // it, so a log query for it never matches something else.
     [LoggerMessage(
         EventId = 3,
         Level = LogLevel.Warning,
@@ -231,35 +226,30 @@ internal sealed partial class JournalStartupValidator(IServiceProvider services)
                 + "AddCairnPostgreSqlJournal().");
         }
 
+        // A store comes with its checks: one that has nothing to check registers a validator that returns no
+        // findings. A store without them would take traffic unchecked.
+        var validator = services.GetService<IJournalValidator>()
+            ?? throw new InvalidOperationException(
+                $"The aggregate type(s) {Quote(aggregateTypes)} use the CustomStorage log-consistency provider, but "
+                + $"no journal validator ({nameof(IJournalValidator)}) is registered to check the journal store. "
+                + "Register the store's validator with it, such as with AddCairnPostgreSqlJournal(). A store with "
+                + "nothing to check registers a validator that returns no findings.");
+
         List<string> snapshotTypes =
             [.. customStorage.Where(registration => registration.Snapshots is not null).Select(AggregateType)];
         var snapshotValidator = GetSnapshotValidator(snapshotTypes);
-        var validator = services.GetService<IJournalValidator>();
-        if (validator is null)
-        {
-            if (logger.IsEnabled(LogLevel.Warning))
-            {
-                LogNoValidator(logger, Quote(aggregateTypes));
-            }
-
-            if (snapshotValidator is null)
-            {
-                return ([], []);
-            }
-        }
 
         var options = services.GetService<IOptions<EventJournalOptions>>()?.Value ?? new EventJournalOptions();
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        List<JournalValidationFinding> findings = [];
-        if (validator is not null)
-        {
-            findings.AddRange(await ValidateWithRetriesAsync(
+        List<JournalValidationFinding> findings =
+        [
+            .. await ValidateWithRetriesAsync(
                 token => validator.ValidateAsync(aggregateTypes, token),
                 options.StartupRetryTimeout,
                 time,
                 logger,
-                cancellationToken));
-        }
+                cancellationToken),
+        ];
 
         if (snapshotValidator is not null)
         {

@@ -78,9 +78,9 @@ So:
 - Then, for the grains under `CustomStorage` only, `JournalStartupValidator` checks the journal through the store's
   `IJournalValidator`, which only reads and only reports, and, for the grains that take snapshots, the snapshot store
   through its `IJournalSnapshotValidator`. Something missing (a table, catalog row, column, right, a schema too old,
-  or a snapshot store or its validator) stops the silo, and never becomes a warning. Excess rights follow
-  `EventJournalOptions.PrivilegeCheck`; an aggregate type in the journal that the build doesn't register is a
-  warning. An unavailable journal is retried on the injected `TimeProvider`, within `StartupRetryTimeout`. The
+  the journal validator, or a snapshot store or its validator) stops the silo, and never becomes a warning. Excess
+  rights follow `EventJournalOptions.PrivilegeCheck`; an aggregate type in the journal that the build doesn't register
+  is a warning. An unavailable journal is retried on the injected `TimeProvider`, within `StartupRetryTimeout`. The
   outcome is the health check `cairn-journal` (see
   [ADR 0002](../decisions/0002-ship-a-journal-health-check.md)).
 

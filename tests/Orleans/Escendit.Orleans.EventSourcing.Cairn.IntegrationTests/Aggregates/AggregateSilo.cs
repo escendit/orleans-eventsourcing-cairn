@@ -12,6 +12,7 @@ using Escendit.Orleans.EventSourcing.Cairn.Testing.Sales;
 using global::Orleans.Hosting;
 using global::Orleans.TestingHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 /// <summary>
@@ -202,14 +203,14 @@ public sealed class AggregateSilo : IAsyncDisposable
         else
         {
             silo.AddCustomStorageBasedLogConsistencyProvider(SalesOrderGrain.ProviderName);
+            silo.Services.AddSingleton(siloDataSource).AddCairnPostgreSqlJournal();
             if (snapshots)
             {
-                // Registered first, so AddCairnPostgreSqlJournal keeps it: the PostgreSQL store, signalling.
-                silo.Services.AddSingleton<IJournalSnapshotStore>(provider => new SignallingSnapshotStore(
-                    (IJournalSnapshotStore)provider.GetRequiredService<IJournalStore>()));
+                // Replaced after AddCairnPostgreSqlJournal, which refuses another store registered first: the
+                // PostgreSQL store, signalling, still checked by the PostgreSQL validator.
+                silo.Services.Replace(ServiceDescriptor.Singleton<IJournalSnapshotStore>(provider =>
+                    new SignallingSnapshotStore((IJournalSnapshotStore)provider.GetRequiredService<IJournalStore>())));
             }
-
-            silo.Services.AddSingleton(siloDataSource).AddCairnPostgreSqlJournal();
         }
 
         silo.Services

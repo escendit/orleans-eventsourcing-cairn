@@ -6,6 +6,7 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Tests.PostgreSQL;
 extern alias store;
 
 using Escendit.Orleans.EventSourcing.Cairn.Journal;
+using Escendit.Orleans.EventSourcing.Cairn.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -20,6 +21,26 @@ using Xunit;
 public class PostgreSqlJournalServiceCollectionExtensionsTests
 {
     private const string ConnectionString = "Host=localhost;Database=journal";
+
+    private static readonly Dictionary<string, (Type ServiceType, object Instance)> Others = new()
+    {
+        [nameof(IJournalStore)] = (typeof(IJournalStore), new InMemoryJournalStore()),
+        [nameof(IJournalSnapshotStore)] = (typeof(IJournalSnapshotStore), new InMemoryJournalStore()),
+        [nameof(IJournalValidator)] = (typeof(IJournalValidator), new FakeJournalValidator()),
+        [nameof(IJournalSnapshotValidator)] = (typeof(IJournalSnapshotValidator), new FakeJournalSnapshotValidator()),
+    };
+
+    /// <summary>
+    /// Gets the services a store comes with. Another one registered first would be mixed with the PostgreSQL ones.
+    /// </summary>
+    /// <value>The services' names.</value>
+    public static TheoryData<string> JournalServices { get; } =
+    [
+        nameof(IJournalStore),
+        nameof(IJournalSnapshotStore),
+        nameof(IJournalValidator),
+        nameof(IJournalSnapshotValidator),
+    ];
 
     /// <summary>
     /// Without a key, the store takes the unkeyed data source.
@@ -116,6 +137,55 @@ public class PostgreSqlJournalServiceCollectionExtensionsTests
         var store = Assert.IsType<PostgreSqlJournalStore>(provider.GetRequiredService<IJournalStore>());
 
         Assert.Same(store, provider.GetRequiredService<IJournalSnapshotStore>());
+    }
+
+    /// <summary>
+    /// Another store or validator registered first makes the registration throw, naming it: a silo never checks one
+    /// store with another's validator, or writes to one store while the PostgreSQL validator checks another.
+    /// </summary>
+    /// <param name="service">The name of the service registered first.</param>
+    [Theory]
+    [MemberData(nameof(JournalServices))]
+    public void GivenAnotherJournalServiceWhenRegisteringThenThrowsNamingIt(string service)
+    {
+        var (serviceType, instance) = Others[service];
+        var services = new ServiceCollection().AddSingleton(serviceType, instance);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => services.AddCairnPostgreSqlJournal());
+
+        Assert.Contains(service, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Registering twice is harmless: the second call finds only its own registrations, and adds none.
+    /// </summary>
+    [Fact]
+    public void GivenRegisteredStoreWhenRegisteringAgainThenKeepsOneOfEach()
+    {
+        var services = new ServiceCollection().AddCairnPostgreSqlJournal();
+
+        services.AddCairnPostgreSqlJournal();
+
+        Assert.All(
+            Others,
+            others => Assert.Single(services, descriptor => descriptor.ServiceType == others.Value.ServiceType));
+    }
+
+    /// <summary>
+    /// A keyed store is never resolved as the journal store, so it doesn't stop the registration.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenKeyedStoreWhenRegisteringThenRegistersThePostgreSqlStore()
+    {
+        await using var dataSource = NpgsqlDataSource.Create(ConnectionString);
+        await using var provider = new ServiceCollection()
+            .AddSingleton(dataSource)
+            .AddKeyedSingleton<IJournalStore>("other", new InMemoryJournalStore())
+            .AddCairnPostgreSqlJournal()
+            .BuildServiceProvider();
+
+        Assert.IsType<PostgreSqlJournalStore>(provider.GetRequiredService<IJournalStore>());
     }
 
     /// <summary>
