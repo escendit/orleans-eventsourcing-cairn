@@ -1,6 +1,7 @@
 # 0007. Relay the journal through a strategy, starting with the transaction horizon
 
-- Status: Accepted, partly superseded by [0009](0009-make-the-relays-schema-opt-in-per-aggregate-type.md)
+- Status: Accepted, partly superseded by [0009](0009-make-the-relays-schema-opt-in-per-aggregate-type.md), amended by
+  [0012](0012-relay-the-journal-to-nats-jetstream.md)
 - Date: 2026-12-23
 - Issue: #50
 
