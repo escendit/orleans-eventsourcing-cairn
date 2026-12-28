@@ -3,7 +3,9 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Nats;
 
+using System.Diagnostics;
 using System.Globalization;
+using CloudNative.CloudEvents;
 
 /// <summary>
 /// Checks a relayed event against the documented rules of the NATS stream provider, so that an event the provider can
@@ -20,10 +22,12 @@ using System.Globalization;
 /// with a <c>/</c>, and a major that's an ASCII number without leading zeros.</item>
 /// <item>The organization is one subject token without a <c>/</c>; the aggregate id, the <c>subject</c>, is one
 /// subject token, which may hold a <c>/</c>.</item>
-/// <item><c>source</c>, and a <c>dataref</c> that's set, are URI references; <c>datacontenttype</c> isn't blank; and
-/// <c>dataschema</c> is an absolute URI: the provider requires it, where Cairn doesn't.</item>
-/// <item>An optional attribute that's set isn't blank, and a <c>traceparent</c> is
-/// <c>{version}-{trace-id}-{parent-id}-{flags}</c>.</item>
+/// <item><c>source</c>, and a <c>dataref</c> that's set, are URI references; <c>datacontenttype</c> is an RFC 2046
+/// media type, as the CloudEvents SDK requires; and <c>dataschema</c> is an absolute URI: the provider requires it,
+/// where Cairn doesn't.</item>
+/// <item>An optional attribute that's set isn't blank, and a <c>traceparent</c> is a W3C <c>traceparent</c> as the
+/// provider reads it: exactly <c>00-{trace-id}-{parent-id}-{flags}</c>, in lower-case hex, with ids that aren't all
+/// zeros.</item>
 /// <item>No string attribute holds a control character (U+0000 to U+001F, U+007F to U+009F): the CloudEvents SDK
 /// can't hold one.</item>
 /// </list>
@@ -42,6 +46,11 @@ internal static class RelayedEventNatsCheck
     /// The length of a W3C <c>traceparent</c> of version <c>00</c>, with its 2-digit flags.
     /// </summary>
     private const int TraceParentLength = 55;
+
+    /// <summary>
+    /// The only <c>traceparent</c> version the provider accepts, with its delimiter.
+    /// </summary>
+    private const string TraceParentVersion = "00-";
 
     /// <summary>
     /// The positions of the delimiters of a W3C <c>traceparent</c>: after the 2-digit version, the 32-digit trace id,
@@ -64,7 +73,7 @@ internal static class RelayedEventNatsCheck
             ?? FindToken("organization", relayedEvent.Organization, allowSlash: false)
             ?? FindToken("subject", relayedEvent.Subject, allowSlash: true)
             ?? FindUriReference("source", relayedEvent.Source)
-            ?? FindRequired("datacontenttype", relayedEvent.DataContentType)
+            ?? FindDataContentType(relayedEvent.DataContentType)
             ?? FindDataSchema(relayedEvent.DataSchema)
             ?? FindOptional("partitionkey", relayedEvent.PartitionKey)
             ?? (relayedEvent.DataRef is { } dataRef ? FindUriReference("dataref", dataRef) : null)
@@ -195,6 +204,26 @@ internal static class RelayedEventNatsCheck
         FindRequired(attribute, value)
             ?? (Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out _) ? null : (attribute, "isn't a URI reference"));
 
+    // The CloudEvents SDK's own rule, so the check can never disagree with it: its setter throws on a value that isn't
+    // an RFC 2046 media type.
+    private static (string Attribute, string Reason)? FindDataContentType(string dataContentType)
+    {
+        if (FindRequired("datacontenttype", dataContentType) is { } problem)
+        {
+            return problem;
+        }
+
+        try
+        {
+            _ = new CloudEvent { DataContentType = dataContentType };
+            return null;
+        }
+        catch (ArgumentException)
+        {
+            return ("datacontenttype", "isn't an RFC 2046 media type");
+        }
+    }
+
     private static (string Attribute, string Reason)? FindDataSchema(string? dataSchema)
     {
         if (dataSchema is null)
@@ -212,10 +241,14 @@ internal static class RelayedEventNatsCheck
             return null;
         }
 
-        var wellFormed = traceParent.Length >= TraceParentLength
-            && Array.TrueForAll(TraceParentDelimiters, index => traceParent[index] == '-');
+        // The provider's rule: the delimiters, then ActivityContext.TryParse, which takes lower-case hex only and
+        // rejects ids that are all zeros, but doesn't check the delimiters itself.
+        var wellFormed = traceParent.Length == TraceParentLength
+            && traceParent.StartsWith(TraceParentVersion, StringComparison.Ordinal)
+            && Array.TrueForAll(TraceParentDelimiters, index => traceParent[index] == '-')
+            && ActivityContext.TryParse(traceParent, traceState: null, out _);
         return wellFormed
-            ? FindControl("traceparent", traceParent)
-            : ("traceparent", "isn't {version}-{trace-id}-{parent-id}-{flags}");
+            ? null
+            : ("traceparent", "isn't a W3C traceparent: 00-{trace-id}-{parent-id}-{flags}, in lower-case hex");
     }
 }

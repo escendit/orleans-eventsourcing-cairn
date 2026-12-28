@@ -889,7 +889,10 @@ these rules:
   control character, or invisible format character such as U+200B. The organization holds no `/`; the aggregate id
   may;
 - every event has a `dataschema`, an absolute URI. Cairn doesn't require one, and the provider does;
-- an optional attribute that's set isn't blank, and a `traceparent` is W3C's `{version}-{trace-id}-{parent-id}-{flags}`.
+- the `datacontenttype` is an RFC 2046 media type, such as `application/json`;
+- an optional attribute that's set isn't blank, and a `traceparent` is W3C's `00-{trace-id}-{parent-id}-{flags}`, in
+  lower-case hex, with ids that aren't all zeros, as `Activity` writes it. Cairn stores whatever `traceparent` the
+  `RequestContext` holds, so a caller that sets one of its own must keep to this.
 
 ## Erasing an organization
 

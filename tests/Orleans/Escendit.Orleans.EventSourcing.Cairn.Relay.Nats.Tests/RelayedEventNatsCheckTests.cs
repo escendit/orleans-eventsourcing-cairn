@@ -214,11 +214,48 @@ public class RelayedEventNatsCheckTests
     [InlineData("not-a-traceparent")]
     [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7")]
     [InlineData("00_4bf92f3577b34da6a3ce929d0e0e4736_00f067aa0ba902b7_01")]
+    [InlineData("00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01")]
+    [InlineData("00-00000000000000000000000000000000-00f067aa0ba902b7-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra")]
+    [InlineData("ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [InlineData("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [InlineData("00-zzf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-zz")]
     public void GivenMalformedTraceParentWhenCheckingThenItIsCaught(string traceParent)
     {
         var relayedEvent = RelayedEventFixture.Valid() with { TraceParent = traceParent };
 
         Assert.Equal("traceparent", RelayedEventNatsCheck.Find(relayedEvent, TypePrefix)?.AttributeName);
+    }
+
+    /// <summary>
+    /// A W3C <c>traceparent</c> of version <c>00</c>, in lower-case hex, with ids that aren't all zeros, passes.
+    /// </summary>
+    /// <param name="traceParent">The traceparent.</param>
+    [Theory]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00")]
+    public void GivenW3CTraceParentWhenCheckingThenItPasses(string traceParent)
+    {
+        var relayedEvent = RelayedEventFixture.Valid() with { TraceParent = traceParent };
+
+        Assert.Null(RelayedEventNatsCheck.Find(relayedEvent, TypePrefix));
+    }
+
+    /// <summary>
+    /// A <c>datacontenttype</c> that isn't an RFC 2046 media type, which the CloudEvents SDK can't hold, is caught.
+    /// </summary>
+    /// <param name="dataContentType">The data content type.</param>
+    [Theory]
+    [InlineData("json")]
+    [InlineData("application/")]
+    [InlineData("application/json; charset")]
+    public void GivenDataContentTypeThatIsNoMediaTypeWhenCheckingThenItIsCaught(string dataContentType)
+    {
+        var relayedEvent = RelayedEventFixture.Valid() with { DataContentType = dataContentType };
+
+        Assert.Equal("datacontenttype", RelayedEventNatsCheck.Find(relayedEvent, TypePrefix)?.AttributeName);
     }
 
     /// <summary>
