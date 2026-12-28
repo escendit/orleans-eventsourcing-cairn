@@ -42,4 +42,6 @@ services.Configure<OrleansStreamPublisherOptions>(options => options.StreamProvi
 **In development for version 2.** The design is in
 [ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md).
 
-The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md).
+The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see [Running the relay](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#running-the-relay),
+the [relay's options](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#journalrelayoptions), and its
+[startup checks and health](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#the-relays-startup-checks-and-health).
