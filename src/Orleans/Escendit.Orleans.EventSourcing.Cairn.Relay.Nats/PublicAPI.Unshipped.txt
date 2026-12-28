@@ -11,3 +11,10 @@ Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventNotPublishableExcept
 Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventNotPublishableException.RelayedEventNotPublishableException(System.Guid eventId, string! attributeName, string! reason) -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventNotPublishableException.RelayedEventNotPublishableException(string? message) -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventNotPublishableException.RelayedEventNotPublishableException(string? message, System.Exception? innerException) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.NatsRelayBuilderExtensions
+Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.NatsStreamsJournalEventPublisher
+Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.NatsStreamsJournalEventPublisher.NatsStreamsJournalEventPublisher(System.IServiceProvider! services, string! streamProviderName) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.NatsStreamsJournalEventPublisher.PublishAsync(string! aggregateType, System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! events, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.NatsStreamsJournalEventPublisher.StreamProviderName.get -> string!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.NatsStreamsJournalEventPublisher.TypePrefix.get -> string!
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.NatsRelayBuilderExtensions.WithNatsStreamsPublisher(this Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder! relay, string! streamProviderName) -> Escendit.Orleans.EventSourcing.Cairn.Relay.JournalRelayBuilder!

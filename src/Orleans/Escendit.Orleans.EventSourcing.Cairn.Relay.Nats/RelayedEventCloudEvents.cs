@@ -73,33 +73,7 @@ public static class RelayedEventCloudEvents
         ArgumentNullException.ThrowIfNull(relayedEvent);
         ArgumentNullException.ThrowIfNull(typePrefix);
         RelayedEventNatsCheck.ThrowIfNotPublishable(relayedEvent, typePrefix);
-
-        var cloudEvent = new CloudEvent(CloudEventsSpecVersion.V1_0)
-        {
-            Id = relayedEvent.Id.ToString("D", CultureInfo.InvariantCulture),
-            Source = new Uri(relayedEvent.Source, UriKind.RelativeOrAbsolute),
-            Type = relayedEvent.Type,
-            Time = relayedEvent.Time,
-            DataContentType = relayedEvent.DataContentType,
-            DataSchema = relayedEvent.DataSchema is { } dataSchema ? new Uri(dataSchema, UriKind.Absolute) : null,
-            Subject = relayedEvent.Subject,
-            Data = relayedEvent.Data?.ToArray(),
-        };
-        cloudEvent[Organization] = relayedEvent.Organization;
-        cloudEvent[AggregateType] = relayedEvent.AggregateType;
-        cloudEvent[AggregateVersion] = relayedEvent.AggregateVersion;
-        cloudEvent[Partitioning.PartitionKeyAttribute] =
-            relayedEvent.PartitionKey ?? FormatDefaultPartitionKey(relayedEvent, typePrefix);
-        cloudEvent[AuthType] = relayedEvent.AuthType;
-        cloudEvent[AuthId] = relayedEvent.AuthId;
-        cloudEvent[RaisedAt] = relayedEvent.RaisedAt;
-        cloudEvent[RecordedAt] = relayedEvent.RecordedAt;
-        SetIfPresent(cloudEvent, DataRef, relayedEvent.DataRef is { } dataRef ? new Uri(dataRef, UriKind.RelativeOrAbsolute) : null);
-        SetIfPresent(cloudEvent, CorrelationId, relayedEvent.CorrelationId?.ToString("D", CultureInfo.InvariantCulture));
-        SetIfPresent(cloudEvent, CausationId, relayedEvent.CausationId?.ToString("D", CultureInfo.InvariantCulture));
-        SetIfPresent(cloudEvent, TraceParent, relayedEvent.TraceParent);
-        SetIfPresent(cloudEvent, TraceState, relayedEvent.TraceState);
-        return cloudEvent;
+        return MapCloudEvent(relayedEvent, typePrefix);
     }
 
     /// <summary>
@@ -131,11 +105,55 @@ public static class RelayedEventCloudEvents
         ArgumentNullException.ThrowIfNull(relayedEvent);
         ArgumentNullException.ThrowIfNull(typePrefix);
         RelayedEventNatsCheck.ThrowIfNotPublishable(relayedEvent, typePrefix);
+        return MapStreamId(relayedEvent, typePrefix);
+    }
 
-        return StreamId.Create(
+    /// <summary>
+    /// Maps an event that's been checked (<see cref="RelayedEventNatsCheck"/>) to its CloudEvent.
+    /// </summary>
+    /// <param name="relayedEvent">The event.</param>
+    /// <param name="typePrefix">The provider's type prefix.</param>
+    /// <returns>The CloudEvent.</returns>
+    internal static CloudEvent MapCloudEvent(RelayedEvent relayedEvent, string typePrefix)
+    {
+        var cloudEvent = new CloudEvent(CloudEventsSpecVersion.V1_0)
+        {
+            Id = relayedEvent.Id.ToString("D", CultureInfo.InvariantCulture),
+            Source = new Uri(relayedEvent.Source, UriKind.RelativeOrAbsolute),
+            Type = relayedEvent.Type,
+            Time = relayedEvent.Time,
+            DataContentType = relayedEvent.DataContentType,
+            DataSchema = relayedEvent.DataSchema is { } dataSchema ? new Uri(dataSchema, UriKind.Absolute) : null,
+            Subject = relayedEvent.Subject,
+            Data = relayedEvent.Data?.ToArray(),
+        };
+        cloudEvent[Organization] = relayedEvent.Organization;
+        cloudEvent[AggregateType] = relayedEvent.AggregateType;
+        cloudEvent[AggregateVersion] = relayedEvent.AggregateVersion;
+        cloudEvent[Partitioning.PartitionKeyAttribute] =
+            relayedEvent.PartitionKey ?? FormatDefaultPartitionKey(relayedEvent, typePrefix);
+        cloudEvent[AuthType] = relayedEvent.AuthType;
+        cloudEvent[AuthId] = relayedEvent.AuthId;
+        cloudEvent[RaisedAt] = relayedEvent.RaisedAt;
+        cloudEvent[RecordedAt] = relayedEvent.RecordedAt;
+        SetIfPresent(cloudEvent, DataRef, relayedEvent.DataRef is { } dataRef ? new Uri(dataRef, UriKind.RelativeOrAbsolute) : null);
+        SetIfPresent(cloudEvent, CorrelationId, relayedEvent.CorrelationId?.ToString("D", CultureInfo.InvariantCulture));
+        SetIfPresent(cloudEvent, CausationId, relayedEvent.CausationId?.ToString("D", CultureInfo.InvariantCulture));
+        SetIfPresent(cloudEvent, TraceParent, relayedEvent.TraceParent);
+        SetIfPresent(cloudEvent, TraceState, relayedEvent.TraceState);
+        return cloudEvent;
+    }
+
+    /// <summary>
+    /// Maps an event that's been checked (<see cref="RelayedEventNatsCheck"/>) to its stream.
+    /// </summary>
+    /// <param name="relayedEvent">The event.</param>
+    /// <param name="typePrefix">The provider's type prefix.</param>
+    /// <returns>The stream id.</returns>
+    internal static StreamId MapStreamId(RelayedEvent relayedEvent, string typePrefix) =>
+        StreamId.Create(
             relayedEvent.Type[typePrefix.Length..],
             $"{relayedEvent.Organization}{KeySeparator}{relayedEvent.Subject}");
-    }
 
     // The event is checked: its type is the prefix and four tokens.
     private static string FormatDefaultPartitionKey(RelayedEvent relayedEvent, string typePrefix)
