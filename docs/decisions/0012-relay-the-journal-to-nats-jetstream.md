@@ -1,6 +1,6 @@
 # 0012. Relay the journal to NATS JetStream through its Orleans stream provider
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 - Issue: #68
 

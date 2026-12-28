@@ -18,7 +18,7 @@ One record per decision that shaped Cairn. When and how to write one is in
 | [0009](0009-make-the-relays-schema-opt-in-per-aggregate-type.md) | Make the relay's schema opt-in, per aggregate type | Accepted |
 | [0010](0010-report-a-relays-lag-until-it-catches-up.md) | Report a relay's lag until it catches up | Accepted |
 | [0011](0011-give-the-state-a-typed-envelope.md) | Give the state a typed envelope | Accepted |
-| [0012](0012-relay-the-journal-to-nats-jetstream.md) | Relay the journal to NATS JetStream through its Orleans stream provider | Proposed |
+| [0012](0012-relay-the-journal-to-nats-jetstream.md) | Relay the journal to NATS JetStream through its Orleans stream provider | Accepted |
 
 ## Template
 
