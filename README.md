@@ -8,12 +8,16 @@ versions up to date, when the grain activates.
 - Appends with optimistic concurrency, and commands that run again on the current state after a conflict.
 - Events stored as written, never rewritten, with an id, three times, the actor, and the trace context.
 - Upcasters, one major version at a time, run on every read.
+- Snapshots, opt-in per aggregate type, so an activation reads only the events after its latest snapshot.
+- A relay that publishes the stored events to a broker, at least once and in order per stream, without ever skipping
+  one. In development for version 2.
 - Checks when the silo starts, a health check, and telemetry through `System.Diagnostics`.
 - The same grain code runs under Orleans' `LogStorage` provider, without a database.
 
 Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in release candidates: the first,
 [`10.4.2-rc.1`](https://github.com/escendit/orleans-eventsourcing-cairn/releases/tag/v10.4.2-rc.1), is on nuget.org
-(see [Installing](#installing)). How it's built, and why, is in the [design](docs/design.md).
+(see [Installing](#installing)). How it's built, and why, is in the [design](docs/design.md), and how to move from
+version 1 is in [Upgrading from version 1](docs/upgrading.md).
 
 ## Contents
 
@@ -26,10 +30,11 @@ Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in relea
 - [Startup checks and health](#startup-checks-and-health)
 - [Telemetry](#telemetry)
 - [For grain authors](#for-grain-authors)
-- [Relaying to NATS JetStream](#relaying-to-nats-jetstream)
+- [Running the relay](#running-the-relay)
 - [Erasing an organization](#erasing-an-organization)
 - [Limits](#limits)
 - [Versioning](#versioning)
+- [Upgrading from version 1](docs/upgrading.md)
 - [Design, decisions, and benchmarks](#design-decisions-and-benchmarks)
 - [Contributing](#contributing)
 - [Security](#security)
@@ -42,8 +47,8 @@ Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in relea
 | `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, the event envelope, the event registry and upcasters, the Orleans wiring, the startup checks, the health check, and the telemetry. It brings the Cairn source generator and analyzer to the projects that reference it. | The grains and the silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, and `Create.JournalTable` for the application's migrations. | Whatever runs the application's migrations. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which publishes stored events to a broker. In development for version 2: it holds no relay yet. | The relay's host. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider. In development for version 2. | The relay's host. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which publishes stored events to a broker: the relay loop, the publisher interface and the Orleans Streams publisher, the strategy abstraction, its health check, and its telemetry. It knows no database. In development for version 2. | The relay's host. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider: the transaction horizon strategy, its checkpoints and claims, and its startup checks. In development for version 2. | The relay's host. |
 | `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher, through the `Escendit.Orleans.Streaming.Nats` stream provider. In development for version 2. | The relay's host, to relay to NATS. |
 
 The six packages share one version (see [Versioning](#versioning)).
@@ -141,7 +146,9 @@ public sealed class M20270115093000CreateSalesOrderJournal : Migration
 
 `Create.JournalTable("sales.order")` creates `journals.sales_order`, its catalog row, and its snapshot table
 `snapshots.sales_order`, and `Delete.JournalTable("sales.order")` deletes all three. Run the application's runner
-(`.WithMigrationsIn(typeof(M20270115093000CreateSalesOrderJournal).Assembly)`) after Cairn's.
+(`.WithMigrationsIn(typeof(M20270115093000CreateSalesOrderJournal).Assembly)`) after Cairn's. To relay the aggregate
+type to a broker, add `Create.RelaySource` and `Create.RelayAccess` to the same migration (see
+[Running the relay](#running-the-relay)).
 
 ### 2. Write the events
 
@@ -286,6 +293,42 @@ Set with `runner.AddCairnJournal(options => ...)`.
 
 Both names match `^[a-z][a-z0-9_]*$`. Cairn's runner can't use FluentMigrator's `TransactionPerSession`, which would
 run every one of Cairn's migrations in one transaction: resolving the runner fails with it.
+
+### `JournalRelayOptions`
+
+One per relay, named by the relay. Set with `relay.Configure(options => ...)` in `AddCairnRelay`, and validated when
+the relay starts.
+
+| Option | Default | What it is |
+| --- | --- | --- |
+| `RequiredOrdering` | `null`, any | The weakest ordering the relay accepts from its strategy: `PerStream`, `PerPartition`, or `CommitOrder`. A strategy that declares less stops the relay when it starts. `relay.RequireOrdering(...)` sets it. |
+| `PublishRetryInitialDelay` | 1 second | How long the relay waits before it publishes a batch again, after the first failure. Each failure doubles it. More than zero. |
+| `PublishRetryMaxDelay` | 1 minute | The longest the relay waits between two tries of a batch. At least `PublishRetryInitialDelay`. |
+| `ClaimInterval` | 10 seconds | How often the relay lists its strategy's partitions, and tries to claim those it doesn't hold: new aggregate types, ones another instance let go, and its own lost claims. More than zero. |
+| `ValidationRetryInterval` | 30 seconds | How long the relay waits before it runs its strategy's startup checks again, after they found an error. More than zero. |
+| `LagThreshold` | 5 minutes | How far behind a partition may be before the relay's health check is degraded. `null` doesn't report the lag. |
+
+### `TransactionHorizonOptions`
+
+One per relay. Set with `postgres.UseTransactionHorizon(options => ...)`.
+
+| Option | Default | What it is |
+| --- | --- | --- |
+| `AggregateTypes` | empty: every one opted in | The aggregate types the relay reads, such as `["sales.order"]`. Empty reads every catalogued aggregate type opted in with `Create.RelaySource`, and one opted in later from its first event. List them for a role granted only some (`Create.RelayAccess(role, aggregateTypes)`). |
+| `BatchSize` | `100` | The most events one batch holds. From 1 to 10,000. |
+| `PollMinDelay` | 100 milliseconds | How long a claim waits after a read that found nothing. Each empty read doubles it, and a read that finds events resets it. More than zero. |
+| `PollMaxDelay` | 5 seconds | The longest a claim waits between two reads. At least `PollMinDelay`. |
+| `LockCheckInterval` | 10 seconds | How often a claim checks that its connection still holds its lock, so a lost claim stops publishing within that time, even while a publish is retried. More than zero. |
+| `PrivilegeCheck` | `Warn` | What the startup checks do when the relay's role has more rights than it needs: `Off`, `Warn`, or `Fail`. |
+
+### `OrleansStreamPublisherOptions`
+
+Set with `services.Configure<OrleansStreamPublisherOptions>(options => ...)`, for `OrleansStreamJournalEventPublisher`.
+
+| Option | Default | What it is |
+| --- | --- | --- |
+| `StreamProviderName` | none, required | The name of the Orleans stream provider to publish to, registered in the relay's host. |
+| `StreamIdMapper` | `DefaultStreamId` | The stream an event is published on. The default is `StreamId.Create(aggregateType, "<organization>/<aggregate id>")`: one stream per aggregate. |
 
 ### Request context
 
@@ -778,7 +821,7 @@ comes with it:
 
 **Existing data isn't carried over.** A log that `LogStorage` already stored holds `TEvent`s, not
 `IJournalEnvelope<TEvent>`s, and a grain that implemented `ICustomStorageInterface` itself stored its events its own
-way. Cairn version 1 has no import: a moved grain starts from an empty journal.
+way. Cairn has no import: a moved grain starts from an empty journal.
 
 ### Event versions and upcasters
 
@@ -837,7 +880,116 @@ The journal stores the bytes your `JsonTypeInfo` writes, exactly, in a `json` co
   same reason: a command whose event can't be stored fails instead.
 - **Clearing** isn't supported: `ClearStoredState` throws. Erase an organization's events with `IJournalEraser`.
 
-## Relaying to NATS JetStream
+## Running the relay
+
+The relay reads the stored events of the journal, in order, and publishes them to a broker, at least once. It's in
+development for version 2, in `Escendit.Orleans.EventSourcing.Cairn.Relay` and
+`Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` (the design is in
+[ADR 0007](docs/decisions/0007-relay-the-journal-through-a-strategy.md)).
+
+The relay is a `BackgroundService` on any generic host: a process of its own, or beside a silo. Each relay has a
+name, its own progress, exactly one publisher, and one strategy, the transaction horizon on PostgreSQL. Two relays,
+such as to two brokers, run side by side. Several instances of one relay share its aggregate types between them: each
+aggregate type is published by one instance at a time.
+
+### 1. Opt the aggregate types in, and grant the relay's role
+
+In the application's migrations, opt each aggregate type you relay in with `Create.RelaySource`, which adds the
+relay's column and index to its journal table, and grant the relay's own role with `Create.RelayAccess`:
+
+```csharp
+[Migration(20270115093000)]
+public sealed class M20270115093000CreateSalesOrderJournal : Migration
+{
+    public override void Up()
+    {
+        Create.JournalTable("sales.order", role: "sales_silo");
+        Create.RelaySource("sales.order");
+        Create.RelayAccess("sales_relay", "sales.order");
+    }
+
+    public override void Down()
+    {
+        Delete.RelayAccess("sales_relay");
+        Delete.RelaySource("sales.order");
+        Delete.JournalTable("sales.order");
+    }
+}
+```
+
+- **`Create.RelayAccess` grants the tables that exist when it runs.** Call it again in every migration that adds an
+  aggregate type you relay, or the relay's startup checks find the new table without the `SELECT` right.
+  `Create.RelayAccess("sales_relay")`, with no aggregate type, grants every catalogued one.
+- **An aggregate type that isn't opted in isn't relayed**, and appends as in version 1. One opted in later is found
+  when the relay next reads the catalog, and published from its first event.
+- **For a table that already holds many events**, call `Create.RelaySource` in a migration of its own, marked
+  `TransactionBehavior.None`, so its index is built concurrently while appends go on. In a transaction, the index
+  build blocks the table's appends until it's done.
+  [Upgrading from version 1](docs/upgrading.md#opting-an-aggregate-type-in-to-the-relay) explains both, and what a
+  failed build leaves behind.
+
+The relay's role can read the journal, and write nothing but its checkpoints (see [Database roles](#database-roles)).
+
+### 2. Register the relay
+
+```csharp
+builder.Services.AddNpgsqlDataSource(relayConnectionString, serviceKey: "relay-db");   // the relay's own role
+builder.UseOrleansClient(client => client.AddMemoryStreams("orders"));                 // or a persistent provider
+builder.Services.Configure<OrleansStreamPublisherOptions>(options => options.StreamProviderName = "orders");
+builder.Services.AddCairnRelay("orders-to-streams", relay => relay
+    .WithPublisher<OrleansStreamJournalEventPublisher>()
+    .UsePostgreSql("relay-db", postgres => postgres.UseTransactionHorizon()));
+builder.Services.AddHealthChecks();
+```
+
+- **The Orleans Streams publisher** publishes each aggregate's events, as `RelayedEvent`s, on one stream,
+  `StreamId.Create("sales.order", "org-01/order-0001")`. Subscribe with `GetStream<RelayedEvent>`. It needs a cluster
+  client or a silo in the relay's host, with the stream provider. To relay to NATS JetStream, see
+  [Relaying to NATS JetStream](#relaying-to-nats-jetstream); for another broker, write an `IJournalEventPublisher`.
+- **The options** are in [Configuration](#journalrelayoptions): `relay.Configure(...)` for the relay, and
+  `UseTransactionHorizon(options => ...)` for the aggregate types it reads, its batch size, and how it polls.
+- **The health check** is `cairn-relay:orders-to-streams` (see
+  [The relay's startup checks and health](#the-relays-startup-checks-and-health)), and the telemetry is under the
+  journal's names (see [The relay's telemetry](#the-relays-telemetry)).
+
+### 3. Connect it to the primary, in session mode
+
+The relay claims each aggregate type with a PostgreSQL session advisory lock, held on a connection of its own, and
+writes its checkpoints in `relays.checkpoints`. So its connection string must reach:
+
+- **the primary**, never a replica: the relay reads the journal where it writes its checkpoints;
+- **in session mode.** A pooler that hands out connections per transaction, such as PgBouncer in transaction mode,
+  breaks the lock: two instances could then publish the same aggregate type at once. Connect directly, or through a
+  pooler in session mode.
+
+### What consumers get
+
+- **At least once.** A batch is acknowledged only after it's published, so an event can be published twice, such as
+  when a relay stops between the two, or while a lost claim changes hands. **Deduplicate on `id`**, the event's
+  UUIDv7.
+- **In order per stream**, by the aggregate's version. While a claim changes hands, a stream's events can briefly
+  arrive out of order: **order them by `aggregateversion`**. Across aggregate types there's no order.
+- **As stored, never upcast.** A consumer reads the major from `type`, and runs the upcasters it needs.
+- **No dead-letter queue.** A batch that fails is retried, the whole batch, with backoff, and nothing after it is
+  published: an event that can never be published stops its aggregate type until it can be. It's logged, counted in
+  `cairn.relay.retries`, and shows as lag. A publisher of your own can dead-letter an event itself.
+
+### What it waits for, and what it can lose
+
+- **Long transactions make it late, never wrong.** The relay reads only below the oldest transaction still running
+  anywhere on the PostgreSQL server: a long migration, a forgotten open transaction, a prepared transaction, or one
+  in another database. Until it ends, the relay publishes nothing newer. `cairn.relay.horizon.held_event.age` shows
+  how long the oldest held-back event has waited, and `cairn.relay.horizon.transaction.age` how old the transaction is
+  (see [The relay's telemetry](#the-relays-telemetry)). Look for an old `xact_start` in `pg_stat_activity`, or an
+  entry in `pg_prepared_xacts`.
+- **Memory streams aren't durable.** The Orleans Streams publisher's delivery is the stream provider's: a persistent
+  provider has the event once the publish completes, while memory streams lose what's in flight when a silo stops,
+  and the relay doesn't publish it again. Use a persistent provider for events that must arrive.
+- **Erasure doesn't reach published events.** [Erasing an organization](#erasing-an-organization) deletes its events
+  from the journal; an event erased before it's published is never published. One already published is in the
+  broker's retention and in whatever consumers stored: erasing it there is the application's job.
+
+### Relaying to NATS JetStream
 
 `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` publishes a relay's events to NATS JetStream, through the
 [`Escendit.Orleans.Streaming.Nats`](https://github.com/escendit/orleans-streaming-nats) stream provider, so Orleans and
@@ -924,6 +1076,10 @@ the eraser's role needs `DELETE` on those only.
 Stop writing for the organization first, by deactivating its grains: an event appended by a transaction that commits
 after the erasure started isn't deleted.
 
+Erasure deletes from the journal only. If you [run a relay](#running-the-relay), the organization's events already
+published are in the broker, and in whatever its consumers stored: erase them there too. An event erased before it's
+published is never published.
+
 ## Limits
 
 - **Keys:** the organization and the aggregate id are each at most 256 bytes in UTF-8, not blank, with no NUL or lone
@@ -937,11 +1093,13 @@ after the erasure started isn't deleted.
 - **Snapshots are opt-in.** Without them, every activation reads its aggregate's whole stream. On the
   [benchmark machine](docs/benchmarks.md), that's about 2.5 ms plus a few microseconds per event: 10 ms for 1,000
   events, 27 to 39 ms for 10,000. Turn on [snapshots](#snapshots) for an aggregate type whose streams get long.
-- **No outbox or relay yet**, and no way to read the journal across aggregates: `position` is never exposed. The
-  relay is in development for version 2 (#45), in `Escendit.Orleans.EventSourcing.Cairn.Relay` and
-  `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`, and isn't released yet. Relaying to NATS JetStream will be
-  an opt-in package of its own, `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats`, in the same release.
-- **PostgreSQL only.**
+- **The relay is in development for version 2** (#45), and isn't released yet. It's the only way to read the journal
+  across aggregates: `position` is never exposed.
+- **The relay** reads only aggregate types opted in with `Create.RelaySource`, needs a session-mode connection to the
+  primary, is held back by any long transaction on the server, and has no dead-letter queue: an event that can never
+  be published stops its aggregate type. It orders events per aggregate type, never across them (see
+  [Running the relay](#running-the-relay)).
+- **PostgreSQL only**, for the journal and the relay.
 - **No import** of a log already stored under `LogStorage`.
 
 ## Versioning
@@ -954,26 +1112,9 @@ The six packages share one version: the Orleans version they're built against.
 | `10.4.2.1` | A re-release, with Cairn's own fixes, against the same Orleans. |
 | `10.4.2-rc.1` | A release candidate. |
 
-A database created with `10.4.2-rc.1` has its journal in the schema `journal`. Later versions name it `journals` and
-don't upgrade it: create that database again, or rename the schema by hand with
-`ALTER SCHEMA journal RENAME TO journals`, which keeps its grants (see
-[ADR 0005](docs/decisions/0005-name-the-journal-schema-journals.md)).
-
-Upgrading to version 2 changes no journal table: Cairn's migrations only add the `relays` schema with the relay's
-checkpoints. An aggregate type you relay is opted in with `Create.RelaySource` in a migration of your own, which adds
-the relay's column and index to its table, and is relayed from its first event (see
-[ADR 0009](docs/decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md)). For a table with many events,
-mark that migration `TransactionBehavior.None`, so the index is built concurrently while appends go on; the build
-waits for the transactions already running on the table. A database that ran a development build of version 2 has
-the relay's column and index on every journal table, and `20261224100100` in Cairn's version table, which no release
-has: create that database again.
-
-Version 2 changes how a grain folds its events (see
-[ADR 0011](docs/decisions/0011-give-the-state-a-typed-envelope.md)): `Apply(TState, TEvent)` and `Recorded<TEvent>`
-are gone. Declare each grain `partial` and give its state an `Apply` for each event, or override
-`Apply(TState, IJournalEnvelope<TEvent>)`, whose event is `Data`. A log stored under `LogStorage` with an earlier
-version holds `Recorded<TEvent>` entries, which version 2 can't read: reset that grain storage. The journal's tables
-don't change.
+Moving from version 1 to version 2 is in [Upgrading from version 1](docs/upgrading.md): the schema `journal` of a
+database created with `10.4.2-rc.1`, Cairn's new migrations, which change no journal table, opting an aggregate type
+in to the relay, and what changes for grain authors and silo hosts.
 
 Use the Cairn version that matches the Orleans version of your silo. Upgrading Orleans means upgrading Cairn to the
 same version. Run Cairn's migrations before you deploy a silo of a new version: a silo stops when Cairn's schema is
@@ -983,7 +1124,8 @@ older than it needs, and works with a newer one.
 
 - [Design](docs/design.md): how Cairn is built, and why.
 - [Architecture decisions](docs/decisions/): the decisions taken since.
-- [Benchmarks](docs/benchmarks.md): activation time, appends, and upcasting, measured.
+- [Upgrading from version 1](docs/upgrading.md): the migrations to run, and what changes in the code.
+- [Benchmarks](docs/benchmarks.md): activation time, appends, upcasting, snapshots, and the relay, measured.
 
 ## Contributing
 
