@@ -17,7 +17,8 @@ builder.Services.AddCairnRelay("orders-to-nats", relay => relay
 - Each event goes to the stream of its event type and aggregate, such as
   `StreamId.Create("sales.order.placed.v1", "org-01/order-0001")`, as a `CloudEvent`: every stored attribute as
   written, the stored bytes as `data`, and the extensions `organization`, `aggregatetype`, `aggregateversion`,
-  `partitionkey` (the provider's default when the row has none), `raisedat`, and `recordedat`.
+  `partitionkey` (the provider's default when the row has none), `authtype`, `authid`, `raisedat`, and `recordedat`,
+  with `dataref`, `correlationid`, `causationid`, `traceparent`, and `tracestate` when the row has them.
 - JetStream drops an event published again within its `DuplicateWindow`, by its `id`. Consumers still de-duplicate on
   `id`, and order a stream's events by `aggregateversion`.
 - An event the provider can never publish, such as one whose aggregate id holds a `.`, whose `type` isn't the prefix
