@@ -67,10 +67,12 @@ public static class RelayedEventCloudEvents
     /// The provider's type prefix, such as <c>com.example.</c>: the part of every <c>type</c> that isn't in its stream.
     /// </param>
     /// <returns>The CloudEvent.</returns>
+    /// <exception cref="RelayedEventNotPublishableException">The provider can never publish the event.</exception>
     public static CloudEvent ToCloudEvent(RelayedEvent relayedEvent, string typePrefix)
     {
         ArgumentNullException.ThrowIfNull(relayedEvent);
         ArgumentNullException.ThrowIfNull(typePrefix);
+        RelayedEventNatsCheck.ThrowIfNotPublishable(relayedEvent, typePrefix);
 
         var cloudEvent = new CloudEvent(CloudEventsSpecVersion.V1_0)
         {
@@ -87,7 +89,7 @@ public static class RelayedEventCloudEvents
         cloudEvent[AggregateType] = relayedEvent.AggregateType;
         cloudEvent[AggregateVersion] = relayedEvent.AggregateVersion;
         cloudEvent[Partitioning.PartitionKeyAttribute] =
-            relayedEvent.PartitionKey ?? DefaultPartitionKey(relayedEvent, typePrefix);
+            relayedEvent.PartitionKey ?? FormatDefaultPartitionKey(relayedEvent, typePrefix);
         cloudEvent[AuthType] = relayedEvent.AuthType;
         cloudEvent[AuthId] = relayedEvent.AuthId;
         cloudEvent[RaisedAt] = relayedEvent.RaisedAt;
@@ -107,20 +109,13 @@ public static class RelayedEventCloudEvents
     /// <param name="relayedEvent">The event.</param>
     /// <param name="typePrefix">The provider's type prefix, such as <c>com.example.</c>.</param>
     /// <returns>The partition key, such as <c>org-01/sales/order/order-12345</c>.</returns>
+    /// <exception cref="RelayedEventNotPublishableException">The provider can never publish the event.</exception>
     public static string DefaultPartitionKey(RelayedEvent relayedEvent, string typePrefix)
     {
         ArgumentNullException.ThrowIfNull(relayedEvent);
         ArgumentNullException.ThrowIfNull(typePrefix);
-
-        var eventType = relayedEvent.Type.AsSpan(typePrefix.Length);
-        var domainEnd = eventType.IndexOf('.');
-        var entityEnd = domainEnd + 1 + eventType[(domainEnd + 1)..].IndexOf('.');
-        return string.Join(
-            KeySeparator,
-            relayedEvent.Organization,
-            eventType[..domainEnd].ToString(),
-            eventType[(domainEnd + 1)..entityEnd].ToString(),
-            relayedEvent.Subject);
+        RelayedEventNatsCheck.ThrowIfNotPublishable(relayedEvent, typePrefix);
+        return FormatDefaultPartitionKey(relayedEvent, typePrefix);
     }
 
     /// <summary>
@@ -130,14 +125,30 @@ public static class RelayedEventCloudEvents
     /// <param name="relayedEvent">The event.</param>
     /// <param name="typePrefix">The provider's type prefix, such as <c>com.example.</c>.</param>
     /// <returns>The stream id, such as <c>sales.order.placed.v1/org-01/order-12345</c>.</returns>
+    /// <exception cref="RelayedEventNotPublishableException">The provider can never publish the event.</exception>
     public static StreamId GetStreamId(RelayedEvent relayedEvent, string typePrefix)
     {
         ArgumentNullException.ThrowIfNull(relayedEvent);
         ArgumentNullException.ThrowIfNull(typePrefix);
+        RelayedEventNatsCheck.ThrowIfNotPublishable(relayedEvent, typePrefix);
 
         return StreamId.Create(
             relayedEvent.Type[typePrefix.Length..],
             $"{relayedEvent.Organization}{KeySeparator}{relayedEvent.Subject}");
+    }
+
+    // The event is checked: its type is the prefix and four tokens.
+    private static string FormatDefaultPartitionKey(RelayedEvent relayedEvent, string typePrefix)
+    {
+        var eventType = relayedEvent.Type.AsSpan(typePrefix.Length);
+        var domainEnd = eventType.IndexOf('.');
+        var entityEnd = domainEnd + 1 + eventType[(domainEnd + 1)..].IndexOf('.');
+        return string.Join(
+            KeySeparator,
+            relayedEvent.Organization,
+            eventType[..domainEnd].ToString(),
+            eventType[(domainEnd + 1)..entityEnd].ToString(),
+            relayedEvent.Subject);
     }
 
     private static CloudEventAttribute Extension(string name, CloudEventAttributeType type) =>
