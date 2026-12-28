@@ -986,8 +986,9 @@ writes its checkpoints in `relays.checkpoints`. So its connection string must re
   provider has the event once the publish completes, while memory streams lose what's in flight when a silo stops,
   and the relay doesn't publish it again. Use a persistent provider for events that must arrive.
 - **Erasure doesn't reach published events.** [Erasing an organization](#erasing-an-organization) deletes its events
-  from the journal; an event erased before it's published is never published. One already published is in the
-  broker's retention and in whatever consumers stored: erasing it there is the application's job.
+  from the journal; an event erased before the relay reads it is never published. One already in a batch, such as a
+  batch whose publish is being retried, may still be published. One already published is in the broker's retention
+  and in whatever consumers stored: erasing it there is the application's job.
 
 ### Relaying to NATS JetStream
 
@@ -1077,8 +1078,9 @@ Stop writing for the organization first, by deactivating its grains: an event ap
 after the erasure started isn't deleted.
 
 Erasure deletes from the journal only. If you [run a relay](#running-the-relay), the organization's events already
-published are in the broker, and in whatever its consumers stored: erase them there too. An event erased before it's
-published is never published.
+published are in the broker, and in whatever its consumers stored: erase them there too. An event erased before the
+relay reads it is never published, but one already in a batch, such as a batch whose publish is being retried, may
+still be.
 
 ## Limits
 

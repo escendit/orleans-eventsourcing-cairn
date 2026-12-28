@@ -574,9 +574,10 @@ on the core package, and a consumer that needs the current major runs the upcast
 The relay runs on any generic host, as a role of its own. It isn't a grain or a grain service: Orleans can briefly run
 two activations of a grain (see [Conflicts](#conflicts)), and the relay would run as the silo's role.
 
-Erasure doesn't reach what's published. An event erased before it's published is never published; one that's already
-published is outside the journal, in the broker's retention and whatever consumers stored, which the application
-erases. Checkpoints don't change.
+Erasure doesn't reach what's published. An event erased before the relay reads it is never published. One already
+read into a batch may still be: a failed publish is retried from the batch in memory, without reading the journal
+again. One that's already published is outside the journal, in the broker's retention and whatever consumers stored,
+which the application erases. Checkpoints don't change.
 
 ## Startup validation and health
 
