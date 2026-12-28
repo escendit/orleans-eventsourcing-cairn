@@ -1,1 +1,5 @@
 #nullable enable
+Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventCloudEvents
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventCloudEvents.DefaultPartitionKey(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent, string! typePrefix) -> string!
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventCloudEvents.GetStreamId(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent, string! typePrefix) -> Orleans.Runtime.StreamId
+static Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.RelayedEventCloudEvents.ToCloudEvent(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent, string! typePrefix) -> CloudNative.CloudEvents.CloudEvent!
