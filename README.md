@@ -935,9 +935,9 @@ after the erasure started isn't deleted.
   [benchmark machine](docs/benchmarks.md), that's about 2.5 ms plus a few microseconds per event: 10 ms for 1,000
   events, 27 to 39 ms for 10,000. Turn on [snapshots](#snapshots) for an aggregate type whose streams get long.
 - **No outbox or relay yet**, and no way to read the journal across aggregates: `position` is never exposed. The
-  relay is in development for version 2 (#45), in `Escendit.Orleans.EventSourcing.Cairn.Relay`,
-  `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`, and `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats`,
-  which don't publish anything yet.
+  relay is in development for version 2 (#45), in `Escendit.Orleans.EventSourcing.Cairn.Relay` and
+  `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`, and isn't released yet. Relaying to NATS JetStream will be
+  an opt-in package of its own, `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats`, in the same release.
 - **PostgreSQL only.**
 - **No import** of a log already stored under `LogStorage`.
 
