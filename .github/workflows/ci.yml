@@ -1,6 +1,6 @@
 name: CI
 
-# Build, test, and pack the five packages, and scan the full history for secrets (see "CI" in
+# Build, test, and pack the six packages, and scan the full history for secrets (see "CI" in
 # docs/agents/build.md). Ported from escendit/orleans-streaming-nats (.github/workflows/ci.yml), with the
 # AGENTS.md size check added and merge_group added for the merge queue.
 #
@@ -130,6 +130,14 @@ jobs:
           --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests
           -c Release --no-build
           --results-directory "${{ runner.temp }}/test-results/unit-relay-postgresql"
+          --report-xunit-trx
+
+      - name: Relay NATS unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-relay-nats"
           --report-xunit-trx
 
       # ubuntu-latest ships with Docker, which the integration tests use for their PostgreSQL server.

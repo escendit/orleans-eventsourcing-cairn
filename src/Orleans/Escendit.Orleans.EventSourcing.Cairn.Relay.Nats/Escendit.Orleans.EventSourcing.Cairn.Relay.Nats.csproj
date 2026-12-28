@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <Description>NATS JetStream publisher for Escendit.Orleans.EventSourcing.Cairn.Relay: maps each relayed event to the CloudEvent and the stream of the Escendit.Orleans.Streaming.Nats provider, as stored and never upcast, and checks every batch before it's published.</Description>
+  </PropertyGroup>
+  <!--
+    No reference to Escendit.Orleans.EventSourcing.Cairn, as for the relay: the relay publishes events as stored and
+    never upcasts (ADR 0007, ADR 0012).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../Escendit.Orleans.EventSourcing.Cairn.Relay/Escendit.Orleans.EventSourcing.Cairn.Relay.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="CloudNative.CloudEvents" />
+    <PackageReference Include="Escendit.Orleans.Streaming.Nats" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The package README: short and nuget.org-safe. The repository README holds the full documentation. -->
+    <None Update="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+</Project>
