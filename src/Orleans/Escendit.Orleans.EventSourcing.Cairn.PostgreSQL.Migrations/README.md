@@ -63,3 +63,5 @@ The role gets `SELECT` on the journal tables, the catalog, and `journals.schema_
 
 The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see [Quick start](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#quick-start),
 [Database roles](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#database-roles), and [Configuration](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#journalmigrationoptions).
+The migrations to run when you upgrade from version 1 are in
+[Upgrading from version 1](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/upgrading.md).

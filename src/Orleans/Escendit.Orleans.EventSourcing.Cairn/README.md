@@ -43,7 +43,9 @@ silo.Services.AddJournalAggregate<OrderGrain>(aggregate => aggregate
 ```
 
 Callers set the actor before calling, with `JournalRequestContext.SetActor("app_user", "user-0001")`, and grain keys
-are `<organization>/<aggregate-id>`, such as `org-01/order-0001`.
+are `<organization>/<aggregate-id>`, such as `org-01/order-0001`. An aggregate type with long streams can take
+snapshots, with `.WithSnapshots(OrderJson.Default.OrderState, stateVersion: 1)`, so an activation reads only the
+events after the latest one.
 
 The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md):
 
@@ -58,3 +60,5 @@ The documentation is in the [repository's README](https://github.com/escendit/or
   and [telemetry](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#telemetry).
 - [Limits](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#limits) and
   [versioning](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#versioning).
+- [Snapshots](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#snapshots) and
+  [upgrading from version 1](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/upgrading.md).

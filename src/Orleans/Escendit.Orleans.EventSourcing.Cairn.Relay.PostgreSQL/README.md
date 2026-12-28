@@ -26,7 +26,8 @@ services.AddCairnRelay("orders-to-streams", relay => relay
 - It reads only the aggregate types opted in with `Create.RelaySource` in your migrations, which adds the relay's
   column and index to the journal table: with `AggregateTypes` empty, every one of them, and one opted in later from
   its next read of the catalog, from its first event. Grant the relay's role with `Create.RelayAccess`, and run
-  Cairn's migrations first.
+  Cairn's migrations first. For a table that already holds many events, call `Create.RelaySource` in a migration
+  marked `TransactionBehavior.None`, so its index is built concurrently while appends go on.
 - Its startup checks find, as errors, a table, a column, `relays.checkpoints`, a right, or a schema version the relay
   needs and doesn't have, naming the aggregate type: run `Create.RelayAccess` again for a table created after it ran.
   A type listed in `AggregateTypes` that isn't opted in is an error that names `Create.RelaySource`. A missing or
@@ -41,4 +42,6 @@ services.AddCairnRelay("orders-to-streams", relay => relay
 [ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md)
 and [ADR 0009](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md).
 
-The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md).
+The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see [Running the relay](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#running-the-relay),
+the [transaction horizon's options](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#transactionhorizonoptions), and
+[Upgrading from version 1](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/upgrading.md#opting-an-aggregate-type-in-to-the-relay).

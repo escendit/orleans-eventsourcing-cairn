@@ -29,4 +29,6 @@ builder.Services.AddCairnRelay("orders-to-nats", relay => relay
 **In development for version 2.** The design is in
 [ADR 0012](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0012-relay-the-journal-to-nats-jetstream.md).
 
-The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md).
+The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see
+[Relaying to NATS JetStream](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#relaying-to-nats-jetstream) and
+[Running the relay](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#running-the-relay).

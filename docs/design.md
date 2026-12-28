@@ -1,9 +1,9 @@
 ﻿# Design
 
-How Cairn is built, and why. This is the design of epic #2, with the reasons behind each decision. The rules that
-follow from it are in the guides in [`docs/agents/`](agents/), and the decisions taken since are in the
-[architecture decision records](decisions/). A change that goes against this document needs an ADR first (see
-[Architecture decisions](agents/architecture-decisions.md)).
+How Cairn is built, and why. This is the design of epic #2, and of version 2's epic #45, with the reasons behind each
+decision. The rules that follow from it are in the guides in [`docs/agents/`](agents/), and the decisions taken since
+are in the [architecture decision records](decisions/). A change that goes against this document needs an ADR first
+(see [Architecture decisions](agents/architecture-decisions.md)).
 
 ## What Cairn is
 
@@ -35,12 +35,20 @@ Version 2 adds:
   some of them with `Create.RelayAccess(role, aggregateTypes)`. A third relay package,
   `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats`, publishes to NATS JetStream through the
   `Escendit.Orleans.Streaming.Nats` stream provider, as stored, and checks each batch against the provider's rules
-  first, as [ADR 0012](decisions/0012-relay-the-journal-to-nats-jetstream.md) decides.
+  first, as [ADR 0012](decisions/0012-relay-the-journal-to-nats-jetstream.md) decides. See [Relay](#relay).
 
-Not in version 1:
+How to move an application from version 1 is in [Upgrading from version 1](upgrading.md).
 
-- **Another database.** The journal store is an interface, `IJournalStore`, but PostgreSQL is the only one.
+Still left out:
+
+- **Another database.** The journal store and the relay's strategy are interfaces, `IJournalStore` and
+  `IJournalRelayStrategy`, but PostgreSQL is the only database, and the transaction horizon its only strategy.
 - **Importing a log** that Orleans' `LogStorage` provider already stored.
+- **A dead-letter queue** in the relay: an event that can never be published stops its partition (see
+  [Ordering and delivery](#ordering-and-delivery)).
+- **Upcasting on publish.** The relay publishes events as stored; a consumer runs the upcasters it needs.
+- **Commit order across aggregate types**, which only logical replication would give, and a relay woken by
+  `LISTEN`/`NOTIFY` instead of polling.
 
 ## Components
 
@@ -48,7 +56,7 @@ Not in version 1:
 flowchart LR
   subgraph deploy[Deployment step, as the migration role]
     CM["Cairn's migrations<br/>AddCairnJournal()"]
-    AM["The application's migrations<br/>Create.JournalTable(...)"]
+    AM["The application's migrations<br/>Create.JournalTable(...)<br/>Create.RelaySource(...)<br/>Create.RelayAccess(...)"]
   end
   subgraph silo[Silo, as the silo role]
     G["Grain<br/>JournaledAggregate#60;TState, TEvent#62;"]
@@ -58,14 +66,27 @@ flowchart LR
     V["Startup validation<br/>and health check"]
   end
   E["IJournalEraser<br/>as the eraser role"]
+  subgraph relay[Relay host, as the relay role]
+    RL["Relay loop<br/>JournalRelayService"]
+    RS["Strategy<br/>transaction horizon"]
+    RP["Publisher<br/>Orleans Streams or NATS"]
+  end
+  B[("Broker")]
   subgraph pg[PostgreSQL]
     J[("journals schema:<br/>aggregates, position,<br/>schema_version,<br/>one table per aggregate type")]
     N[("snapshots schema:<br/>one table per aggregate type")]
+    RC[("relays schema:<br/>checkpoints")]
   end
   CM --> J
   CM --> N
+  CM --> RC
   AM --> J
   AM --> N
+  RL --> RS
+  RL --> RP
+  RS --> J
+  RS --> RC
+  RP --> B
   G --> R
   G --> S
   G --> W
@@ -124,7 +145,8 @@ creates the schema creates for every aggregate type already in the catalog
 
 A journal table has the relay's column and index only once `Create.RelaySource` opts its aggregate type in, in the
 application's migrations; `Create.JournalTable` creates it without them
-([ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md)).
+([ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md), and see
+[The relay's schema is opt-in](#the-relays-schema-is-opt-in)).
 
 Table names match `^[a-z][a-z0-9_]*$`, are at most 49 bytes long so their constraint names fit PostgreSQL's 63-byte
 limit, and aren't `aggregates`, `position`, or `schema_version`, which the schema already uses.
@@ -159,9 +181,8 @@ lost append is stored, and no stream ever has a gap.
 **Why `position` isn't exposed.** A sequence hands out its numbers when a row is inserted, not when the transaction
 commits. Transactions commit in a different order, and a rolled-back one leaves a gap. A reader that took `position`
 as a checkpoint ("everything up to 1,042 is read") would skip an event that commits later with a lower number. Reading
-the journal by `position` safely needs more than the column, which is the relay's job
-([ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md)). Until then, the column is
-filled so that no table has to be rewritten to add it.
+the journal by `position` safely needs more than the column, which is the relay's job: it reads below the oldest
+running transaction (see [The transaction horizon](#the-transaction-horizon)).
 
 ## Rows are CloudEvents
 
@@ -419,6 +440,145 @@ write is never in the append's path, and a read never fails for a snapshot it co
 snapshot store, though, stops the silo at startup: a silo that quietly runs without its snapshots is slow where
 nobody looks. See [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.md).
 
+## Relay
+
+The relay publishes stored events to a broker, at least once, in order per stream. It's a `BackgroundService`,
+`JournalRelayService`, on any generic host: a process of its own, or beside a silo. It is in development for version
+2, and [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) is its design.
+
+```mermaid
+sequenceDiagram
+  participant L as Relay loop
+  participant S as Strategy (transaction horizon)
+  participant J as Journal
+  participant P as Publisher
+  L->>S: claim a partition (an aggregate type)
+  S->>J: pg_try_advisory_lock, on a session of its own
+  loop while the claim holds
+    S->>J: read after the checkpoint, below the oldest running transaction
+    S-->>L: a batch, and whether more follows
+    L->>P: publish the batch
+    P-->>L: done (or throws: retried with backoff)
+    L->>S: acknowledge
+    S->>J: move the checkpoint
+  end
+```
+
+### Providers and strategies
+
+A relay has a name, exactly one publisher (`IJournalEventPublisher`), and one **provider**, the database, with one
+**strategy** in it, `IJournalRelayStrategy`: how that database hands over its committed events in order. The loop
+knows only the strategy. It claims the strategy's partitions, reads each one's batches, publishes them, and
+acknowledges each one after it's published. Version 2 has one provider, `Cairn.Relay.PostgreSQL`, with one strategy,
+the transaction horizon.
+
+A strategy declares a `RelayOrdering`: `PerStream`, `PerPartition`, or `CommitOrder`. A relay can require a minimum
+with `RequireOrdering`, and a strategy that declares less stops the relay when it starts.
+
+**Why a strategy.** The ways to read committed events in order differ between databases more than the ways to append
+do, and within PostgreSQL there are several: the transaction horizon, logical replication, an outbox. Each needs
+different rights, schema, and checks. A strategy keeps them out of the loop, so another one can be added without
+changing how the relay publishes, retries, or reports. A test suite holds every strategy to the same contract: only
+committed events, never one behind an acknowledged position, each stream in version order, and at most one instance
+per partition.
+
+### The transaction horizon
+
+A journal table that's relayed has a column, `transaction_id xid8 DEFAULT pg_current_xact_id()`, the id of the
+transaction that inserted the row, and an index on `(transaction_id, position)`. The relay reads each aggregate type
+in that order, after its checkpoint, and only below `pg_snapshot_xmin(pg_current_snapshot())`, the oldest transaction
+still running when the statement starts.
+
+**Why it never skips.** Every transaction below the horizon has finished, and every one that commits later has an id
+at least that high, so it sorts after any checkpoint the relay has taken. A `position` checkpoint can't promise that
+(see [Keys and ordering](#keys-and-ordering)).
+
+**Why each stream stays in order.** An append inserts version N + 1 only once version N is committed, so N's
+transaction got its id first. That holds because an append's first write is its first guarded insert. The order is
+`PerPartition`: one stable order per aggregate type, which keeps every stream's version order, but isn't commit
+order, and there's no order across aggregate types.
+
+**Why it can be late.** The horizon waits for the oldest transaction that holds an id anywhere on the server: a long
+migration, a forgotten open transaction, a prepared transaction, another database. Nothing is skipped; it's only
+late, and the relay reports how late, and why (see [Telemetry](#telemetry)). The relay itself never holds a
+transaction id: its leases are session locks, and its checkpoint writes are short. It polls with backoff, because a
+`NOTIFY` in the append's transaction would serialize the commits of every append.
+
+### The relay's schema is opt-in
+
+The relay's column and index are added per aggregate type by `Create.RelaySource("sales.order")`, in the
+application's migrations. Cairn's own migration only creates the `relays` schema and `relays.checkpoints`, and
+changes no journal table. A relay reads the aggregate types opted in, every one by default, or those listed in
+`TransactionHorizonOptions.AggregateTypes`
+([ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md)).
+
+**Why.** The column and its index cost an index entry per event on every append. #53 measured that cost as within
+the noise (see [Performance](#performance)), but it isn't zero, and an application that never relays an aggregate
+type has no reason to pay it, or to lock its tables and build an index over every event when it upgrades. Inside a
+migration's transaction, `Create.RelaySource` builds the index with a plain `CREATE INDEX`, right for a new or small
+table. In a migration marked `TransactionBehavior.None`, it builds it `CONCURRENTLY`, so appends go on.
+
+### Checkpoints and claims
+
+Progress is kept per relay and aggregate type, in `relays.checkpoints`: the transaction id and the position of the
+last published event. A checkpoint moves only after a publish succeeds. A newly catalogued aggregate type is found
+the next time the relay reads the catalog, and starts from its first event.
+
+Each instance tries to claim each partition with a session advisory lock, `pg_try_advisory_lock`, keyed by a hash of
+the relay's name and the aggregate type, held on a connection of its own. If the connection is lost, so is the claim.
+Several instances share the aggregate types between them.
+
+**Why per aggregate type.** Each aggregate type has its own table and index, can be granted on its own, and can be
+relayed by another instance. A checkpoint per organization would mean a checkpoint and a lease for every tenant; one
+for the whole journal would mean one merged order over every table, which this strategy can't promise anyway.
+
+**Why advisory locks.** They need no table of leases and no expiry: PostgreSQL drops the lock when the session ends,
+and a claim checks every `LockCheckInterval` that its connection still holds it. A lock needs a session, though, so
+the relay needs a session-mode connection to the primary, never one from a pooler that hands out connections per
+transaction, such as PgBouncer in transaction mode.
+
+### Ordering and delivery
+
+**At least once**, in order per stream. A batch is acknowledged only after the publisher completes, so an instance
+that stops between the two publishes the batch again when it restarts, and while a lost claim changes hands two
+instances may briefly publish the same events. A consumer deduplicates on the CloudEvent `id`, and orders a stream's
+events by `aggregateversion`.
+
+A failed publish is retried, the whole batch, with exponential backoff up to a cap, and the checkpoint doesn't move.
+There's no dead-letter queue: an event that can never be published stops its partition. It's logged, counted as
+retries, and shows as lag.
+
+**Why no dead-letter queue.** A relay that skipped an event would publish a stream with a hole in it, and nothing
+downstream could tell. Stopping is visible, and the event is still in the journal when the cause is fixed. An
+application that wants a dead-letter queue builds it into its publisher.
+
+**The publishers.** The Orleans Streams publisher, in `Cairn.Relay`, publishes each aggregate's events on one stream,
+`StreamId.Create(aggregateType, "<organization>/<aggregate id>")`, and its delivery is the stream provider's: memory
+streams lose what's in flight when a silo stops. `Cairn.Relay.Nats` publishes to NATS JetStream through the
+`Escendit.Orleans.Streaming.Nats` provider, one stream per event type and aggregate, and checks each batch against
+the provider's subject and envelope rules before it publishes any of it
+([ADR 0012](decisions/0012-relay-the-journal-to-nats-jetstream.md)).
+
+### The format on the wire
+
+A `RelayedEvent` is a CloudEvent built from the stored row, **as stored, and never upcast**: every stored attribute as
+written, the stored bytes as `data`, `specversion` `1.0`, `subject` the aggregate id, and the extensions
+`organization`, `aggregatetype`, and `aggregateversion`.
+
+**Why as stored.** The bytes are the evidence (see [Rows are CloudEvents](#rows-are-cloudevents)), a consumer reads the
+major from `type`, and upcasting would bring every grain's event registry into the relay. So the relay doesn't depend
+on the core package, and a consumer that needs the current major runs the upcasters itself.
+
+### Where it runs, and erasure
+
+The relay runs on any generic host, as a role of its own. It isn't a grain or a grain service: Orleans can briefly run
+two activations of a grain (see [Conflicts](#conflicts)), and the relay would run as the silo's role.
+
+Erasure doesn't reach what's published. An event erased before the relay reads it is never published. One already
+read into a batch may still be: a failed publish is retried from the batch in memory, without reading the journal
+again. One that's already published is outside the journal, in the broker's retention and whatever consumers stored,
+which the application erases. Checkpoints don't change.
+
 ## Startup validation and health
 
 A silo checks its journal before it becomes active, as a silo lifecycle participant
@@ -448,6 +608,15 @@ once.
 The outcome is the health check `cairn-journal`, tagged `startup` and `ready`
 ([ADR 0002](decisions/0002-ship-a-journal-health-check.md)).
 
+A relay checks its own needs when it starts, through its strategy, connected as the relay is: the schema version,
+each journal table it relays and its columns and rights, and `relays.checkpoints`. An error doesn't stop the host:
+the relay publishes nothing, and checks again until none is found. A missing relay index is a warning, since the relay
+is only slower without it. Each relay has a health check of its own, `cairn-relay:<relay name>`, so two relays in one
+host report apart ([ADR 0008](decisions/0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md)).
+It's degraded while a partition is further behind than `JournalRelayOptions.LagThreshold`, and reports that lag on
+every probe until the partition catches up
+([ADR 0010](decisions/0010-report-a-relays-lag-until-it-catches-up.md)).
+
 **Why.** A misconfigured silo should never take traffic, and a store without its checks is one nobody checked.
 Without these checks, a missing table or right shows up as a failed activation on the first request, and Orleans
 retries a failed read without end. Excess rights don't break anything, so by default they're a warning, but they're
@@ -455,20 +624,27 @@ visible: a silo that could rewrite the journal shouldn't go unnoticed.
 
 ## Roles and least privilege
 
-Cairn expects three database roles, never one:
+Cairn expects three database roles, never one, and a fourth for a relay:
 
 | Role | Needs | Gets it from |
 | --- | --- | --- |
 | The migration role | DDL in the database: creates the `journals` and `snapshots` schemas, the tables, and the grants. | The application. |
 | The silo's role | `SELECT` and `INSERT` on its journal tables; `SELECT`, `INSERT`, and `UPDATE` on its snapshot tables; `USAGE` on the `journals` and `snapshots` schemas and the `journals.position` sequence; `SELECT` on `journals.aggregates` and `journals.schema_version`. | `Create.JournalTable(type, role: "...")`, and Cairn's migration that creates `snapshots`, for roles granted before it. |
 | The eraser's role | `DELETE` and `SELECT` on every journal table and every snapshot table it erases from (all of them, unless it erases by aggregate type), `SELECT` on `journals.aggregates`, `USAGE` on both schemas. | The application. It's never the silo's role. |
+| The relay's role | `SELECT` on the journal tables it relays, `journals.aggregates`, and `journals.schema_version`; `SELECT`, `INSERT`, and `UPDATE` on `relays.checkpoints`; `USAGE` on the `journals` and `relays` schemas. Optionally, membership of `pg_read_all_stats`. | `Create.RelayAccess(role)`, or `Create.RelayAccess(role, aggregateTypes)`, in the application's migrations. `pg_read_all_stats` only from the operator. It's never the silo's role or the eraser's. |
 
 Options name an `NpgsqlDataSource` registered in dependency injection, never a connection string or credentials.
 
 **Why.** The journal is the record of what happened. A silo that can only read and insert can't change that record,
 even with a bug, or when an attacker controls it. A snapshot is only a cache of state, so the silo may replace one,
 but never delete one: the journal alone can always rebuild it. Deleting is rare, deliberate, and done by a separate role, so it
-can be audited on its own.
+can be audited on its own. The relay only reads the journal, and writes nothing but its checkpoints.
+
+**Why `pg_read_all_stats` is optional.** Without it, PostgreSQL shows a role only its own sessions, so the relay can't
+say whose transaction holds its horizon back. The right is read-only but server-wide, and shows every session's query
+text, which may hold data. So it's the operator's choice: `Create.RelayAccess` never grants it, and the startup
+checks don't report it
+([ADR 0008](decisions/0008-name-a-health-check-per-relay-and-read-open-transactions-optionally.md)).
 
 ## Telemetry
 
@@ -482,6 +658,12 @@ every read says whether it started from a snapshot. A background write runs afte
 the root of a trace of its own, linked to that read. Ignored snapshots are counted by why, and dropped background
 writes and the queue's length are measured, because a replay wave after a release that changes `TState` shows up
 there first.
+
+The relay reports through the same `ActivitySource` and `Meter` names, which `CairnRelayTelemetry` holds too, since
+the relay doesn't reference the core package: a host that collects the journal's gets the relay's. It reports each
+publish, its batch size, its retries, and the lag from each event's `recorded_at` to its publish, with the relay's
+name and the aggregate type. The transaction horizon adds what holds it back: the age of the oldest committed event it
+holds, and the age of the oldest transaction it can see.
 
 **Why `System.Diagnostics`, not OpenTelemetry.** The host picks its exporter. A library that referenced the
 OpenTelemetry packages would choose their versions for every silo; `System.Diagnostics` is in the runtime, and
@@ -514,6 +696,11 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 - One append costs about 0.7 ms however small it is, so a command that raises several events in one `Execute`
   costs much less per event than several commands.
 - Upcasting costs a few nanoseconds per step, next to a quarter of a microsecond to deserialize an event.
+- The relay's column and index on a journal table cost an append less than the benchmarks can tell apart from noise:
+  +0.0 to +3.3 % in the second of #53's runs, and +0.4 % with `pgbench`. The first run's +11.9 % at 100 events a write
+  didn't repeat (see [Benchmarks](benchmarks.md#results-relay)). A table that isn't relayed is version 1's.
+- The relay reads and checkpoints tens of thousands of events per second with a publisher that costs nothing: about
+  63,000 a second at the default `BatchSize` of 100, and about 92,000 at 1,000. A broker, not the relay, sets the pace.
 
 ## History
 
@@ -537,3 +724,11 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
   `pg_read_all_stats`.
 - [ADR 0009](decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md) (#53): the relay's
   column and index are opt-in, per aggregate type, with `Create.RelaySource`.
+- [ADR 0010](decisions/0010-report-a-relays-lag-until-it-catches-up.md) (#72): a relay's lag is reported on every probe
+  until the partition catches up.
+- [ADR 0011](decisions/0011-give-the-state-a-typed-envelope.md) (#33): the state folds each event in a typed
+  envelope, through a generated `Apply`.
+- [ADR 0012](decisions/0012-relay-the-journal-to-nats-jetstream.md) (#68): the relay publishes to NATS JetStream
+  through the `Escendit.Orleans.Streaming.Nats` stream provider, in a sixth package.
+- #31: an organization can be erased from some aggregate types only.
+- Epic #45: version 2, with snapshots and the relay, and its documentation (#54).
