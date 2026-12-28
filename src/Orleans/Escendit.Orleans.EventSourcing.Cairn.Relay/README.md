@@ -20,9 +20,14 @@ services.Configure<OrleansStreamPublisherOptions>(options => options.StreamProvi
   aggregate id, and the extensions `organization`, `aggregatetype`, and `aggregateversion`. Consumers deduplicate on
   `Id`, and order a stream's events by `AggregateVersion`.
 - `OrleansStreamJournalEventPublisher` publishes each aggregate's events to one Orleans stream,
-  `StreamId.Create(aggregateType, "<organization>/<aggregate id>")`. `OrleansStreamPublisherOptions.StreamIdMapper` and
-  `ItemMapper` change the stream and the item for a stream provider with its own conventions. Its delivery is the stream
-  provider's: memory streams lose what's in flight when a silo stops.
+  `StreamId.Create(aggregateType, "<organization>/<aggregate id>")`, as streams of `RelayedEvent`: subscribe with
+  `GetStream<RelayedEvent>`, since Orleans binds a stream to one item type in a process.
+  `OrleansStreamPublisherOptions.StreamIdMapper` changes the stream, and `OrleansStreamJournalEventPublisher<TItem>`
+  publishes another item type, on streams of that type, for a stream provider with its own conventions. Create it
+  with `relay.WithPublisher(services => new OrleansStreamJournalEventPublisher<TItem>(services, options, mapItem))`.
+  Its delivery is the stream provider's: memory streams lose what's in flight when a silo stops.
+- `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` publishes to NATS JetStream, through the
+  `Escendit.Orleans.Streaming.Nats` stream provider: `relay.WithNatsStreamsPublisher("nats")`.
 - Another broker is an `IJournalEventPublisher` of your own.
 - The relay publishes nothing while its strategy's startup checks find an error. Each relay has a health check,
   `cairn-relay:<relay name>`, tagged `startup` and `ready`: unhealthy until the checks pass and once the relay has

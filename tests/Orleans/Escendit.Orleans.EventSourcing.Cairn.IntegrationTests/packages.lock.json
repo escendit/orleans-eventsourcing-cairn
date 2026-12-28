@@ -126,6 +126,15 @@
           "OpenTelemetry": "1.22.0"
         }
       },
+      "Testcontainers.Nats": {
+        "type": "Direct",
+        "requested": "[4.17.0, )",
+        "resolved": "4.17.0",
+        "contentHash": "SIiej46i0UplRd10/6LB0QLQADc9iWqWTpeBzuzM/7QxE7GHV70fe5ZeTXhpiQmhadZcnTI+brISmrsfIIU3Sw==",
+        "dependencies": {
+          "Testcontainers": "4.17.0"
+        }
+      },
       "Testcontainers.PostgreSql": {
         "type": "Direct",
         "requested": "[4.17.0, )",
@@ -150,6 +159,14 @@
         "type": "Transitive",
         "resolved": "2.7.0",
         "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
+      "CloudNative.CloudEvents.SystemTextJson": {
+        "type": "Transitive",
+        "resolved": "2.9.0",
+        "contentHash": "gkf4+RRR8W4VmB7hZr0Wie5VYz+oRKJnuj5CLtyKANa+Yq+eynMqVBnmnjWf8hvgCVDAzyvM2iq6THZageO8jA==",
+        "dependencies": {
+          "CloudNative.CloudEvents": "2.9.0"
+        }
       },
       "Docker.DotNet.Enhanced": {
         "type": "Transitive",
@@ -872,6 +889,38 @@
         "resolved": "5.0.0",
         "contentHash": "dDoKi0PnDz31yAyETfRntsLArTlVAVzUzCIvvEDsDsucrl33Dl8pIJG06ePTJTI3tGpeyHS9Cq7Foc/s4EeKcg=="
       },
+      "NATS.Client.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.4.1",
+        "contentHash": "G+8rJz42ova/EzzHoSa85Y8WR4BkYV2O8LLwRIgSzJynOX/Kr2ZAUsXcHr6NKtQUhVA4nye45dBgCLUBpsjMVA==",
+        "dependencies": {
+          "Microsoft.Extensions.Primitives": "6.0.0"
+        }
+      },
+      "NATS.Client.Core": {
+        "type": "Transitive",
+        "resolved": "3.4.1",
+        "contentHash": "zZWYC86Q6dFsFypcLq5LC9+JlZYcY15yZGySASXjcamS8YSH32DhYAWD5A6P1xcCPezxjEUTdNCmk1qKeQ8yQg==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "6.0.1",
+          "Microsoft.Extensions.Primitives": "6.0.0",
+          "NATS.Client.Abstractions": "3.4.1",
+          "NATS.NKeys": "1.0.1"
+        }
+      },
+      "NATS.Client.JetStream": {
+        "type": "Transitive",
+        "resolved": "3.4.1",
+        "contentHash": "E7VyM76sdcrqEN8pjMmZhxfX1r02LMLnk5qcMVCbKeK+73NP6YEWQKAHGh7V5Ltwvzdc7grtZzINYKL+VekSsg==",
+        "dependencies": {
+          "NATS.Client.Core": "3.4.1"
+        }
+      },
+      "NATS.NKeys": {
+        "type": "Transitive",
+        "resolved": "1.0.1",
+        "contentHash": "xtURX0fexmMd10noG3Uc8gFgwaH7QLQxxgdaVoQKFo0+8a4blwe8vPGgY2S5pzeVYcRXyjlIoA4AR4JgtThyjQ=="
+      },
       "Newtonsoft.Json": {
         "type": "Transitive",
         "resolved": "13.0.4",
@@ -1118,6 +1167,14 @@
           "Microsoft.Orleans.Streaming": "[10.4.2, )"
         }
       },
+      "escendit.orleans.eventsourcing.cairn.relay.nats": {
+        "type": "Project",
+        "dependencies": {
+          "CloudNative.CloudEvents": "[2.9.0, )",
+          "Escendit.Orleans.EventSourcing.Cairn.Relay": "[10.4.2, )",
+          "Escendit.Orleans.Streaming.Nats": "[10.4.2, )"
+        }
+      },
       "escendit.orleans.eventsourcing.cairn.relay.postgresql": {
         "type": "Project",
         "dependencies": {
@@ -1130,6 +1187,25 @@
         "dependencies": {
           "Escendit.Orleans.EventSourcing.Cairn": "[10.4.2, )",
           "Microsoft.Orleans.EventSourcing": "[10.4.2, )"
+        }
+      },
+      "CloudNative.CloudEvents": {
+        "type": "CentralTransitive",
+        "requested": "[2.9.0, )",
+        "resolved": "2.9.0",
+        "contentHash": "Qh8/MS3YBI78Q5+AVXN/hNQZkhFW5OyDHdn4Wi05ZzlylKOsTypBiQQ1u0U8iOZ24HMe8Hc0VH2CIwnY4YTGEA=="
+      },
+      "Escendit.Orleans.Streaming.Nats": {
+        "type": "CentralTransitive",
+        "requested": "[10.4.2, )",
+        "resolved": "10.4.2",
+        "contentHash": "U8eBUXUQQUDJxdw4hKBj+ShzBXymNw2UscKhCCQnZdhTYjDxDx+frDVxIw4g7CLmysi91mclA6oeh1X96W3+LQ==",
+        "dependencies": {
+          "CloudNative.CloudEvents": "2.9.0",
+          "CloudNative.CloudEvents.SystemTextJson": "2.9.0",
+          "Microsoft.Orleans.Streaming": "10.4.2",
+          "NATS.Client.Core": "3.4.1",
+          "NATS.Client.JetStream": "3.4.1"
         }
       },
       "FluentMigrator": {

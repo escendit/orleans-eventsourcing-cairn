@@ -27,6 +27,16 @@
     <PackageVersion Include="Microsoft.Orleans.Sdk" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
   </ItemGroup>
+  <!--
+    NATS JetStream (ADR 0012), for Escendit.Orleans.EventSourcing.Cairn.Relay.Nats only: the stream provider its
+    publisher writes through (Apache-2.0), which is versioned after the Orleans version like Cairn, so it uses
+    $(OrleansVersion); and the CloudEvents SDK (Apache-2.0), the provider's stream item, at the version the provider
+    is built against. The provider brings in NATS.Client.Core and NATS.Client.JetStream (Apache-2.0).
+  -->
+  <ItemGroup>
+    <PackageVersion Include="Escendit.Orleans.Streaming.Nats" Version="$(OrleansVersion)" />
+    <PackageVersion Include="CloudNative.CloudEvents" Version="2.9.0" />
+  </ItemGroup>
   <!-- Hosting: the journal health check (ADR 0002), and the relay's BackgroundService and cairn-relay health check
        (ADR 0007). Same version as the Microsoft.Extensions.* packages Orleans brings in. -->
   <ItemGroup>
@@ -68,6 +78,8 @@
     <PackageVersion Include="coverlet.MTP" Version="10.1.1" />
     <!-- PostgreSQL in Docker for the integration tests and benchmarks (MIT). -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!-- NATS with JetStream in Docker for the relay's NATS integration tests (MIT), at the Testcontainers version. -->
+    <PackageVersion Include="Testcontainers.Nats" Version="4.17.0" />
     <!--
       A host's OpenTelemetry setup in the integration tests only, to check that Npgsql's spans nest under Cairn's: the
       SDK and its in-memory exporter (Apache-2.0), and AddNpgsql() (PostgreSQL), at the same version as Npgsql. The

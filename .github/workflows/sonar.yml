@@ -88,8 +88,10 @@ jobs:
       - name: Build
         run: dotnet build -c Release --no-restore
 
-      # Coverage covers the five packages only: test assemblies, third-party assemblies, and generated code
+      # Coverage covers the six packages only: test assemblies, third-party assemblies, and generated code
       # (Orleans and System.Text.Json source generation mark it with GeneratedCodeAttribute) are excluded.
+      # --coverlet-exclude replaces coverlet.MTP's default excludes. For a test project that references
+      # Escendit.Orleans.Streaming.Nats, those include [Escendit.Orleans.*]*, which drops every Cairn assembly too.
       - name: Unit tests
         run: >-
           dotnet test
@@ -100,6 +102,7 @@ jobs:
           --coverlet
           --coverlet-output-format opencover
           --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*'
           --coverlet-exclude-by-attribute GeneratedCodeAttribute
 
       - name: Generator unit tests
@@ -112,6 +115,7 @@ jobs:
           --coverlet
           --coverlet-output-format opencover
           --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*'
           --coverlet-exclude-by-attribute GeneratedCodeAttribute
 
       - name: Relay unit tests
@@ -124,6 +128,7 @@ jobs:
           --coverlet
           --coverlet-output-format opencover
           --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*'
           --coverlet-exclude-by-attribute GeneratedCodeAttribute
 
       - name: Relay PostgreSQL unit tests
@@ -136,6 +141,20 @@ jobs:
           --coverlet
           --coverlet-output-format opencover
           --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*'
+          --coverlet-exclude-by-attribute GeneratedCodeAttribute
+
+      - name: Relay NATS unit tests
+        run: >-
+          dotnet test
+          --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests
+          -c Release --no-build
+          --results-directory "${{ runner.temp }}/test-results/unit-relay-nats"
+          --report-xunit-trx
+          --coverlet
+          --coverlet-output-format opencover
+          --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*'
           --coverlet-exclude-by-attribute GeneratedCodeAttribute
 
       - name: Integration tests
@@ -148,6 +167,7 @@ jobs:
           --coverlet
           --coverlet-output-format opencover
           --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*'
+          --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*'
           --coverlet-exclude-by-attribute GeneratedCodeAttribute
 
       # Runs only when the build and every test passed, so a failed run never publishes partial coverage.

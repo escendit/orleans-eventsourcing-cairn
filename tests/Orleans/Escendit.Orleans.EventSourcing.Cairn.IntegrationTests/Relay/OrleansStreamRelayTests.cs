@@ -139,13 +139,14 @@ public class OrleansStreamRelayTests(PostgreSqlContainerFixture postgres)
         }
     }
 
-    // A client-side subscriber to one stream, which completes All once it has received a number of events.
+    // A client-side subscriber to one stream, as a stream of RelayedEvent, the type the publisher publishes on, which
+    // completes All once it has received a number of events.
     private sealed class Subscriber
     {
         private readonly List<RelayedEvent> _received = [];
         private readonly TaskCompletionSource _all = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly int _expected;
-        private StreamSubscriptionHandle<object>? _handle;
+        private StreamSubscriptionHandle<RelayedEvent>? _handle;
 
         private Subscriber(int expected) => _expected = expected;
 
@@ -159,7 +160,7 @@ public class OrleansStreamRelayTests(PostgreSqlContainerFixture postgres)
         {
             var subscriber = new Subscriber(expected);
             var stream = cluster.Client.GetStreamProvider(StreamProvider)
-                .GetStream<object>(StreamId.Create(streamNamespace, key));
+                .GetStream<RelayedEvent>(StreamId.Create(streamNamespace, key));
             subscriber._handle = await stream.SubscribeAsync((item, _) => subscriber.OnNext(item));
             return subscriber;
         }
@@ -177,11 +178,11 @@ public class OrleansStreamRelayTests(PostgreSqlContainerFixture postgres)
             }
         }
 
-        private Task OnNext(object item)
+        private Task OnNext(RelayedEvent item)
         {
             lock (_received)
             {
-                _received.Add((RelayedEvent)item);
+                _received.Add(item);
                 if (_received.Count == _expected)
                 {
                     _all.TrySetResult();

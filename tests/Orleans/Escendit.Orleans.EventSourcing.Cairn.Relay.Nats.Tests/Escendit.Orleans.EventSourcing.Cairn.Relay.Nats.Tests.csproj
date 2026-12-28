@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The unit tests of Escendit.Orleans.EventSourcing.Cairn.Relay.Nats, with no I/O. They never reference the core Cairn
+    package, nor the shared test project that does: the relay never upcasts, and doesn't depend on it. Tests that need
+    NATS go in the integration tests.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The package version check, shared as source with the other unit test projects. -->
+    <Compile Include="../Shared/Versioning/PackageVersion.cs" Link="Versioning/PackageVersion.cs" />
+    <!--
+      The relay's unit tests' fakes, shared as source: the stream provider that records what's published, the one that
+      binds a stream to one item type, and the strategy a relay needs to be added.
+    -->
+    <Compile Include="../Escendit.Orleans.EventSourcing.Cairn.Relay.Tests/Fakes/RecordingStreamProvider.cs" Link="Fakes/RecordingStreamProvider.cs" />
+    <Compile Include="../Escendit.Orleans.EventSourcing.Cairn.Relay.Tests/Fakes/SingleTypeStreamProvider.cs" Link="Fakes/SingleTypeStreamProvider.cs" />
+    <Compile Include="../Escendit.Orleans.EventSourcing.Cairn.Relay.Tests/Fakes/FakeRelayStrategy.cs" Link="Fakes/FakeRelayStrategy.cs" />
+    <Compile Include="../Escendit.Orleans.EventSourcing.Cairn.Relay.Tests/Fakes/RelayLog.cs" Link="Fakes/RelayLog.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!--
+      The committed event fixtures, read from the output directory as the core's unit tests read them, but loaded as
+      relayed events, without the core package. Never edited (see docs/agents/testing.md).
+    -->
+    <None Include="../Escendit.Orleans.EventSourcing.Cairn.Tests/Fixtures/Events/**/*.json" Link="Fixtures/Events/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -9,7 +9,8 @@ Rules for everything under `tests/`, on top of the root [`AGENTS.md`](../AGENTS.
   PascalCase with no underscores (CA1707 is an error here too). Both have an XML `<summary>`.
 - **Where:** unit tests, with no I/O, in the unit test project of the package under test:
   `Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests` for the three journal packages, and
-  `Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests` and `….Cairn.Relay.PostgreSQL.Tests` for the relay's,
+  `Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests`, `….Cairn.Relay.PostgreSQL.Tests`, and
+  `….Cairn.Relay.Nats.Tests` for the relay's,
   which never reference the core package. Tests that need PostgreSQL or a silo go in
   `Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests`, on the assembly's PostgreSQL fixture and
   `Microsoft.Orleans.TestingHost`. Each test uses its own database, schema, organization, or aggregate id. Code the

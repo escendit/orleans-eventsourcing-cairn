@@ -1,4 +1,4 @@
-# Commands
+﻿# Commands
 
 Every command an agent needs, run from the repository root. Use these, and don't infer others from READMEs, project
 files, or scripts. If a command you need isn't here, report it as a blocker instead of guessing, and propose adding
@@ -12,7 +12,7 @@ The SDK is pinned by `global.json` (.NET 10). If it's missing, report it. Don't 
 dotnet restore --locked-mode    # exactly what the committed lock files say, as CI does
 dotnet build -c Release         # warnings are errors
 dotnet test                     # Microsoft.Testing.Platform runner, configured in global.json
-dotnet pack -c Release -o "$(mktemp -d)"   # the five packages, written outside the repository
+dotnet pack -c Release -o "$(mktemp -d)"   # the six packages, written outside the repository
 ```
 
 The full local gate:
@@ -31,6 +31,7 @@ dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests  
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators.Tests   # generator and analyzer
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Tests        # the relay's unit tests
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL.Tests   # and its provider's
+dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests   # and its NATS publisher's
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.IntegrationTests   # integration tests
 dotnet test --solution Solution.slnx -c Release --list-tests --no-build                     # discovery check
 ```
@@ -71,12 +72,15 @@ reports written outside the repository:
 ```sh
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests -c Release \
   --results-directory "$(mktemp -d)" --coverlet --coverlet-output-format opencover \
-  --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*' --coverlet-exclude-by-attribute GeneratedCodeAttribute
+  --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*' \
+  --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*' --coverlet-exclude-by-attribute GeneratedCodeAttribute
 ```
 
-`--coverlet-include` keeps the five packages and drops the test assemblies. `--coverlet-exclude-by-attribute` drops
-generated code (Orleans and System.Text.Json source generation mark it). Use the same options for the integration
-tests.
+`--coverlet-include` keeps the six packages and drops the test assemblies. `--coverlet-exclude` replaces coverlet's
+default excludes, which, for a project that references `Escendit.Orleans.Streaming.Nats`, hold `[Escendit.Orleans.*]*`
+and so drop every Cairn assembly. `--coverlet-exclude-by-attribute` drops generated code (Orleans and
+System.Text.Json source generation mark it). Use the same options for every test project, the integration tests
+included.
 
 ## Agent runs
 

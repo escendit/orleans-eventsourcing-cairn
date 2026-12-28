@@ -26,6 +26,7 @@ Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in relea
 - [Startup checks and health](#startup-checks-and-health)
 - [Telemetry](#telemetry)
 - [For grain authors](#for-grain-authors)
+- [Relaying to NATS JetStream](#relaying-to-nats-jetstream)
 - [Erasing an organization](#erasing-an-organization)
 - [Limits](#limits)
 - [Versioning](#versioning)
@@ -43,8 +44,9 @@ Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in relea
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, and `Create.JournalTable` for the application's migrations. | Whatever runs the application's migrations. |
 | `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which publishes stored events to a broker. In development for version 2: it holds no relay yet. | The relay's host. |
 | `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider. In development for version 2. | The relay's host. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher, through the `Escendit.Orleans.Streaming.Nats` stream provider. In development for version 2. | The relay's host, to relay to NATS. |
 
-The five packages share one version (see [Versioning](#versioning)).
+The six packages share one version (see [Versioning](#versioning)).
 
 ## Installing
 
@@ -54,12 +56,13 @@ dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL --prerelease
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations --prerelease
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay --prerelease              # the relay, once released
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL --prerelease
+dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay.Nats --prerelease         # to relay to NATS JetStream
 ```
 
 A release candidate is a NuGet prerelease: `dotnet add package` installs it only with `--prerelease`, or with an
 explicit version such as `--version 10.4.2-rc.1`. Without either, it takes the latest stable version.
 
-The five packages must have the same version, in every project that references them (see [Versioning](#versioning)).
+The six packages must have the same version, in every project that references them (see [Versioning](#versioning)).
 
 ## Verifying a package
 
@@ -834,6 +837,63 @@ The journal stores the bytes your `JsonTypeInfo` writes, exactly, in a `json` co
   same reason: a command whose event can't be stored fails instead.
 - **Clearing** isn't supported: `ClearStoredState` throws. Erase an organization's events with `IJournalEraser`.
 
+## Relaying to NATS JetStream
+
+`Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` publishes a relay's events to NATS JetStream, through the
+[`Escendit.Orleans.Streaming.Nats`](https://github.com/escendit/orleans-streaming-nats) stream provider, so Orleans and
+non-Orleans consumers read the same messages
+([ADR 0012](docs/decisions/0012-relay-the-journal-to-nats-jetstream.md)). It's in development for version 2.
+
+```csharp
+// The relay's host: a cluster client (or a silo) with the NATS stream provider and its connection.
+builder.Services.AddSingleton<INatsConnection>(_ => new NatsConnection(new NatsOpts { Url = natsUrl }));
+builder.UseOrleansClient(client => client.AddNatsStreams("nats", options => options.TypePrefix = "com.example."));
+
+builder.Services.AddNpgsqlDataSource(relayConnectionString, serviceKey: "relay-db");
+builder.Services.AddCairnRelay("orders-to-nats", relay => relay
+    .WithNatsStreamsPublisher("nats")
+    .UsePostgreSql("relay-db", postgres => postgres.UseTransactionHorizon()));
+```
+
+- **The type prefix is the provider's.** The relay reads `NatsStreamOptions.TypePrefix` from the provider registered
+  under the name, and every event type it publishes must start with it: `com.example.` for
+  `com.example.sales.order.placed.v1`. Configure it the same way in every silo and client of the provider.
+- **Each event is published as stored, as the provider's CloudEvent**: `id`, `source`, `type`, `time` (`occurred_at`),
+  `datacontenttype`, `dataschema`, and `subject` (the aggregate id) as written, the stored bytes as `data`, and the
+  extensions `organization`, `aggregatetype`, `aggregateversion`, `partitionkey`, `authtype`, `authid`, `raisedat`,
+  and `recordedat`, with `dataref`, `correlationid`, `causationid`, `traceparent`, and `tracestate` when the row has
+  them. The provider writes them as `ce-*` headers, and decodes the ones it doesn't know, such as `aggregateversion`,
+  as strings.
+- **One stream per event type and aggregate.** The event `com.example.sales.order.placed.v1` of `org-01/order-0001`
+  is on the Orleans stream `StreamId.Create("sales.order.placed.v1", "org-01/order-0001")`, and the NATS subject
+  `events.{partition}.org-01.sales.order.placed.v1.order-0001`. A consumer of several event types of an aggregate
+  subscribes to one stream each, as `IAsyncStream<CloudEvent>`, or reads the subjects.
+- **Order.** Each stream keeps its version order. An event without a stored `partitionkey` gets the provider's
+  default, `{organization}/{domain}/{entity}/{aggregate-id}`, so all event types of an aggregate whose types share
+  `{domain}.{entity}` are in one JetStream partition, in order. A stored `partitionkey` is kept, and puts the event in
+  its own key's partition: order its events by `aggregateversion`.
+- **Duplicates.** JetStream drops an event published again within the stream's `DuplicateWindow` (2 minutes by
+  default), by its `id`, as when a relay publishes again after losing a claim. After it, a consumer de-duplicates on
+  `id`, as for any relay.
+
+**What the provider can't publish.** Its subjects hold the organization, the event type, and the aggregate id, so
+each must fit a NATS subject. The relay checks every event of a batch first, and an event that doesn't fit throws
+`RelayedEventNotPublishableException`, which names its `id`, the attribute, and why, but never the organization or
+the aggregate id. Nothing of the batch is published, and **the partition stops** until the event can be published, as
+for any batch that can never be published: it's logged, counted as retries, and shows as lag. Keep events inside
+these rules:
+
+- the `type` is the prefix, then exactly `{domain}.{entity}.{event}.v{major}`: `com.example.sales.order.line-added.v1`
+  is fine, `com.example.sales.order.line.added.v1` isn't;
+- the organization and the aggregate id are each one subject token: not empty, and no `.`, `*`, `>`, white space,
+  control character, or invisible format character such as U+200B. The organization holds no `/`; the aggregate id
+  may;
+- every event has a `dataschema`, an absolute URI. Cairn doesn't require one, and the provider does;
+- the `datacontenttype` is an RFC 2046 media type, such as `application/json`;
+- an optional attribute that's set isn't blank, and a `traceparent` is W3C's `00-{trace-id}-{parent-id}-{flags}`, in
+  lower-case hex, with ids that aren't all zeros, as `Activity` writes it. Cairn stores whatever `traceparent` the
+  `RequestContext` holds, so a caller that sets one of its own must keep to this.
+
 ## Erasing an organization
 
 Cairn can delete every event of one organization, from every journal table, with its snapshots, in one transaction.
@@ -879,13 +939,14 @@ after the erasure started isn't deleted.
   events, 27 to 39 ms for 10,000. Turn on [snapshots](#snapshots) for an aggregate type whose streams get long.
 - **No outbox or relay yet**, and no way to read the journal across aggregates: `position` is never exposed. The
   relay is in development for version 2 (#45), in `Escendit.Orleans.EventSourcing.Cairn.Relay` and
-  `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`, which don't publish anything yet.
+  `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL`, and isn't released yet. Relaying to NATS JetStream will be
+  an opt-in package of its own, `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats`, in the same release.
 - **PostgreSQL only.**
 - **No import** of a log already stored under `LogStorage`.
 
 ## Versioning
 
-The five packages share one version: the Orleans version they're built against.
+The six packages share one version: the Orleans version they're built against.
 
 | Version | What it is |
 | --- | --- |
