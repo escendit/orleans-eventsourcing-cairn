@@ -1,4 +1,4 @@
-# Commands
+﻿# Commands
 
 Every command an agent needs, run from the repository root. Use these, and don't infer others from READMEs, project
 files, or scripts. If a command you need isn't here, report it as a blocker instead of guessing, and propose adding
@@ -72,12 +72,15 @@ reports written outside the repository:
 ```sh
 dotnet test --project tests/Orleans/Escendit.Orleans.EventSourcing.Cairn.Tests -c Release \
   --results-directory "$(mktemp -d)" --coverlet --coverlet-output-format opencover \
-  --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*' --coverlet-exclude-by-attribute GeneratedCodeAttribute
+  --coverlet-include '[Escendit.Orleans.EventSourcing.Cairn*]*' \
+  --coverlet-exclude '[Escendit.Orleans.Streaming.Nats]*' --coverlet-exclude-by-attribute GeneratedCodeAttribute
 ```
 
-`--coverlet-include` keeps the six packages and drops the test assemblies. `--coverlet-exclude-by-attribute` drops
-generated code (Orleans and System.Text.Json source generation mark it). Use the same options for the integration
-tests.
+`--coverlet-include` keeps the six packages and drops the test assemblies. `--coverlet-exclude` replaces coverlet's
+default excludes, which, for a project that references `Escendit.Orleans.Streaming.Nats`, hold `[Escendit.Orleans.*]*`
+and so drop every Cairn assembly. `--coverlet-exclude-by-attribute` drops generated code (Orleans and
+System.Text.Json source generation mark it). Use the same options for every test project, the integration tests
+included.
 
 ## Agent runs
 
