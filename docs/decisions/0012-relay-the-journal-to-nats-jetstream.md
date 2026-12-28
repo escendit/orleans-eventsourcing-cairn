@@ -19,7 +19,7 @@ rejects both:
   `TypePrefix` (`sales.order.placed.v1`), and the key is `{organization}/{aggregate-id}`.
 
 #52 gave the Orleans Streams publisher two seams, the stream id (`RelayedEvent → StreamId`) and the stream item
-(`RelayedEvent → object`), with ADR 0007's mapping as the default.
+(`RelayedEvent → object`), with ADR 0007's mapping as the default. It published every item on a stream of `object`.
 
 What the provider (10.4.2) does with an event, before it publishes any event of the batch:
 
@@ -66,10 +66,15 @@ services.AddCairnRelay("orders-to-nats", relay => relay
 in the relay's host, by a cluster client or a silo (`AddNatsStreams`). Like the Orleans Streams publisher, it publishes
 a batch's events one at a time, in order, and stops at the first that fails. `Cairn.Relay`'s API doesn't change.
 
-It publishes on streams of `CloudEvent` (`GetStream<CloudEvent>`), and doesn't reuse the Orleans Streams publisher
-with #52's seams, which gets every stream as a stream of `object`. Orleans binds a stream to one item type in a
+It publishes on streams of `CloudEvent` (`GetStream<CloudEvent>`). Orleans binds a stream to one item type in a
 process: a relay in a silo whose grains use the stream, or in a client that subscribes to it, as `CloudEvent`, as the
-provider's consumers do, would fail every publish with a type mismatch, and stop the partition.
+provider's consumers do, would fail every publish on a stream of `object` with a type mismatch, and stop the partition.
+
+So the Orleans Streams publisher's item seam is typed. `OrleansStreamJournalEventPublisher<TItem>` takes a
+`RelayedEvent → TItem` mapping, and publishes on streams of `TItem`. `OrleansStreamJournalEventPublisher` publishes
+the `RelayedEvent` itself, on streams of `RelayedEvent`, and its options keep the stream id seam only. The NATS
+publisher checks the batch, then publishes through `OrleansStreamJournalEventPublisher<CloudEvent>`, with the
+provider's stream and its CloudEvent as the two mappings.
 
 The relay reads the provider's `TypePrefix` from the provider's own options, named after it, so the two can't
 disagree, and an application sets it once.
@@ -117,9 +122,9 @@ can keep its ids and types inside them.
 
 ## Alternatives
 
-- **Reuse the Orleans Streams publisher with #52's two seams.** Rejected: it gets its streams as streams of `object`,
-  which fails beside any consumer of the same stream in the process (see [Through Orleans Streams](#through-orleans-streams)).
-  The seams stay, for providers whose consumers use `object` too.
+- **Reuse the Orleans Streams publisher with #52's two seams as they were.** Rejected: it got its streams as streams
+  of `object`, which fails beside any consumer of the same stream in the process (see
+  [Through Orleans Streams](#through-orleans-streams)). The item seam is typed instead.
 - **Publish straight to JetStream**, with the NATS client and no Orleans. Rejected for now: it needs no cluster client
   in the relay's host, but the provider's subject, partition, header, and envelope rules are internal, so Cairn would
   copy them, and they'd drift. It's worth taking up again if the provider makes them public.
@@ -153,5 +158,8 @@ can keep its ids and types inside them.
 - **The provider's envelope validator is internal**, so the unit tests check the mapping against the provider's
   public mapper, and the integration tests check that the provider accepts every fixture. escendit/orleans-streaming-nats#74
   asks for it to be public; the unit tests use it once it is.
+- **The Orleans Streams publisher's streams are typed.** A consumer of its default subscribes with
+  `GetStream<RelayedEvent>`, not `GetStream<object>`, and `OrleansStreamPublisherOptions.ItemMapper` is gone: a
+  provider with its own item type uses `OrleansStreamJournalEventPublisher<TItem>`. Neither has shipped.
 - ADR 0007's wire format gains `raisedat` and `recordedat` on NATS only. The Orleans Streams publisher's default,
   `RelayedEvent` itself, already carries both.
