@@ -123,9 +123,10 @@ Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.Sev
 Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher
 Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher.OrleansStreamJournalEventPublisher(System.IServiceProvider! services, Microsoft.Extensions.Options.IOptions<Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions!>! options) -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher.PublishAsync(string! aggregateType, System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! events, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher<TItem>
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher<TItem>.OrleansStreamJournalEventPublisher(System.IServiceProvider! services, Microsoft.Extensions.Options.IOptions<Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions!>! options, System.Func<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!, TItem>! itemMapper) -> void
+Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamJournalEventPublisher<TItem>.PublishAsync(string! aggregateType, System.Collections.Generic.IReadOnlyList<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!>! events, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions
-Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.ItemMapper.get -> System.Func<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!, object!>!
-Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.ItemMapper.set -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.OrleansStreamPublisherOptions() -> void
 Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.StreamIdMapper.get -> System.Func<Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent!, Orleans.Runtime.StreamId>!
 Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.StreamIdMapper.set -> void
@@ -152,7 +153,6 @@ static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.oper
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPartition? right) -> bool
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.operator !=(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? right) -> bool
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding.operator ==(Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? left, Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayValidationFinding? right) -> bool
-static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultItem(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> object!
 static Escendit.Orleans.EventSourcing.Cairn.Relay.Streams.OrleansStreamPublisherOptions.DefaultStreamId(Escendit.Orleans.EventSourcing.Cairn.Relay.RelayedEvent! relayedEvent) -> Orleans.Runtime.StreamId
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck
 Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck.Fail = 2 -> Escendit.Orleans.EventSourcing.Cairn.Relay.Strategies.RelayPrivilegeCheck

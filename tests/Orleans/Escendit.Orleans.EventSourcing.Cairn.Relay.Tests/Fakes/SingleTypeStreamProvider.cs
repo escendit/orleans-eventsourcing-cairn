@@ -1,7 +1,7 @@
 ﻿// Licensed to the Escendit GmbH under one or more agreements.
 // The Escendit GmbH licenses this file to you under the Apache License 2.0.
 
-namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests.Fakes;
+namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Tests.Fakes;
 
 using System.Collections.Concurrent;
 using global::Orleans.Runtime;

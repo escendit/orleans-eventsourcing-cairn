@@ -6,8 +6,9 @@ namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Streams;
 using global::Orleans.Runtime;
 
 /// <summary>
-/// Options for <see cref="OrleansStreamJournalEventPublisher"/>: the stream provider it publishes to, and how it maps
-/// a relayed event to a stream and to a stream item.
+/// Options for <see cref="OrleansStreamJournalEventPublisher"/> and
+/// <see cref="OrleansStreamJournalEventPublisher{TItem}"/>: the stream provider they publish to, and the stream an
+/// event is published on.
 /// </summary>
 public sealed class OrleansStreamPublisherOptions
 {
@@ -25,13 +26,6 @@ public sealed class OrleansStreamPublisherOptions
     public Func<RelayedEvent, StreamId> StreamIdMapper { get; set; } = DefaultStreamId;
 
     /// <summary>
-    /// Gets or sets the item an event is published as, for a stream provider with its own conventions, such as one
-    /// that only accepts a CloudEvents SDK type. The default publishes the <see cref="RelayedEvent"/> itself.
-    /// </summary>
-    /// <value>The mapping.</value>
-    public Func<RelayedEvent, object> ItemMapper { get; set; } = DefaultItem;
-
-    /// <summary>
     /// Returns the stream of an event's aggregate: the namespace is its aggregate type, and the key
     /// <c>&lt;organization&gt;/&lt;aggregate id&gt;</c>, so each aggregate's events go to one stream, in order.
     /// </summary>
@@ -41,16 +35,5 @@ public sealed class OrleansStreamPublisherOptions
     {
         ArgumentNullException.ThrowIfNull(relayedEvent);
         return StreamId.Create(relayedEvent.AggregateType, $"{relayedEvent.Organization}/{relayedEvent.Subject}");
-    }
-
-    /// <summary>
-    /// Returns the event itself, as the stream item.
-    /// </summary>
-    /// <param name="relayedEvent">The event.</param>
-    /// <returns>The same event.</returns>
-    public static object DefaultItem(RelayedEvent relayedEvent)
-    {
-        ArgumentNullException.ThrowIfNull(relayedEvent);
-        return relayedEvent;
     }
 }

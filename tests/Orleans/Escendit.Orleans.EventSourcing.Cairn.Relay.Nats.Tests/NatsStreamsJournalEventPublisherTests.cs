@@ -4,7 +4,6 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests;
 
 using CloudNative.CloudEvents;
-using Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests.Fixtures;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Tests.Fakes;
 using Escendit.Orleans.Streaming.Nats.Configuration;
