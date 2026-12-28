@@ -22,7 +22,7 @@ public class RelayedEventNatsCheckTests
     /// </summary>
     /// <value>The values.</value>
     public static TheoryData<string> InvalidTokens =>
-        [string.Empty, "order.01", "order*", "order>", "order 01", "order\t01", "order​01", "order﻿01", "order‮01"];
+        [string.Empty, "order.01", "order*", "order>", "order 01", "order\t01", "order\u200B01", "order\uFEFF01", "order\u202E01"];
 
     /// <summary>
     /// Gets types the provider can never publish: another prefix, too few or too many tokens, a major that isn't

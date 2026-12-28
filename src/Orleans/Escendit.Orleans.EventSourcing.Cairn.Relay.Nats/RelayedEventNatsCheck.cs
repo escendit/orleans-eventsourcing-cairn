@@ -69,7 +69,7 @@ internal static class RelayedEventNatsCheck
         ArgumentNullException.ThrowIfNull(relayedEvent);
         ArgumentNullException.ThrowIfNull(typePrefix);
 
-        var (attribute, reason) = FindType(relayedEvent.Type, typePrefix)
+        var problem = FindType(relayedEvent.Type, typePrefix)
             ?? FindToken("organization", relayedEvent.Organization, allowSlash: false)
             ?? FindToken("subject", relayedEvent.Subject, allowSlash: true)
             ?? FindUriReference("source", relayedEvent.Source)
@@ -80,9 +80,10 @@ internal static class RelayedEventNatsCheck
             ?? FindTraceParent(relayedEvent.TraceParent)
             ?? FindOptional("tracestate", relayedEvent.TraceState)
             ?? FindRequired("authtype", relayedEvent.AuthType)
-            ?? FindRequired("authid", relayedEvent.AuthId)
-            ?? default;
-        return attribute is null ? null : new RelayedEventNotPublishableException(relayedEvent.Id, attribute, reason!);
+            ?? FindRequired("authid", relayedEvent.AuthId);
+        return problem is ({ } attribute, { } reason)
+            ? new RelayedEventNotPublishableException(relayedEvent.Id, attribute, reason)
+            : null;
     }
 
     /// <summary>
