@@ -4,6 +4,7 @@
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests;
 
 using CloudNative.CloudEvents;
+using Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests.Fakes;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Nats.Tests.Fixtures;
 using Escendit.Orleans.EventSourcing.Cairn.Relay.Tests.Fakes;
 using Escendit.Orleans.Streaming.Nats.Configuration;
@@ -48,6 +49,28 @@ public class NatsStreamsJournalEventPublisherTests
                 (StreamId.Create("sales.order.line-added.v1", "org-01/order-12345"), lineAdded.Id.ToString()),
             ],
             _streams.Published.Select(published => (published.Stream, Assert.IsType<CloudEvent>(published.Item).Id)));
+    }
+
+    /// <summary>
+    /// The events are published on streams of CloudEvents, which is how the provider's consumers request them: Orleans
+    /// binds a stream to one item type in a process, so a relay beside a grain or a client that uses the stream would
+    /// otherwise fail every publish.
+    /// </summary>
+    /// <returns>A task that completes when the test has run.</returns>
+    [Fact]
+    public async Task GivenStreamUsedAsCloudEventsInTheHostWhenPublishingThenPublishesOnIt()
+    {
+        var relayedEvent = RelayedEventFixture.Valid();
+        var streams = new SingleTypeStreamProvider(_streams);
+        _ = streams.GetStream<CloudEvent>(StreamId.Create("sales.order.placed.v1", "org-01/order-12345"));
+        var services = new ServiceCollection().AddKeyedSingleton<IStreamProvider>(ProviderName, streams);
+        services.AddOptions<NatsStreamOptions>(ProviderName).Configure(options => options.TypePrefix = "com.example.");
+        using var provider = services.BuildServiceProvider();
+        var publisher = new NatsStreamsJournalEventPublisher(provider, ProviderName);
+
+        await publisher.PublishAsync("sales.order", [relayedEvent], TestContext.Current.CancellationToken);
+
+        Assert.Equal(relayedEvent.Id.ToString(), Assert.IsType<CloudEvent>(Assert.Single(_streams.Published).Item).Id);
     }
 
     /// <summary>

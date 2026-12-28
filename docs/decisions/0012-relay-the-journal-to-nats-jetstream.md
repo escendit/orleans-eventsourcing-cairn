@@ -63,9 +63,13 @@ services.AddCairnRelay("orders-to-nats", relay => relay
 ```
 
 `WithNatsStreamsPublisher(streamProviderName)` publishes through the NATS stream provider registered under that name
-in the relay's host, by a cluster client or a silo (`AddNatsStreams`). It's an `OrleansStreamJournalEventPublisher`,
-configured with the two seams below, inside a publisher that checks each batch first. `Cairn.Relay`'s API doesn't
-change.
+in the relay's host, by a cluster client or a silo (`AddNatsStreams`). Like the Orleans Streams publisher, it publishes
+a batch's events one at a time, in order, and stops at the first that fails. `Cairn.Relay`'s API doesn't change.
+
+It publishes on streams of `CloudEvent` (`GetStream<CloudEvent>`), and doesn't reuse the Orleans Streams publisher
+with #52's seams, which gets every stream as a stream of `object`. Orleans binds a stream to one item type in a
+process: a relay in a silo whose grains use the stream, or in a client that subscribes to it, as `CloudEvent`, as the
+provider's consumers do, would fail every publish with a type mismatch, and stop the partition.
 
 The relay reads the provider's `TypePrefix` from the provider's own options, named after it, so the two can't
 disagree, and an application sets it once.
@@ -85,6 +89,9 @@ Built from the `RelayedEvent`, **as stored, and never upcast**:
 
 The stream is the one the provider's own public `DefaultCloudEventStreamIdMapper` gives the CloudEvent, with the
 provider's `TypePrefix`: one stream per event type and aggregate.
+
+The provider writes every attribute as a `ce-*` header. It decodes an extension it doesn't know, such as
+`aggregateversion`, `raisedat`, or `recordedat`, as a string, so an Orleans consumer parses those itself.
 
 ### Checked before it's published
 
@@ -110,6 +117,9 @@ can keep its ids and types inside them.
 
 ## Alternatives
 
+- **Reuse the Orleans Streams publisher with #52's two seams.** Rejected: it gets its streams as streams of `object`,
+  which fails beside any consumer of the same stream in the process (see [Through Orleans Streams](#through-orleans-streams)).
+  The seams stay, for providers whose consumers use `object` too.
 - **Publish straight to JetStream**, with the NATS client and no Orleans. Rejected for now: it needs no cluster client
   in the relay's host, but the provider's subject, partition, header, and envelope rules are internal, so Cairn would
   copy them, and they'd drift. It's worth taking up again if the provider makes them public.

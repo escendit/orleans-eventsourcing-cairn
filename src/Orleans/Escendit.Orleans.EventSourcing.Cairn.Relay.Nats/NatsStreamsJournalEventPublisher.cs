@@ -3,8 +3,9 @@
 
 namespace Escendit.Orleans.EventSourcing.Cairn.Relay.Nats;
 
-using Escendit.Orleans.EventSourcing.Cairn.Relay.Streams;
+using CloudNative.CloudEvents;
 using Escendit.Orleans.Streaming.Nats.Configuration;
+using global::Orleans.Streams;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -15,11 +16,16 @@ using Microsoft.Extensions.Options;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It's an <see cref="OrleansStreamJournalEventPublisher"/> with the provider's stream id and stream item, which
-/// first checks every event of a batch against the provider's rules. An event the provider can never accept, such as
-/// an aggregate id with a <c>.</c> or an event without a <c>dataschema</c>, throws
+/// It first checks every event of a batch against the provider's rules. An event the provider can never accept, such
+/// as an aggregate id with a <c>.</c> or an event without a <c>dataschema</c>, throws
 /// <see cref="RelayedEventNotPublishableException"/>, and nothing of the batch is published: the relay retries it, and
-/// its partition stops until the event can be published.
+/// its partition stops until the event can be published. Then it publishes the events one at a time, in order, and
+/// stops at the first that fails, so the relay publishes the whole batch again.
+/// </para>
+/// <para>
+/// Its streams are streams of <see cref="CloudEvent"/>, as the provider's consumers request them: Orleans binds a
+/// stream to one item type in a process, so a relay in a silo or a client that also uses the stream would otherwise
+/// fail every publish.
 /// </para>
 /// <para>
 /// The type prefix is the provider's own <see cref="NatsStreamOptions.TypePrefix"/>, read from its options, which are
@@ -30,7 +36,8 @@ using Microsoft.Extensions.Options;
 /// </remarks>
 public sealed class NatsStreamsJournalEventPublisher : IJournalEventPublisher
 {
-    private readonly OrleansStreamJournalEventPublisher _streams;
+    private readonly IServiceProvider _services;
+    private IStreamProvider? _streamProvider;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NatsStreamsJournalEventPublisher"/> class.
@@ -43,17 +50,9 @@ public sealed class NatsStreamsJournalEventPublisher : IJournalEventPublisher
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamProviderName);
 
-        var typePrefix = services.GetRequiredService<IOptionsMonitor<NatsStreamOptions>>().Get(streamProviderName).TypePrefix;
+        _services = services;
         StreamProviderName = streamProviderName;
-        TypePrefix = typePrefix;
-        _streams = new OrleansStreamJournalEventPublisher(
-            services,
-            Options.Create(new OrleansStreamPublisherOptions
-            {
-                StreamProviderName = streamProviderName,
-                StreamIdMapper = relayedEvent => RelayedEventCloudEvents.MapStreamId(relayedEvent, typePrefix),
-                ItemMapper = relayedEvent => RelayedEventCloudEvents.MapCloudEvent(relayedEvent, typePrefix),
-            }));
+        TypePrefix = services.GetRequiredService<IOptionsMonitor<NatsStreamOptions>>().Get(streamProviderName).TypePrefix;
     }
 
     /// <summary>
@@ -72,7 +71,10 @@ public sealed class NatsStreamsJournalEventPublisher : IJournalEventPublisher
     /// <exception cref="RelayedEventNotPublishableException">
     /// An event of the batch can never be published to the provider. Nothing of the batch is published.
     /// </exception>
-    public Task PublishAsync(string aggregateType, IReadOnlyList<RelayedEvent> events, CancellationToken cancellationToken)
+    public async Task PublishAsync(
+        string aggregateType,
+        IReadOnlyList<RelayedEvent> events,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(events);
         foreach (var relayedEvent in events)
@@ -80,6 +82,14 @@ public sealed class NatsStreamsJournalEventPublisher : IJournalEventPublisher
             RelayedEventNatsCheck.ThrowIfNotPublishable(relayedEvent, TypePrefix);
         }
 
-        return _streams.PublishAsync(aggregateType, events, cancellationToken);
+        // Found at the first publish, as the Orleans Streams publisher finds its provider: a cluster client's
+        // services may be built after the relay's.
+        _streamProvider ??= _services.GetRequiredKeyedService<IStreamProvider>(StreamProviderName);
+        foreach (var relayedEvent in events)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var stream = _streamProvider.GetStream<CloudEvent>(RelayedEventCloudEvents.MapStreamId(relayedEvent, TypePrefix));
+            await stream.OnNextAsync(RelayedEventCloudEvents.MapCloudEvent(relayedEvent, TypePrefix));
+        }
     }
 }
