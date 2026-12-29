@@ -38,7 +38,7 @@ services.AddCairnRelay("orders-to-streams", relay => relay
   is optional, and never granted by `Create.RelayAccess`. It measures at most once per `PollMaxDelay`, on the claim's
   connection: after a read, and while a publish is retried, so the gauges stay current while the broker is down.
 
-**In development for version 2.** The design is in
+**New in version 2.** The design is in
 [ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md)
 and [ADR 0009](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0009-make-the-relays-schema-opt-in-per-aggregate-type.md).
 

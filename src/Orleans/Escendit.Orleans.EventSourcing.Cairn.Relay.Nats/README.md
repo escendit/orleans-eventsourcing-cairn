@@ -26,7 +26,7 @@ builder.Services.AddCairnRelay("orders-to-nats", relay => relay
   `RelayedEventNotPublishableException` before anything of its batch is published, and its partition stops until it
   can be.
 
-**In development for version 2.** The design is in
+**New in version 2.** The design is in
 [ADR 0012](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0012-relay-the-journal-to-nats-jetstream.md).
 
 The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see

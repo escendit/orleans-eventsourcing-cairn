@@ -166,7 +166,7 @@ table, and `20261224100100` in Cairn's version table, a migration no release has
 
 ## Running a relay
 
-The relay is new, and in development for version 2. It runs in a host of its own, or beside a silo, as a role of its
+The relay is new in version 2. It runs in a host of its own, or beside a silo, as a role of its
 own: see [Running the relay](../README.md#running-the-relay).
 
 ## Checklist

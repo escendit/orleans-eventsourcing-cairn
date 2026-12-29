@@ -103,9 +103,9 @@ flowchart LR
 | `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, `IJournalEnvelope<TEvent>` and `JournalEnvelope<TEvent>`, the event registry and upcasters, the snapshot settings and the queue of background snapshot writes, the startup validation, the health check, and the telemetry. It carries the source generator and analyzer, under `analyzers/dotnet/cs`. | The silo, and the grains' compiler. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal and snapshot store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, with a version table of their own, and the `Create.JournalTable` and `Delete.JournalTable` helpers. | Wherever the application runs its migrations. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, in development for version 2: the relay loop, the publisher interface and the Orleans Streams publisher, and the strategy abstraction. It knows no database, and doesn't depend on the core package. | Any generic host: a process of its own, or beside a silo. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher, in development for version 2: the mapping of a relayed event to the `Escendit.Orleans.Streaming.Nats` provider's CloudEvent and stream, and the check of each batch against the provider's rules. It doesn't depend on the core package. | With the relay, to relay to NATS. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider, in development for version 2: the transaction horizon strategy, its checkpoints and leases, and its startup checks, on Npgsql. | With the relay. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, new in version 2: the relay loop, the publisher interface and the Orleans Streams publisher, and the strategy abstraction. It knows no database, and doesn't depend on the core package. | Any generic host: a process of its own, or beside a silo. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher, new in version 2: the mapping of a relayed event to the `Escendit.Orleans.Streaming.Nats` provider's CloudEvent and stream, and the check of each batch against the provider's rules. It doesn't depend on the core package. | With the relay, to relay to NATS. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider, new in version 2: the transaction horizon strategy, its checkpoints and leases, and its startup checks, on Npgsql. | With the relay. |
 
 **Why six packages.** The migrations run with the rights to create tables, usually in a deployment step. The silo
 runs as a role that may only read and insert, and needs neither FluentMigrator nor DDL. Keeping the migrations in a
@@ -443,8 +443,8 @@ nobody looks. See [ADR 0004](decisions/0004-store-snapshots-as-a-cache-of-state.
 ## Relay
 
 The relay publishes stored events to a broker, at least once, in order per stream. It's a `BackgroundService`,
-`JournalRelayService`, on any generic host: a process of its own, or beside a silo. It is in development for version
-2, and [ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) is its design.
+`JournalRelayService`, on any generic host: a process of its own, or beside a silo. It is new in version 2, and
+[ADR 0007](decisions/0007-relay-the-journal-through-a-strategy.md) is its design.
 
 ```mermaid
 sequenceDiagram
@@ -731,4 +731,6 @@ The [benchmarks](benchmarks.md) measured, on a small virtual machine:
 - [ADR 0012](decisions/0012-relay-the-journal-to-nats-jetstream.md) (#68): the relay publishes to NATS JetStream
   through the `Escendit.Orleans.Streaming.Nats` stream provider, in a sixth package.
 - #31: an organization can be erased from some aggregate types only.
-- Epic #45: version 2, with snapshots and the relay, and its documentation (#54).
+- Epic #45: version 2, with snapshots and the relay, documented (#54) and released (#55).
+- Version 2 was first released as
+  [`10.4.2-rc.2`](https://github.com/escendit/orleans-eventsourcing-cairn/releases/tag/v10.4.2-rc.2), on nuget.org.

@@ -17,9 +17,9 @@ PostgreSQL. Six NuGet packages share one version, the Orleans version they're bu
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn` | The grain base class, the upcaster pipeline, the Orleans wiring. |
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal store. |
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | The migrations and `Create.JournalTable`. |
-| `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which knows no database. In development for v2. |
-| `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL strategy. In development for v2. |
-| `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher. In development for v2. |
+| `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which knows no database. |
+| `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL strategy. |
+| `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher. |
 | `src/Orleans/Escendit.Orleans.EventSourcing.Cairn.Generators` | The source generator that writes a grain's `Apply`, and the `Execute` analyzer. Packed into the core package, not a package of its own. |
 | `tests/Orleans/` | Unit tests (`*.Tests`) and integration tests (`*.IntegrationTests`). See [`tests/AGENTS.md`](tests/AGENTS.md). |
 | `benchmarks/Orleans/` | BenchmarkDotNet benchmarks. Built in CI, never run there. |

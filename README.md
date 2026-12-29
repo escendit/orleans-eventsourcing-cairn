@@ -10,14 +10,16 @@ versions up to date, when the grain activates.
 - Upcasters, one major version at a time, run on every read.
 - Snapshots, opt-in per aggregate type, so an activation reads only the events after its latest snapshot.
 - A relay that publishes the stored events to a broker, at least once and in order per stream, without ever skipping
-  one. In development for version 2.
+  one. New in version 2.
 - Checks when the silo starts, a health check, and telemetry through `System.Diagnostics`.
 - The same grain code runs under Orleans' `LogStorage` provider, without a database.
 
-Cairn is licensed under the [Apache License 2.0](LICENSE). Version 1 is in release candidates: the first,
-[`10.4.2-rc.1`](https://github.com/escendit/orleans-eventsourcing-cairn/releases/tag/v10.4.2-rc.1), is on nuget.org
-(see [Installing](#installing)). How it's built, and why, is in the [design](docs/design.md), and how to move from
-version 1 is in [Upgrading from version 1](docs/upgrading.md).
+Cairn is licensed under the [Apache License 2.0](LICENSE). Version 2 is in release candidates: the first,
+[`10.4.2-rc.2`](https://github.com/escendit/orleans-eventsourcing-cairn/releases/tag/v10.4.2-rc.2), is on nuget.org
+(see [Installing](#installing)). Version 1 was first released as
+[`10.4.2-rc.1`](https://github.com/escendit/orleans-eventsourcing-cairn/releases/tag/v10.4.2-rc.1). How it's built,
+and why, is in the [design](docs/design.md), and how to move from version 1 is in
+[Upgrading from version 1](docs/upgrading.md).
 
 ## Contents
 
@@ -47,9 +49,9 @@ version 1 is in [Upgrading from version 1](docs/upgrading.md).
 | `Escendit.Orleans.EventSourcing.Cairn` | `JournaledAggregate`, the event envelope, the event registry and upcasters, the Orleans wiring, the startup checks, the health check, and the telemetry. It brings the Cairn source generator and analyzer to the projects that reference it. | The grains and the silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL` | The journal store, its startup checks, and the eraser, on Npgsql. | The silo. |
 | `Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations` | Cairn's FluentMigrator migrations, and `Create.JournalTable` for the application's migrations. | Whatever runs the application's migrations. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which publishes stored events to a broker: the relay loop, the publisher interface and the Orleans Streams publisher, the strategy abstraction, its health check, and its telemetry. It knows no database. In development for version 2. | The relay's host. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider: the transaction horizon strategy, its checkpoints and claims, and its startup checks. In development for version 2. | The relay's host. |
-| `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher, through the `Escendit.Orleans.Streaming.Nats` stream provider. In development for version 2. | The relay's host, to relay to NATS. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay` | The relay, which publishes stored events to a broker: the relay loop, the publisher interface and the Orleans Streams publisher, the strategy abstraction, its health check, and its telemetry. It knows no database. | The relay's host. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL` | The relay's PostgreSQL provider: the transaction horizon strategy, its checkpoints and claims, and its startup checks. | The relay's host. |
+| `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` | The relay's NATS JetStream publisher, through the `Escendit.Orleans.Streaming.Nats` stream provider. | The relay's host, to relay to NATS. |
 
 The six packages share one version (see [Versioning](#versioning)).
 
@@ -59,7 +61,7 @@ The six packages share one version (see [Versioning](#versioning)).
 dotnet add package Escendit.Orleans.EventSourcing.Cairn --prerelease
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL --prerelease
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.PostgreSQL.Migrations --prerelease
-dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay --prerelease              # the relay, once released
+dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay --prerelease              # the relay
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay.PostgreSQL --prerelease
 dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay.Nats --prerelease         # to relay to NATS JetStream
 ```
@@ -995,7 +997,7 @@ writes its checkpoints in `relays.checkpoints`. So its connection string must re
 `Escendit.Orleans.EventSourcing.Cairn.Relay.Nats` publishes a relay's events to NATS JetStream, through the
 [`Escendit.Orleans.Streaming.Nats`](https://github.com/escendit/orleans-streaming-nats) stream provider, so Orleans and
 non-Orleans consumers read the same messages
-([ADR 0012](docs/decisions/0012-relay-the-journal-to-nats-jetstream.md)). It's in development for version 2.
+([ADR 0012](docs/decisions/0012-relay-the-journal-to-nats-jetstream.md)). It's new in version 2.
 
 ```csharp
 // The relay's host: a cluster client (or a silo) with the NATS stream provider and its connection.
@@ -1095,8 +1097,7 @@ still be.
 - **Snapshots are opt-in.** Without them, every activation reads its aggregate's whole stream. On the
   [benchmark machine](docs/benchmarks.md), that's about 2.5 ms plus a few microseconds per event: 10 ms for 1,000
   events, 27 to 39 ms for 10,000. Turn on [snapshots](#snapshots) for an aggregate type whose streams get long.
-- **The relay is in development for version 2** (#45), and isn't released yet. It's the only way to read the journal
-  across aggregates: `position` is never exposed.
+- **Only the relay reads the journal across aggregates:** `position` is never exposed.
 - **The relay** reads only aggregate types opted in with `Create.RelaySource`, needs a session-mode connection to the
   primary, is held back by any long transaction on the server, and has no dead-letter queue: an event that can never
   be published stops its aggregate type. It orders events per aggregate type, never across them (see
