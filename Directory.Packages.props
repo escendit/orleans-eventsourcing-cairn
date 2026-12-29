@@ -69,7 +69,7 @@
       which the Orleans code generator needs too, so a consumer needs no newer compiler. It also pins the version
       BenchmarkDotNet brings in, which asks for exactly the Roslyn it was built with (4.14.0). Raise it with Orleans.
     -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
   </ItemGroup>
   <!-- Testing -->
   <ItemGroup>
