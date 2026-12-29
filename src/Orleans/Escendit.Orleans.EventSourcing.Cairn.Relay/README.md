@@ -39,7 +39,7 @@ services.Configure<OrleansStreamPublisherOptions>(options => options.StreamProvi
   `cairn.relay.publishes`, `cairn.relay.retries`, `cairn.relay.batch.events`, and `cairn.relay.lag`, from each event's
   `recorded_at` to its publish, tagged with the relay's name and the aggregate type only.
 
-**In development for version 2.** The design is in
+**New in version 2.** The design is in
 [ADR 0007](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/docs/decisions/0007-relay-the-journal-through-a-strategy.md).
 
 The documentation is in the [repository's README](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md): see [Running the relay](https://github.com/escendit/orleans-eventsourcing-cairn/blob/main/README.md#running-the-relay),
