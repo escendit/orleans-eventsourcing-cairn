@@ -67,7 +67,7 @@ dotnet add package Escendit.Orleans.EventSourcing.Cairn.Relay.Nats --prerelease 
 ```
 
 A release candidate is a NuGet prerelease: `dotnet add package` installs it only with `--prerelease`, or with an
-explicit version such as `--version 10.4.2-rc.1`. Without either, it takes the latest stable version.
+explicit version such as `--version 10.4.2-rc.2`. Without either, it takes the latest stable version.
 
 The six packages must have the same version, in every project that references them (see [Versioning](#versioning)).
 
@@ -78,7 +78,7 @@ files to the GitHub release: for each package, the package `<id>.<version>.nupkg
 `<id>.<version>.snupkg`, and its CycloneDX SBOM `<id>.<version>.cdx.json`. Every one of these files has a build
 provenance attestation, and each `.nupkg` also has an SBOM attestation that binds it to its own SBOM.
 
-Download the files of a release by its tag, such as `v10.4.2-rc.1`. Always name the tag: without one, `gh` takes the
+Download the files of a release by its tag, such as `v10.4.2-rc.2`. Always name the tag: without one, `gh` takes the
 latest release, which is never a release candidate.
 
 ```sh
@@ -94,13 +94,13 @@ gh attestation verify <file> --repo escendit/orleans-eventsourcing-cairn \
 ```
 
 To verify the SBOM attestation of a `.nupkg`, run the same command with
-`--predicate-type https://cyclonedx.org/bom`. For example, for the first package of `v10.4.2-rc.1`:
+`--predicate-type https://cyclonedx.org/bom`. For example, for the first package of `v10.4.2-rc.2`:
 
 ```sh
-gh attestation verify Escendit.Orleans.EventSourcing.Cairn.10.4.2-rc.1.nupkg \
+gh attestation verify Escendit.Orleans.EventSourcing.Cairn.10.4.2-rc.2.nupkg \
   --repo escendit/orleans-eventsourcing-cairn \
   --signer-workflow escendit/orleans-eventsourcing-cairn/.github/workflows/release.yml \
-  --source-ref refs/tags/v10.4.2-rc.1 \
+  --source-ref refs/tags/v10.4.2-rc.2 \
   --predicate-type https://cyclonedx.org/bom
 ```
 
